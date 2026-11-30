@@ -30,7 +30,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (u: any) => void }) 
     setError('')
     try {
       const user = await window.api.auth.login({ username, password })
-      if (firstRun) {
+      if (user.mustChangePassword) {
         if (user.username.toLowerCase() !== 'admin') {
           await window.api.auth.logout()
           throw new Error('Please sign in as admin to change the default password')

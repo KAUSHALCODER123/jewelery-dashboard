@@ -25,7 +25,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { get } = require('./db.cjs')
 const api = require('./api.cjs')
-const { hashPassword, sameHash, normalizeRole } = require('./auth.cjs')
+const { auth, hashPassword, sameHash, normalizeRole } = require('./auth.cjs')
 
 const DEFAULT_PORT = 8765
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000       // a phone stays signed in for a shift
@@ -102,9 +102,9 @@ function userFor(req) {
   if (!t) return null
   if (t.expires < Date.now()) { tokens.delete(m[1]); return null }
   // A login the owner has since disabled loses the phone too.
-  const row = get().prepare(`SELECT active FROM app_user WHERE id = ?`).get(t.user.id)
+  const row = get().prepare(`SELECT active, role FROM app_user WHERE id = ?`).get(t.user.id)
   if (!row || !row.active) { tokens.delete(m[1]); return null }
-  return t.user
+  return { ...t.user, role: normalizeRole(row.role) }
 }
 
 /* ───────────────────────────── routes ───────────────────────────── */
@@ -222,6 +222,7 @@ async function handle(req, res) {
         'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; manifest-src 'self'",
       })
     }
+    if ((url.pathname === '/api/login' || (req.method === 'GET' && url.pathname.startsWith('/api/'))) && auth.status().defaultPassword) throw httpError(403, 'Please change the default admin password on the computer first')
     if (req.method === 'POST' && url.pathname === '/api/login') {
       let body
       try { body = JSON.parse((await readBody(req)) || '{}') } catch { throw httpError(400, 'Bad request') }
@@ -240,7 +241,10 @@ async function handle(req, res) {
       const name = url.pathname.slice(5)
       const fn = Object.prototype.hasOwnProperty.call(ROUTES, name) ? ROUTES[name] : null
       if (!fn) throw httpError(404, 'Not found')
-      return json(res, 200, { ok: true, data: fn(q, user) })
+      if (user.role === 'staff' && ['ledger', 'metalLedger', 'outstanding'].includes(name)) throw httpError(403, 'Restricted to an authorised role')
+      let data = fn(q, user)
+      if (user.role === 'staff') data = require('./stock-redaction.cjs')(data)
+      return json(res, 200, { ok: true, data })
     }
     throw httpError(404, 'Not found')
   } catch (err) {
