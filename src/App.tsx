@@ -5,7 +5,6 @@ import { useAsync } from './lib/ui'
 import { dmy, todayISO } from './lib/format'
 
 import Dashboard from './pages/Dashboard'
-import DashboardV2 from './pages/DashboardV2'
 import Items from './pages/Items'
 import TagStock from './pages/TagStock'
 import Parties from './pages/Parties'
