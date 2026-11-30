@@ -28,7 +28,7 @@ const section = (s) => console.log(`\n── ${s}`)
 
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-run-')))
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-custody-'))
   const dbmod = require('../electron/db.cjs')
   dbmod.open(tmp)
@@ -151,7 +151,7 @@ app.whenReady().then(() => {
     section('Clear all entries still commits with holds present')
     api.reservations.create({ tag_id: api.tagStock.list({ status: 'IN_STOCK' })[3].id, customer_name: 'Z' })
     const backup = require('../electron/backup.cjs')
-    const cleared = backup.clearEntries({ dataDir: path.join(tmp, 'data'), db: dbmod, stamp: 'test' })
+    const cleared = await backup.clearEntries({ dataDir: path.join(tmp, 'data'), db: dbmod, stamp: 'test' })
     check('holds cleared with stock', cleared.removed.stock_hold >= 1, true)
     check('categories kept', db.prepare(`SELECT COUNT(*) n FROM category`).get().n, 3)
   } catch (e) {
