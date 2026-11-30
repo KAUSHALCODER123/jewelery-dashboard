@@ -11,6 +11,19 @@ const Database = require('better-sqlite3')
 const os = require('node:os')
 const Module = require('node:module')
 
+// All live snapshots and maintenance share one queue. Maintenance blocks writes as
+// soon as it is requested, including while it waits for an earlier backup.
+let tail = Promise.resolve(), maintenanceCount = 0, restartPending = false
+function exclusive(work, maintenance = false) {
+  if (maintenance) maintenanceCount++
+  // A successful maintenance operation keeps queued jobs parked until process exit.
+  const result = tail.then(() => restartPending ? new Promise(() => {}) : work())
+  tail = result.catch(() => {})
+  return result.finally(() => { if (maintenance) maintenanceCount-- })
+}
+const maintenanceActive = () => maintenanceCount > 0 || restartPending
+const holdUntilRestart = () => { restartPending = true }
+
 /** A backup missing any of these is not this app's database. */
 const REQUIRED_TABLES = ['company', 'party', 'item', 'tag_stock', 'sale', 'ledger_entry']
 
@@ -94,7 +107,7 @@ async function snapshot(database, destination) {
   }
 }
 
-async function restore({ filePath, dataDir, db, stamp, afterCopy, afterMoveAside }) {
+async function restoreUnlocked({ filePath, dataDir, db, stamp, afterCopy, afterMoveAside }) {
   inspect(filePath)
   const livePath = path.join(dataDir, 'parivar.db')
   const unique = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -102,6 +115,13 @@ async function restore({ filePath, dataDir, db, stamp, afterCopy, afterMoveAside
   const safety = path.join(dataDir, `pre-restore-${at}-${unique}.db`)
   const staged = path.join(dataDir, `.restore-${unique}.tmp`)
   const aside = path.join(dataDir, `.pre-restore-${unique}.db`)
+  const journal = path.join(dataDir, 'restore-journal.json')
+  const mark = (step) => {
+    const temp = journal + '.tmp'
+    const fd = fs.openSync(temp, 'w')
+    try { fs.writeFileSync(fd, JSON.stringify({ aside, staged, safety, step })); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+    fs.renameSync(temp, journal)
+  }
   let closed = false, moved = false, installed = false
   const rename = async (from, to) => {
     for (let attempt = 0; ; attempt++) {
@@ -134,16 +154,23 @@ async function restore({ filePath, dataDir, db, stamp, afterCopy, afterMoveAside
       fs.rmSync(temp, { recursive: true, force: true })
     }
     await snapshot(db.get(), safety)
+    mark('prepared')
     db.close(); closed = true
     await rename(livePath, aside); moved = true
+    mark('moved-aside')
     // A closed SQLite connection normally checkpoints and removes these files.
     // Preserve any remaining sidecars along with the original, never replay them on the replacement.
     for (const suffix of ['-wal', '-shm']) {
       if (fs.existsSync(livePath + suffix)) await rename(livePath + suffix, aside + suffix)
     }
+    mark('sidecars-moved')
     if (afterMoveAside) afterMoveAside()
     await rename(staged, livePath); installed = true
-    db.open(path.dirname(dataDir)); closed = false
+    inspect(livePath)
+    db.open(path.dirname(dataDir), { skipRestoreRecovery: true })
+    mark('install-complete')
+    closed = false
+    try { fs.unlinkSync(journal) } catch (e) { console.error('[restore] Could not remove recovery journal:', e.message) }
     for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(aside + suffix) } catch {} }
     return { safety, livePath }
   } catch (error) {
@@ -159,11 +186,13 @@ async function restore({ filePath, dataDir, db, stamp, afterCopy, afterMoveAside
             if (fs.existsSync(aside + suffix)) await rename(aside + suffix, livePath + suffix)
           }
         }
+        try { fs.unlinkSync(journal) } catch (e) { if (e.code !== 'ENOENT') throw e }
         db.open(path.dirname(dataDir)); closed = false
       } catch (rollbackError) {
         throw new Error(`Could not reopen the original books. Safety copy: ${safety}`)
       }
     }
+    if (!closed) { try { fs.unlinkSync(journal) } catch {} }
     throw new Error('Could not restore the backup. Your original books are safe.')
   } finally {
     try { fs.unlinkSync(staged) } catch {}
@@ -222,7 +251,7 @@ const CLEAR_TABLES = [
  * Empty every CLEAR table and restart the bill numbers, after copying the whole
  * database aside. One transaction: it all happens or none of it does.
  */
-async function clearEntries({ dataDir, db, stamp }) {
+async function clearEntriesUnlocked({ dataDir, db, stamp }) {
   const live = db.get()
   const at = stamp || new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const safety = path.join(dataDir, `before-clear-${at}.db`)
@@ -247,4 +276,14 @@ async function clearEntries({ dataDir, db, stamp }) {
   return { safety, removed }
 }
 
-module.exports = { inspect, snapshot, restore, summarise, clearEntries, REQUIRED_TABLES, KEEP_TABLES, CLEAR_TABLES }
+const restore = options => exclusive(async () => {
+  const result = await restoreUnlocked(options)
+  options.onSuccess?.()
+  return result
+}, true)
+const clearEntries = options => exclusive(async () => {
+  const result = await clearEntriesUnlocked(options)
+  options.onSuccess?.()
+  return result
+}, true)
+module.exports = { exclusive, maintenanceActive, holdUntilRestart, inspect, snapshot, restore, summarise, clearEntries, REQUIRED_TABLES, KEEP_TABLES, CLEAR_TABLES }

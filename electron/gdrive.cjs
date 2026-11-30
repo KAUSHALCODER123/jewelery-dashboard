@@ -28,7 +28,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { shell, safeStorage } = require('electron')
 const { get } = require('./db.cjs')
-const { snapshot } = require('./backup.cjs')
+const { snapshot, exclusive } = require('./backup.cjs')
 const os = require('node:os')
 
 const SCOPES = [
@@ -410,7 +410,7 @@ const gdrive = {
   /** Checkpoint the database and upload a copy. */
   backupNow: () => {
     if (backupRunning) return backupRunning
-    backupRunning = (async () => {
+    backupRunning = exclusive(async () => {
     const token = await getAccessToken()
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-drive-'))
     let buffer
@@ -436,7 +436,7 @@ const gdrive = {
       name, id: file.id, bytes: buffer.length,
       kept: pruned.kept, removed: pruned.removed,
     }
-    })().finally(() => { backupRunning = null })
+    }).finally(() => { backupRunning = null })
     return backupRunning
   },
 

@@ -4,11 +4,57 @@ const Database = require('better-sqlite3')
 
 let db = null
 
-function open(userDataDir) {
+function recoverRestore(dir, live) {
+  const journal = path.join(dir, 'restore-journal.json')
+  if (!fs.existsSync(journal)) {
+    if (!fs.existsSync(live) && fs.readdirSync(dir).some(n => /^\.pre-restore-.*\.db$|^(?:pre-restore|before-clear)-.*\.db$/.test(n))) {
+      throw new Error('The shop database is missing but a restore copy exists. Please recover it before starting.')
+    }
+    return
+  }
+  const state = JSON.parse(fs.readFileSync(journal, 'utf8'))
+  for (const key of ['aside', 'staged', 'safety']) {
+    if (typeof state[key] !== 'string' || path.dirname(path.resolve(state[key])) !== path.resolve(dir)) throw new Error('Invalid restore journal. Please recover the shop database before starting.')
+  }
+  let message
+  if (state.step === 'install-complete' && fs.existsSync(live)) {
+    // Only a verified installation receives this marker.
+    message = 'An interrupted restore was completed. The restored books were kept.'
+  } else if (fs.existsSync(state.aside)) {
+    // If the stage was installed, its sidecars must never be replayed on the original.
+    if (!fs.existsSync(state.staged)) {
+      for (const suffix of ['-wal', '-shm']) { try { fs.unlinkSync(live + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e } }
+    }
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (fs.existsSync(state.aside + suffix)) {
+        try { fs.unlinkSync(live + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e }
+        fs.renameSync(state.aside + suffix, live + suffix)
+      }
+    }
+    message = 'An interrupted restore was rolled back. Your original books were recovered.'
+  } else if (state.step === 'prepared' && fs.existsSync(live)) {
+    message = 'An interrupted restore was cancelled. Your original books were kept.'
+  } else if (fs.existsSync(state.safety)) {
+    for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(live + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e } }
+    fs.copyFileSync(state.safety, live)
+    message = 'An interrupted restore was recovered from its safety copy.'
+  } else {
+    throw new Error('Could not recover the interrupted restore. Please recover the shop database before starting.')
+  }
+  fs.writeFileSync(path.join(dir, 'restore-recovery-notice.txt'), message)
+  console.warn('[restore recovery]', message)
+  for (const file of [state.staged, state.aside, state.aside + '-wal', state.aside + '-shm']) {
+    try { fs.unlinkSync(file) } catch (e) { if (e.code !== 'ENOENT') throw e }
+  }
+  fs.unlinkSync(journal)
+}
+
+function open(userDataDir, { skipRestoreRecovery = false } = {}) {
   const dir = path.join(userDataDir, 'data')
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, 'parivar.db')
 
+  if (!skipRestoreRecovery) recoverRestore(dir, file)
   db = new Database(file)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
