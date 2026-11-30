@@ -120,7 +120,6 @@ app.on('window-all-closed', () => {
 const CHANNEL_PERMISSION = {
   'rateMaster:save': 'edit_saved',
   'tagStock:updateRows': 'edit_saved',
-  'stockTransfer:save': 'edit_saved',
   'reports:mis': 'view_financials',
   'reports:ledger': 'view_financials',
   'reports:metalLedger': 'view_financials',

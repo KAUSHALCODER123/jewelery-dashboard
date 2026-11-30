@@ -1,0 +1,111 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Staff change a document only on its own day ──
+  PASS  staff cannot edit yesterday's sale → Only the owner can change a bill from an earlier day.
+  PASS  staff cannot delete yesterday's sale → Only the owner can change a bill from an earlier day.
+  PASS  staff can edit today's sale
+  PASS  staff cannot edit yesterday's urd → Only the owner can change a old-gold bill from an earlier day.
+  PASS  staff cannot delete yesterday's urd → Only the owner can change a old-gold bill from an earlier day.
+  PASS  staff can edit today's urd
+  PASS  staff cannot edit yesterday's purchase → Only the owner can change a purchase from an earlier day.
+  PASS  staff cannot delete yesterday's purchase → Only the owner can change a purchase from an earlier day.
+  PASS  staff can edit today's purchase
+  PASS  staff cannot edit yesterday's voucher → Only the owner can change a voucher from an earlier day.
+  PASS  staff cannot delete yesterday's voucher → Only the owner can change a voucher from an earlier day.
+  PASS  staff can edit today's voucher
+  PASS  staff cannot edit yesterday's saleReturn → Only the owner can change a return from an earlier day.
+  PASS  staff cannot delete yesterday's saleReturn → Only the owner can change a return from an earlier day.
+  PASS  staff cannot edit today's unlinked saleReturn → This action is restricted to an authorised role
+  PASS  staff cannot edit yesterday's purchaseReturn → Only the owner can change a return from an earlier day.
+  PASS  staff cannot delete yesterday's purchaseReturn → Only the owner can change a return from an earlier day.
+  PASS  staff can edit today's purchaseReturn
+  PASS  staff cannot edit yesterday's order → Only the owner can change a order from an earlier day.
+  PASS  staff cannot delete yesterday's order → Only the owner can change a order from an earlier day.
+  PASS  staff can edit today's order
+  PASS  staff cannot edit yesterday's stockSettlement → Only the owner can change a settlement from an earlier day.
+  PASS  staff cannot delete yesterday's stockSettlement → Only the owner can change a settlement from an earlier day.
+  PASS  staff can edit today's stockSettlement
+  PASS  the bill message is plain → Only the owner can change a bill from an earlier day.
+  PASS  page told staff cannot touch yesterday = false
+  PASS  page told why = Only the owner can change a bill from an earlier day.
+  PASS  page told staff can edit today = true
+  PASS  staff can still enter a new bill for an earlier day
+  PASS  staff can delete today's voucher
+  PASS  a manager is staff too → Only the owner can change a purchase from an earlier day.
+  PASS  owner may edit yesterday = true
+  PASS  owner edits yesterday's sale
+  PASS  owner edits yesterday's urd
+  PASS  owner edits yesterday's purchase
+  PASS  owner edits yesterday's voucher
+  PASS  owner edits yesterday's saleReturn
+  PASS  owner edits yesterday's purchaseReturn
+  PASS  owner edits yesterday's order
+  PASS  owner edits yesterday's stockSettlement
+  PASS  owner deletes yesterday's voucher
+  PASS  owner deletes yesterday's purchase
+
+── 2. A LOCKED Daily Closing shuts its day for everyone ──
+  PASS  closing locked = LOCKED
+  PASS  owner cannot add a sale on a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot edit a closed day's sale → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot delete a closed day's sale → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot add a urd on a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot edit a closed day's urd → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot delete a closed day's urd → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot add a purchase on a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot edit a closed day's purchase → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot delete a closed day's purchase → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot add a voucher on a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot edit a closed day's voucher → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot delete a closed day's voucher → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot add a saleReturn on a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot edit a closed day's saleReturn → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot delete a closed day's saleReturn → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot add a purchaseReturn on a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot edit a closed day's purchaseReturn → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot delete a closed day's purchaseReturn → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot add a order on a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot edit a closed day's order → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot delete a closed day's order → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot add a stockSettlement on a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot edit a closed day's stockSettlement → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  owner cannot delete a closed day's stockSettlement → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  cannot move a closed day's bill onto another day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  cannot move today's voucher onto a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  message names the day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  an order cannot be billed into a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  a parked bill cannot be billed into a closed day → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  and stays parked = PARKED
+  PASS  page told the day is closed = false
+  PASS  the next day is untouched
+  PASS  staff are refused a closed earlier day as well → Only the owner can change a voucher from an earlier day.
+
+── 2b. The owner reopens the closing to allow changes ──
+  PASS  a bill can be added again
+  PASS  sale can be edited again
+  PASS  urd can be edited again
+  PASS  purchase can be edited again
+  PASS  voucher can be edited again
+  PASS  saleReturn can be edited again
+  PASS  purchaseReturn can be edited again
+  PASS  order can be edited again
+  PASS  stockSettlement can be edited again
+  PASS  and deleted
+  PASS  locked again = LOCKED
+  PASS  and shut again → 27/Nov/2026 is closed in Daily Closing — the owner must reopen it first.
+
+── 3. The retired COM series stays out of the picker ──
+  PASS  COM not offered at start = false
+  PASS  a COM bill still numbers from the COM series = COM1
+  PASS  COM still not offered after a COM bill = false
+  PASS  nor in the full series list = false
+  PASS  other series still offered = true
+  PASS  the next COM bill carries on = COM2
+  PASS  a COM bill opens = COM1
+  PASS  a COM bill prints = true
+  PASS  a COM bill can be edited
+  PASS  and keeps its number = COM1
+
+98 passed, 0 failed

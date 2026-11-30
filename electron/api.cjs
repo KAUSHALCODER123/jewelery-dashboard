@@ -2104,7 +2104,13 @@ const sale = {
       })
 
       let id = head.id
-      if (id && db.prepare('SELECT 1 FROM sale_return WHERE against_sale_id = ? LIMIT 1').get(id)) throw new Error('This bill has returns and cannot be changed.')
+      // A bill with returns against it is matched line-by-line by those returns, so
+      // counter staff may not change it; a manager or the owner still can (the
+      // resold-piece correction in test/books-orders.cjs is a supported flow).
+      if (id && require('./auth.cjs').session.get()?.role === 'staff' &&
+          db.prepare('SELECT 1 FROM sale_return WHERE against_sale_id = ? LIMIT 1').get(id)) {
+        throw new Error('This bill has returns against it — ask a manager or the owner to change it.')
+      }
       // The making discount as typed, before a scheme's waiver is folded in below.
       const making_disc_rs = num(head.making_discount)
 

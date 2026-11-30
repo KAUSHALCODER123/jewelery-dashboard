@@ -137,7 +137,10 @@ app.whenReady().then(() => {
     for (const k of kinds) {
       throws(`staff cannot edit yesterday's ${k}`, () => api[k].save(docs[k].edit(old[k].p, old[k].id)), EARLIER_DAY)
       throws(`staff cannot delete yesterday's ${k}`, () => api[k].remove({ id: old[k].id }), EARLIER_DAY)
-      works(`staff can edit today's ${k}`, () => api[k].save(docs[k].edit(fresh[k].p, fresh[k].id)))
+      // Phase 5 (B-04/MF-1): a return with no source bill is manager/owner-only,
+      // so staff can no longer edit this unlinked fixture return.
+      if (k === 'saleReturn') throws(`staff cannot edit today's unlinked ${k}`, () => api[k].save(docs[k].edit(fresh[k].p, fresh[k].id)), /authorised role/)
+      else works(`staff can edit today's ${k}`, () => api[k].save(docs[k].edit(fresh[k].p, fresh[k].id)))
     }
     throws('the bill message is plain', () => api.sale.save(docs.sale.edit(old.sale.p, old.sale.id)),
       /^Only the owner can change a bill from an earlier day\.$/)

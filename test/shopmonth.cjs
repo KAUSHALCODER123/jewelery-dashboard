@@ -60,6 +60,8 @@ app.whenReady().then(() => {
   const db = require('../electron/db.cjs')
   db.open(tmp)
   const api = require('../electron/api.cjs')
+  // The month is run by the owner; Phase 5 makes unlinked returns owner/manager-only.
+  require('../electron/auth.cjs').session.set({ username: 'owner', role: 'owner' })
   const raw = db.get()
 
   const grp = (n) => api.itemGroup.list().find((x) => x.name === n)
@@ -296,8 +298,8 @@ app.whenReady().then(() => {
 
     sub('Meena returns her chain — it did not fit')
     const ret = api.saleReturn.save({
-      head: { return_date: '2026-07-20', sale_id: s1.id, party_id: meena,
-              party_name: 'Meena Kulkarni', refund_amount: 171932.75, gst_pct: 3 },
+      head: { return_date: '2026-07-20', against_sale_id: s1.id, party_id: meena,
+              party_name: 'Meena Kulkarni', refund_amount: 171886.40, gst_pct: 3 }, // credit = goods + making + GST; hallmark is not refunded
       items: [{ tag: chainTags[0].tag, tag_stock_id: chainTags[0].id, item_id: chainItem,
                 item_name: 'Gold Chain', gross_wt: chainTags[0].gross_wt, stone_wt: 0,
                 net_wt: chainTags[0].net_wt, purity: chainTags[0].purity,

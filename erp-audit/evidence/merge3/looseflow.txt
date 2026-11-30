@@ -1,0 +1,52 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+-- 1. Buying beads must not touch the gold khata -
+  PASS  the lot is on the item = 100
+  PASS  no fine weight on the purchase = 0
+  PASS  supplier owes us no gold = 0
+
+-- 2. A sales return puts the weight back in the lot 
+  PASS  ten grams gone = 90
+  PASS  the beads are back in the lot = 100
+  PASS  and the return is on the weight ledger = 1
+
+-- 3. A purchase return takes the weight out again 
+  PASS  twenty grams went back = 80
+  PASS  undoing the return restores the lot = 100
+
+-- 4. The lot cannot be driven negative ----------
+  PASS  a correction bigger than the lot refused
+  PASS  balance unchanged after the refusal = 100
+  PASS  opening on top of the lot = 150
+  PASS  almost all of it is sold = 10
+  PASS  an opening that leaves less than has been sold refused
+  PASS  the opening is untouched = 10
+
+-- 5. How an item is stocked cannot change under its stock 
+  PASS  switching a loose item with weight on it to tagged refused
+  PASS  it is still loose = LOOSE_WT
+  PASS  Save & Print finds the new piece = 1
+  PASS  with its item name for the label = yes
+  PASS  an empty id list finds nothing = 0
+  PASS  item list shows the pieces in stock = 1
+  PASS  and their net weight = 10
+  PASS  switching a tagged item with tags on it to loose refused
+  PASS  it is still tagged = TAG
+
+-- 6. The item master decides, not the flag on the line 
+  PASS  the lot still moved = 5
+  PASS  and no gold was billed = 0
+
+-- 7. Loose lots are visible where stock is reported 
+  PASS  the lot is on the stock report = 5
+  PASS  valued at what it cost = 35
+  PASS  and the value follows the weight = 175
+  PASS  the report totals it = 175
+  PASS  pieces and lots add up to what is held = 175
+  PASS  no lots on the sold view = 0
+  PASS  the day book closes the lot where it stands = 5
+  PASS  and opens it at nil — it was all bought today = 0
+
+33 passed, 0 failed

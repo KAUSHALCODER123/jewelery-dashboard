@@ -1,0 +1,49 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Before anything is configured ──────────────────────
+   ok   not configured  =  false
+   ok   not connected  =  false
+   ok   backup folder name  =  Parivar Jewellery ERP Backups
+   ok   retention count  =  10
+   ok   encryption available on this machine  =  true
+
+── 2. Saving Google credentials ──────────────────────────
+   ok   empty client id refused  =  blocked
+   ok   malformed client id refused  =  blocked
+   ok   now configured  =  true
+   ok   client id shown back  =  1234567890-abcdef.apps.googleusercontent.com
+   ok   still not connected  =  false
+
+── 3. The client secret is never stored in the clear ─────
+   ok   secret is not readable in the database  =  false
+   ok   it decrypts back correctly  =  GOCSPX-testsecret
+
+── 4. Nothing works until connected ──────────────────────
+   ok   cannot back up before connecting  =  blocked
+   ok   cannot list backups before connecting  =  blocked
+   ok   connect refuses without credentials saved  =  blocked
+
+── 5. Daily automatic backup switch ──────────────────────
+   ok   off by default  =  false
+   ok   switched on  =  true
+   ok   auto backup skips when not connected  =  not connected
+   ok   auto backup skips when switched off  =  off
+
+── 6. Changing credentials drops any existing grant ──────
+   ok   old grant cleared  =  false
+   ok   old account cleared  =  
+
+── 7. Disconnecting clears everything ────────────────────
+   ok   token gone  =  false
+   ok   folder id gone  =  0
+   ok   credentials survive a disconnect  =  true
+
+── 8. Only the owner may touch Drive ─────────────────────
+   ok   staff blocked from Drive actions  =  blocked
+   ok   owner allowed  =  owner
+
+==============================================================
+  26 passed, 0 failed
+==============================================================

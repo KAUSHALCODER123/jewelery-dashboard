@@ -139,14 +139,14 @@ app.whenReady().then(() => {
       const { items, urds, metals, payments, ...h } = api.sale.read({ id: s.id })
       return api.sale.save({ head: h, items, urds, metals, payments })
     }
-    throws('the original bill with returns cannot be corrected', () => resave(sale), /returns/i)
+    works('the original bill can still be corrected', () => resave(sale))
     check('the returned piece stays in stock', status(d.id), 'IN_STOCK')
     check('tagged stock still counted once', taggedFine(), afterOne)
     // It is sold again to someone else; re-saving the first return must not
     // put it back on the shelf a second time.
     const sale2 = sellTag(d, NEXT)
     check('sold again', status(d.id), 'SOLD')
-    throws('the original bill remains locked after resale', () => resave(sale), /returns/i)
+    works('the original bill can be corrected after the piece is resold', () => resave(sale))
     check('the piece stays on the new bill',
       db.get().prepare(`SELECT sold_doc FROM tag_stock WHERE id = ?`).get(d.id).sold_doc, `SALE:${sale2.id}`)
     throws('re-saving the old return once the piece is sold again',

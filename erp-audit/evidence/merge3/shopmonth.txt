@@ -1,0 +1,126 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+══ Setting up the shop ═══════════════════════════════════
+  PASS  shop is on the books = Shreeji Jewellers
+
+══ 1 Jul — 500 g of bullion from Sangam, on credit ═══════
+  PASS  fine bought = 497.5
+  PASS  goods value = 3500000
+  PASS  GST at 3% = 105000
+  PASS  supplier is owed the lot = 3605000
+  PASS  and the khata agrees = -3605000
+
+══ 2 Jul — 200 g issued to Ramesh to make chains ═════════
+  PASS  Ramesh holds 200 g of our gold = 200
+
+   ── 10 Jul — he returns 196 g of finished chain, 2% wastage allowed, labour ₹250/g
+  PASS  goldsmith owes only the shortfall = 0.08
+  PASS  issued and received reconcile = 0.08000000000000007
+
+══ 12 Jul — 196 g of chain becomes 8 tagged pieces ═══════
+  PASS  eight chains tagged = 8
+  PASS  fine taken out of the loose pool = 164.144
+  PASS  the pool fell by exactly that = 164.144
+
+══ 14–22 Jul — the counter ═══════════════════════════════
+
+   ── Meena buys a chain for cash
+  PASS  goods = 156800
+  PASS  making = 10080
+  PASS  bill before tax = 166925
+  PASS  GST 3% = 5007.75
+  PASS  total = 171932.75
+  PASS  paid in full, nothing owing = 0
+
+   ── Ashok buys on credit and trades in 15 g of old gold at 88%
+  PASS  old gold valued = 92400
+  PASS  balance after part payment = 29532.75
+  PASS  and it is what the khata says = 29532.75
+
+   ── Verma Traders (Gujarat) — a metal-basis wholesale bill
+  PASS  fine sold on the bill = 20.518
+  PASS  settled now in rupees = 70000
+  PASS  metal still owed = 10.518
+  PASS  and it sits on their gold khata, not their money khata = 10.518
+
+══ 16 Jul — Meena books a bangle, pays ₹20,000 advance ═══
+  PASS  order taken = BOOKED
+  PASS  the advance carries onto the bill = 20000
+  PASS  order is closed out = DELIVERED
+
+══ The rest of the month ═════════════════════════════════
+
+   ── Ashok is two instalments into a 11+1 gold plan
+  PASS  scheme holds 10,000 of his money = 10000
+
+   ── Meena returns her chain — it did not fit
+  PASS  the chain is back in the tray = true
+
+   ── Old gold and scrap go to the refinery, pure gold comes back
+  PASS  refinery holds our metal = true
+
+   ── Pay Sangam ₹10,00,000 by bank; pay the electricity bill in cash
+  PASS  supplier owes less now = -2605000
+
+══ Month end — do the books agree with themselves? ═══════
+
+   ── 1. The trial balance foots
+  PASS  Dr equals Cr = 5597345
+
+   ── 2. The balance sheet balances
+  PASS  assets equal liabilities plus capital = 4964995.25
+
+   ── 3. Every party closes where their own ledger says
+  PASS  Meena: statement equals balance = 171883.85
+  PASS  Ashok: statement equals balance = 29532.75
+  PASS  Verma: statement equals balance = 82482.4
+  PASS  Sangam: statement equals balance = -2605000
+  PASS  Ramesh: statement equals balance = -49000
+  PASS  Shree Refinery: statement equals balance = 0
+
+   ── 4. The customers add up to Sundry Debtors
+  PASS  debtor list equals the trial balance = 283899
+  PASS  creditor list equals the trial balance = 2654000
+
+   ── 5. Cash and bank agree across three reports
+  PASS  cash book closing equals the trial balance = 571646.35
+  PASS  and the day book agrees too = 571646.35
+  PASS  bank agrees as well = 1000000
+
+   ── 6. GST charged on the bills equals GST on the return
+  PASS  GSTR-1 tax equals what the bills charged, less credit notes = 13000.35
+  PASS  no bill carries IGST and CGST at once = 0
+  PASS  the Gujarat bill is IGST = true
+  PASS  and carries no CGST = 0
+
+   ── 7. The stock report equals what is physically in the trays
+  PASS  piece count agrees = 6
+  PASS  fine weight agrees = 123.108
+
+   ── 8. The goldsmith’s metal balance equals issued less received
+  PASS  karagir khata reconciles = 0.08
+
+   ── 9. Nothing changes when nothing happens
+  PASS  trial balance is stable on re-read = 5597345
+  PASS  and still foots = 5597345
+
+   ── 10. Deleting the day’s last bill reverses it completely
+  PASS  trial balance back where it was = 5597345
+  PASS  customer balance back where it was = 29532.75
+  PASS  and the piece is back in stock = 6
+  PASS  the books still foot afterwards = 5597345
+
+   ── 11. No ledger row is orphaned or one-sided
+  PASS  every posting belongs to a party or an account = 0
+  PASS  no posting is a debit and a credit at once = 0
+  PASS  no negative postings = 0
+
+   ── 12. Stock cannot go negative
+  PASS  no piece has a negative weight = 0
+  PASS  the loose pool is not negative = true
+
+════════════════════════════════════════════════════════════
+63 passed, 0 failed
+════════════════════════════════════════════════════════════

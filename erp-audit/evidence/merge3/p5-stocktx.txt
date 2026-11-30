@@ -1,0 +1,8 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS failed tag delete rolls back opening stock
+PASS failed conversion rolls back sale and metal
+PASS retry creates exactly one sale
+PASS delivered order cannot be saved or have status changed
+4 passed, 0 failed

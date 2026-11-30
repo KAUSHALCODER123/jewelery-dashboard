@@ -1,0 +1,55 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Repair intake and edit ─────────────────────
+  PASS  new job is RECEIVED = RECEIVED
+  PASS  karigar kept on intake = 6
+  PASS  karigar name joined = Chetan Kapila
+  PASS  intake event = 1
+  PASS  customer is required → Customer is required
+  PASS  update changed estimate = 600
+  PASS  update is not a new job = 2
+
+── 2. Search ─────────────────────────────────────
+  PASS  by customer = 1
+  PASS  by article = 2
+  PASS  by job no. = 2
+  PASS  LIKE wildcards are literal = 0
+
+── 3. Workflow ───────────────────────────────────
+  PASS  cannot skip a step → Cannot move RECEIVED → READY
+  PASS  assigning needs a karigar → Choose the karigar the job is assigned to
+  PASS  assigned to karigar = 6
+  PASS  delivered = DELIVERED
+  PASS  history has every step = RECEIVED,ASSESSED,ASSIGNED,IN_PROGRESS,READY,DELIVERED
+  PASS  delivered job is locked → A delivered repair cannot be edited
+  PASS  open filter excludes delivered = 1
+  PASS  cancel is a step, not a delete = CANCELLED
+
+── 4. Hallmark batch out ─────────────────────────
+  PASS  centre is required → Assaying centre is required
+  PASS  duplicates collapsed = 3
+  PASS  item name joined = true
+  PASS  a piece cannot be on two open batches → Tag BAN00001 is already on hallmark batch #1
+  PASS  prepared batch can be cancelled = CANCELLED
+  PASS  piece at centre is not saleable = ON_HOLD
+  PASS  sale of a held piece is refused → Tag BAN00001 cannot be sold (ON_HOLD)
+
+── 5. Receive: returned, failed, rework ──────────
+  PASS  HUID must be 6 characters → HUID for BAN00001 must be 6 letters or digits
+  PASS  returned piece needs a HUID → Enter the HUID the centre gave BAN00001
+  PASS  duplicate HUID refused → HUID TAKEN1 is already on COI00001 — check the centre's report
+  PASS  failed receipt wrote nothing = DISPATCHED
+  PASS  rework keeps batch open = PARTIAL
+  PASS  HUID saved upper-case on the tag = AB12CD
+  PASS  returned piece saleable again = true
+  PASS  failed piece saleable again = true
+  PASS  rework piece still held = ON_HOLD
+  PASS  returned piece cannot be received twice → Tag BAN00001 is already returned
+  PASS  list shows 1 still out = 1
+  PASS  batch closes when nothing is out = CLOSED
+  PASS  rework piece released = true
+  PASS  hold release logged in custody = 3
+
+40 passed, 0 failed

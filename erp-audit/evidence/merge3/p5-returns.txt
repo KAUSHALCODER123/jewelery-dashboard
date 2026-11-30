@@ -1,0 +1,24 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS wrong bill tag refused
+PASS above sold value refused
+PASS first partial return
+PASS editing existing partial return
+PASS second partial return
+PASS loose double return refused
+PASS another customer cannot return the tag
+PASS partial quantity and weight returned
+PASS quantity limit enforced independently
+PASS weight limit enforced independently
+PASS cannot unlink saved return
+PASS full return cannot be unlinked and returned again
+PASS cash refund cannot exceed credit
+PASS discounted sale cannot be over-credited
+PASS staff cannot save unlinked return even with forged role
+PASS manager unlinked return is audited
+PASS linked return derives purity and fine
+PASS gross weight cannot exceed sale
+PASS sale with returns cannot be edited
+PASS changed original sale line refused
+20 passed, 0 failed

@@ -1,0 +1,89 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Off by default ─────────────────────────────────────
+   ok   not enabled on a fresh database  =  false
+   ok   not running  =  false
+   ok   nothing listens until switched on  =  true
+
+── 2. Switching on ───────────────────────────────────────
+   ok   enabled  =  true
+   ok   running  =  true
+   ok   port remembered  =  18765
+   ok   enabled remembered  =  1
+   ok   low port refused  =  true
+   ok   default password blocks mobile login  =  403
+   ok   default password blocks mobile reads  =  403
+
+── 3. The page and the door ──────────────────────────────
+   ok   page served  =  200
+   ok   page is self-contained html  =  true
+   ok   CSP forbids outside resources  =  true
+   ok   dashboard needs a login  =  401
+   ok   wrong password refused  =  401
+   ok   same message as unknown user  =  Invalid username or password
+   ok   no cookie on failure  =  null
+
+── 4. Signing in ─────────────────────────────────────────
+   ok   login ok  =  200
+   ok   user returned  =  admin
+   ok   cookie is HttpOnly  =  true
+   ok   cookie is SameSite=Strict  =  true
+   ok   desktop session untouched by a phone login  =  admin
+   ok   phone works while nobody is signed in at the counter  =  200
+   ok   company name on the phone  =  Demo
+
+── 5. The figures match the desktop ──────────────────────
+   ok   today sales  =  64890
+   ok   stock fine  =  4.58
+   ok   receivable  =  64390
+   ok   one piece left in stock  =  1
+   ok   grouped by item  =  Ring
+   ok   one bill today  =  1
+   ok   bill total  =  64890
+   ok   bill lines  =  1
+   ok   customer listed  =  Meera Shah
+   ok   customer balance = desktop  =  64390
+   ok   khata closing  =  64390
+   ok   khata side  =  Dr
+   ok   debtor total  =  64390
+   ok   day book bills  =  1
+   ok   metal khata reachable  =  200
+   ok   missing bill is 404  =  404
+
+── 6. Read only, whatever is tried ───────────────────────
+   ok   POST to a read route refused  =  405
+   ok   DELETE refused  =  405
+   ok   no such route: sale/remove  =  404
+   ok   no such route: saveBatch  =  404
+   ok   no such route: settings  =  404
+   ok   no such route: set  =  404
+   ok   no such route: company  =  404
+   ok   no such route: backup  =  404
+   ok   no such route: users  =  404
+   ok   no such route: login  =  404
+   ok   prototype names are not routes  =  404
+   ok   bill count unchanged  =  1
+   ok   stock unchanged  =  1
+
+── 7. Staff, disabled logins and guessing ────────────────
+   ok   staff can sign in  =  200
+   ok   staff sees the dashboard  =  200
+   ok   staff ledger denied  =  403
+   ok   staff stock has weights but no cost  =  true
+   ok   disabled mid-session loses access  =  401
+   ok   disabled cannot sign in again  =  403
+   ok   sixth guess throttled  =  429
+   ok   forged cookie rejected  =  401
+   ok   sign out  =  200
+   ok   token gone after sign out  =  401
+
+── 8. Switching off ──────────────────────────────────────
+   ok   stopped  =  false
+   ok   remembered as off  =  0
+   ok   port closed  =  true
+   ok   QR is null when off  =  null
+   ok   QR is an svg when on  =  true
+
+68 passed, 0 failed
