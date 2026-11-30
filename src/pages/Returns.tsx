@@ -188,13 +188,35 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   }, [saleId])
 
   const filled = lines.filter((l) => num(l.gross_wt) > 0 || num(l.qty) > 0)
-  const goods = filled.reduce((s, l) => s + num(l.net_wt || l.gross_wt) * num(l.rate_per_gm), 0)
-  const making = isSale
+
+  // A return against a bill is valued by the server from that bill's own lines
+  // (discounts, GST, weightwise metal) — the screen only shows the quote.
+  const linked = isSale && !!f.against_sale_id
+  const [quote, setQuote] = useState<any>(null)
+  const [quoteErr, setQuoteErr] = useState('')
+  const quoteKey = linked ? JSON.stringify([f.against_sale_id, f.party_id, f.id ?? null, filled]) : ''
+  useEffect(() => {
+    if (!linked || !filled.length) { setQuote(null); setQuoteErr(''); return }
+    let live = true
+    const t = setTimeout(() => {
+      window.api.saleReturn.quote({ head: f, items: filled })
+        .then((q: any) => { if (live) { setQuote(q); setQuoteErr('') } })
+        .catch((e: any) => { if (live) { setQuote(null); setQuoteErr(e?.message || String(e)) } })
+    }, 250)
+    return () => { live = false; clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quoteKey])
+  const quoteFor = new Map<any, any>(quote ? filled.map((l, k) => [l, quote.lines[k]]) : [])
+
+  const localGoods = filled.reduce((s, l) => s + num(l.net_wt || l.gross_wt) * num(l.rate_per_gm), 0)
+  const localMaking = isSale
     ? filled.reduce((s, l) => s + num(l.net_wt || l.gross_wt) * num(l.mkg_per_gm), 0)
     : 0
+  const goods = linked ? num(quote?.goods_amount) : localGoods
+  const making = linked ? num(quote?.making_amount) : localMaking
   const billAmt = goods + making
-  const gst = billAmt * (num(f.gst_pct) / 100)
-  const totalAmt = billAmt + gst
+  const gst = linked ? num(quote?.gst_amount) : billAmt * (num(f.gst_pct) / 100)
+  const totalAmt = linked ? num(quote?.total_amount) : billAmt + gst
 
   const save = async () => {
     if (!f.party_id && !(isSale && f.against_sale_id)) return run(async () => { throw new Error('Select a party') })
@@ -269,7 +291,10 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
           <tbody>
             {lines.map((l, i) => {
               const net = num(l.net_wt) || Math.max(0, num(l.gross_wt) - num(l.stone_wt))
-              const amt = net * num(l.rate_per_gm) + (isSale ? net * num(l.mkg_per_gm) : 0)
+              const q = quoteFor.get(l)
+              const amt = linked
+                ? (q ? num(q.goods) + num(q.making) : 0)
+                : net * num(l.rate_per_gm) + (isSale ? net * num(l.mkg_per_gm) : 0)
               return (
                 <tr key={i}>
                   <td className="cell-del"
@@ -286,10 +311,12 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
                     onChange={(e) => setLine(i, { net_wt: e.target.value })} /></td>
                   <td><input className="right" value={l.purity}
                     onChange={(e) => setLine(i, { purity: e.target.value })} /></td>
-                  <td><input className="right" value={l.rate_per_gm}
+                  <td><input className="right" value={l.rate_per_gm} readOnly={linked}
+                    title={linked ? 'Taken from the original bill' : undefined}
                     onChange={(e) => setLine(i, { rate_per_gm: e.target.value })} /></td>
                   {isSale && (
-                    <td><input className="right" value={l.mkg_per_gm}
+                    <td><input className="right" value={l.mkg_per_gm} readOnly={linked}
+                      title={linked ? 'Taken from the original bill' : undefined}
                       onChange={(e) => setLine(i, { mkg_per_gm: e.target.value })} /></td>
                   )}
                   <td><input className="right" readOnly style={{ fontWeight: 600 }}
@@ -303,11 +330,13 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
 
       <div className="row wrap" style={{ gap: 16, marginTop: 14, alignItems: 'flex-end' }}>
         <Field label="GST %">
-          <Input className="right" style={{ width: 80 }} value={f.gst_pct}
-            onChange={(e) => setF({ ...f, gst_pct: e.target.value })} />
+          <Input className="right" style={{ width: 80 }} value={linked ? (quote?.gst_pct ?? '') : f.gst_pct}
+            readOnly={linked} onChange={(e) => setF({ ...f, gst_pct: e.target.value })} />
         </Field>
         <Field label={isSale ? 'Refund now' : 'Cash taken back'}
-          hint="Leave blank to adjust against the khata instead.">
+          hint={linked && quote
+            ? `Up to ₹${money(quote.max_refund)} (cash received on this bill). The rest stays on the khata.`
+            : 'Leave blank to adjust against the khata instead.'}>
           <Input className="right" style={{ width: 120 }}
             value={isSale ? f.refund_amount : f.received_amount}
             onChange={(e) => setF(isSale
@@ -318,6 +347,10 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
         <div className="right">
           <div className="small muted">Goods ₹{money(goods)}{isSale && making > 0 ? ` · Making ₹${money(making)}` : ''}</div>
           <div className="small muted">GST ₹{money(gst)}</div>
+          {linked && quote && quote.fine_back > 0 && goods === 0 && (
+            <div className="small muted">Metal back to khata {wt(quote.fine_back)} g fine</div>
+          )}
+          {linked && quoteErr && <div className="small" style={{ color: 'var(--danger, #b42318)' }}>{quoteErr}</div>}
           <div className="strong" style={{ fontSize: 16 }}>
             {isSale ? 'Credit to customer' : 'Debit to supplier'} ₹{money(totalAmt)}
           </div>

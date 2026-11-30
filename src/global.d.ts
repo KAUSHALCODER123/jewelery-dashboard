@@ -182,6 +182,7 @@ declare global {
         list(p?: any): Promise<any[]>
         page(p?: any): Promise<any>
         read(p: any): Promise<any>
+        quote(p: any): Promise<any>
         save(p: any): Promise<any>
         remove(p: any): Promise<any>
       }

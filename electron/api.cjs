@@ -4571,14 +4571,24 @@ const saleReturn = {
     return head
   },
 
+  /**
+   * What a linked return is worth, computed by the same code that saves it, so
+   * the screen shows exactly what will be posted. Writes nothing.
+   */
+  quote: (p) => saleReturn.save({ ...p, quoteOnly: true }),
+
   save: (p) => {
     const db = get()
     const tx = db.transaction(() => {
       const h = p.head || {}
       const existing = h.id && db.prepare('SELECT against_sale_id FROM sale_return WHERE id = ?').get(h.id)
       if (existing && (existing.against_sale_id ?? null) !== (h.against_sale_id || null)) throw new Error('The original bill on a saved return cannot be changed.')
+      if (p.quoteOnly && !h.against_sale_id) throw new Error('Pick the original bill to see what this return is worth.')
       let unlinkedActor = null
       if (!h.against_sale_id) unlinkedActor = require('./auth.cjs').session.require('edit_saved')
+      if ((p.items || []).some(r => num(r.qty) < 0 || num(r.net_wt) < 0 || num(r.gross_wt) < 0 || num(r.stone_wt) < 0)) {
+        throw new Error('Quantities and weights on a return cannot be negative.')
+      }
       const lines = (p.items || []).map(returnLine)
         .map((l) => {
           // Beads coming back are beads, not metal. Stamping one 'Gold' would
@@ -4597,6 +4607,7 @@ const saleReturn = {
       // Return rows have no sale_item id. For linked bills, match a unique item
       // on that bill; identical loose lines are ambiguous and
       // must not be credited until a durable original-line link is available.
+      let linkedQuote = null
       if (h.against_sale_id) {
         const soldBill = db.prepare(`SELECT * FROM sale WHERE id = ?`).get(h.against_sale_id)
         if (!soldBill || (soldBill.party_id ?? null) !== (h.party_id ?? null)) {
@@ -4614,7 +4625,7 @@ const saleReturn = {
           throw new Error('The original bill lines have changed; check the bill before returning it.')
         }
         lines.forEach((l, i) => {
-          if (num(l.qty) < 0 || (l.tag && !l.tag_stock_id)) {
+          if (num(l.qty) < 0 || num(l.net_wt) < 0 || num(l.gross_wt) < 0 || (l.tag && !l.tag_stock_id)) {
             throw new Error(`Line ${i + 1}: check the quantity and tag on the original bill.`)
           }
           const candidates = soldLines.filter(s => l.tag_stock_id
@@ -4625,6 +4636,18 @@ const saleReturn = {
           }
           const sold = candidates[0]
           used.add(sold.id)
+          // A tagged piece is indivisible: it comes back whole, at the weights it
+          // was sold at, whatever the screen sent.
+          if (l.tag_stock_id) {
+            if (num(l.net_wt) > 0 && Math.abs(num(l.net_wt) - num(sold.net_wt)) > 0.0005) {
+              throw new Error(`Line ${i + 1}: a tagged piece comes back whole — ${num(sold.net_wt)} g, as sold.`)
+            }
+            Object.assign(l, { qty: num(sold.qty), gross_wt: num(sold.gross_wt), stone_wt: num(sold.stone_wt), net_wt: num(sold.net_wt) })
+          }
+          if (!(num(l.qty) > 0) && !(num(l.net_wt) > 0)) {
+            throw new Error(`Line ${i + 1}: enter the quantity or weight coming back.`)
+          }
+          l.sale_item_id = sold.id
           l.purity = num(sold.purity)
           l.is_loose = isNonMetalLooseItem(db, sold.item_id) ? 1 : 0
           l.is_counted_metal = isCountedMetalItem(db, sold.item_id) ? 1 : 0
@@ -4654,16 +4677,40 @@ const saleReturn = {
               weight + prior.reduce((n, r) => n + num(r.net_wt), 0) > soldWeight + 0.0005) {
             throw new Error(`Line ${i + 1}: the quantity or weight exceeds what remains from the bill.`)
           }
+          // ── Value: from the stored sale line, never from what the screen typed ──
+          // The returned share of the line's goods, stone, diamond and making, at
+          // the bill's own discount ratio. A weightwise bill settles the metal in
+          // grams, so its metal comes back as fine weight on the khata (posted
+          // below) and only the rupee components are credited. The hallmark
+          // charge is not credited (existing shop policy).
           const fraction = soldWeight > 0 ? weight / soldWeight : soldQty > 0 ? qty / soldQty : 0
-          const maxGoods = calc.r2(num(sold.total_amount) * fraction)
-          const maxMaking = calc.r2(num(sold.mkg_amount) * fraction)
-          const taxableRatio = num(soldBill.bill_amount) > 0 ? Math.max(0, num(soldBill.bill_amount) - num(soldBill.bill_discount) - num(soldBill.making_discount) - num(soldBill.loyalty_discount)) / num(soldBill.bill_amount) : 0
-          const maxCredit = calc.r2((num(sold.total_amount) + num(sold.mkg_amount)) * fraction * taxableRatio)
-          if (num(l.total_amount) + num(l.mkg_amount) > maxCredit + 0.005 || num(l.total_amount) + num(l.mkg_amount) + prior.reduce((n, r) => n + num(r.total_amount) + num(r.mkg_amount), 0) > calc.r2((num(sold.total_amount) + num(sold.mkg_amount)) * taxableRatio) + 0.005) throw new Error(`Line ${i + 1}: the return value is more than the discounted bill.`)
-          if (num(l.total_amount) > maxGoods + 0.005 || num(l.mkg_amount) > maxMaking + 0.005) {
-            throw new Error(`Line ${i + 1}: the return value is more than the original bill.`)
-          }
+          const ratio = num(soldBill.bill_amount) > 0
+            ? Math.max(0, num(soldBill.bill_amount) - num(soldBill.bill_discount) -
+                num(soldBill.making_discount) - num(soldBill.loyalty_discount)) / num(soldBill.bill_amount)
+            : 0
+          const goodsBase = (soldBill.weightwise ? 0 : num(sold.total_amount)) +
+            num(sold.stone_amount) + num(sold.diamond_amount)
+          l.total_amount = calc.r2(goodsBase * fraction * ratio)
+          l.mkg_amount = calc.r2(num(sold.mkg_amount) * fraction * ratio)
+          l.rate_per_gm = num(sold.rate_per_gm)
+          l.mkg_per_gm = num(sold.mkg_per_gm)
         })
+        // GST at the original bill's rate on the cumulative returned value, so
+        // the returns of one bill can never give back more tax than it charged.
+        const priorRet = db.prepare(`SELECT COALESCE(SUM(bill_amount),0) taxable, COALESCE(SUM(gst_amount),0) gst,
+          COALESCE(SUM(refund_amount),0) refunded FROM sale_return WHERE against_sale_id = ? AND id != ?`)
+          .get(h.against_sale_id, h.id || 0)
+        const thisTaxable = calc.r2(lines.reduce((s, l) => s + num(l.total_amount) + num(l.mkg_amount), 0))
+        const billGst = num(soldBill.gst_amount)
+        const gstPct = soldBill.gst_not_required ? 0 : num(soldBill.gst_pct)
+        const gstSoFar = Math.min(billGst, calc.r2((num(priorRet.taxable) + thisTaxable) * gstPct / 100))
+        linkedQuote = {
+          gst_pct: gstPct,
+          gst_amount: calc.r2(Math.max(0, gstSoFar - num(priorRet.gst))),
+          // Cash back only out of cash that came in on this bill, less earlier
+          // refunds; the rest of the credit stays on the customer's khata.
+          paid: calc.r2(Math.max(0, num(soldBill.amount_received) - num(priorRet.refunded))),
+        }
       } else if (lines.some(l => l.tag_stock_id || l.tag)) {
         throw new Error('Select the original bill for this tagged piece.')
       }
@@ -4671,11 +4718,27 @@ const saleReturn = {
       const goods_amount = calc.r2(lines.reduce((s, l) => s + num(l.total_amount), 0))
       const making_amount = calc.r2(lines.reduce((s, l) => s + num(l.mkg_amount), 0))
       const bill_amount = calc.r2(goods_amount + making_amount)
-      const gst_pct = num(h.gst_pct)
-      const gst_amount = calc.r2(bill_amount * (gst_pct / 100))
+      const gst_pct = linkedQuote ? linkedQuote.gst_pct : num(h.gst_pct)
+      const gst_amount = linkedQuote ? linkedQuote.gst_amount : calc.r2(bill_amount * (gst_pct / 100))
       const total_amount = calc.r2(bill_amount + gst_amount)
+      const max_refund = linkedQuote ? Math.min(total_amount, linkedQuote.paid) : total_amount
       const refund_amount = Math.max(0, num(h.refund_amount))
-      if (refund_amount > total_amount + 0.005) throw new Error('The cash refund cannot be more than the return credit.')
+      if (p.quoteOnly) {
+        return {
+          lines: lines.map(l => ({ sale_item_id: l.sale_item_id ?? null, tag_stock_id: l.tag_stock_id ?? null,
+            item_name: l.item_name, qty: num(l.qty), gross_wt: num(l.gross_wt), net_wt: num(l.net_wt),
+            purity: num(l.purity), fine_wt: num(l.final_wt), rate_per_gm: num(l.rate_per_gm),
+            goods: num(l.total_amount), making: num(l.mkg_amount) })),
+          goods_amount, making_amount, bill_amount, gst_pct, gst_amount, total_amount, max_refund,
+          fine_back: calc.r3(lines.reduce((s, l) => s + (l.is_loose ? 0 : num(l.final_wt)), 0)),
+          hallmark_credited: false,
+        }
+      }
+      if (refund_amount > max_refund + 0.005) {
+        throw new Error(max_refund < total_amount - 0.005
+          ? `The cash refund cannot be more than ₹${max_refund.toFixed(2)} — the cash received on this bill. The rest stays on the customer's khata.`
+          : 'The cash refund cannot be more than the return credit.')
+      }
       // With no customer there is no khata to hold a credit note, so whatever is
       // not refunded in cash would drop out of the books altogether.
       if (!h.party_id && Math.abs(total_amount - refund_amount) >= 0.005) {

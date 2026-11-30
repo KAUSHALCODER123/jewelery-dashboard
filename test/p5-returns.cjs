@@ -17,7 +17,12 @@ app.whenReady().then(() => {
     const a = sale([tagged]), b = sale([line])
     const ret = (bill, lines, extra = {}) => api.saleReturn.save({ head: { return_date: '2026-07-22', party_id: party, party_name: 'Return customer', against_sale_id: bill?.id ?? null, gst_pct: 0, ...extra }, items: lines })
     check('wrong bill tag refused', () => assert.throws(() => ret(b, [tagged])))
-    check('above sold value refused', () => assert.throws(() => ret(a, [{ ...tagged, rate_per_gm: 101 }])))
+    const quote = (bill, lines, extra = {}) => api.saleReturn.quote({ head: { return_date: '2026-07-22', party_id: party, party_name: 'Return customer', against_sale_id: bill?.id ?? null, ...extra }, items: lines })
+    // MF-2: value comes from the stored sale line; a typed higher rate is ignored.
+    check('typed rate above sold value is ignored (credit = sold value)', () => { const q = quote(a, [{ ...tagged, rate_per_gm: 101 }]); assert.equal(q.goods_amount, 1000); assert.equal(q.total_amount, 1000) })
+    check('partial tagged piece refused', () => assert.throws(() => quote(a, [{ ...tagged, gross_wt: 5, net_wt: 5 }]), /whole/))
+    check('negative weight refused', () => assert.throws(() => quote(b, [{ ...line, gross_wt: -1, net_wt: -1 }]), /negative/))
+    check('quote without a bill refused', () => assert.throws(() => quote(null, [line]), /original bill/))
     const half = { ...line, gross_wt: 5, net_wt: 5 }
     let first
     check('first partial return', () => { first = ret(b, [half]) })
@@ -32,7 +37,31 @@ app.whenReady().then(() => {
     check('cannot unlink saved return', () => assert.throws(() => ret(null, [half], { id: first.id, return_no: first.return_no })))
     check('full return cannot be unlinked and returned again', () => { const d = sale([line]); const r = ret(d, [line]); assert.throws(() => ret(null, [line], { id: r.id, return_no: r.return_no })); assert.throws(() => ret(d, [line])); assert.equal(db.get().prepare("SELECT count(*) n FROM sale_return WHERE against_sale_id=?").get(d.id).n, 1) })
     check('cash refund cannot exceed credit', () => { const d = sale([line]); assert.throws(() => ret(d, [half], { refund_amount: 501 })) })
-    check('discounted sale cannot be over-credited', () => { const d = api.sale.save({ head: { prefix: 'Service', bill_date: '2026-07-21', party_id: party, party_name: 'Return customer', is_credit: 1, gst_pct: 0, bill_discount: 200 }, items: [line] }); assert.throws(() => ret(d, [line])) })
+    check('discounted sale: full return ₹800, half ₹400, typed values ignored', () => {
+      const d = api.sale.save({ head: { prefix: 'Service', bill_date: '2026-07-21', party_id: party, party_name: 'Return customer', is_credit: 1, gst_pct: 0, bill_discount: 200 }, items: [line] })
+      assert.equal(quote(d, [line]).total_amount, 800)
+      assert.equal(quote(d, [half]).total_amount, 400)
+      const r = ret(d, [{ ...line, rate_per_gm: 999 }])
+      assert.equal(api.saleReturn.read({ id: r.id }).total_amount, 800)
+    })
+    check('GST across partial returns never exceeds the bill', () => {
+      const tiny = { ...line, rate_per_gm: 0.034 }
+      const d = api.sale.save({ head: { prefix: 'Service', bill_date: '2026-07-21', party_id: party, party_name: 'Return customer', is_credit: 1, gst_pct: 3 }, items: [tiny] })
+      const billGst = api.sale.read({ id: d.id }).gst_amount
+      const h = { ...tiny, gross_wt: 5, net_wt: 5 }
+      ret(d, [h]); ret(d, [h])
+      const got = db.get().prepare('SELECT SUM(gst_amount) g FROM sale_return WHERE against_sale_id=?').get(d.id).g
+      assert.ok(got <= billGst + 1e-9, `returned GST ${got} > bill GST ${billGst}`)
+    })
+    check('unpaid credit bill: no cash refund, credit stays on khata', () => { const d = sale([line]); assert.equal(quote(d, [line]).max_refund, 0); assert.throws(() => ret(d, [line], { refund_amount: 100 }), /cash received/) })
+    check('paid bill: refund up to cash received', () => {
+      const d = api.sale.save({ head: { prefix: 'Service', bill_date: '2026-07-21', party_id: party, party_name: 'Return customer', is_credit: 0, payment_mode: 'Cash', gst_pct: 0, amount_received: 1000 }, items: [line] })
+      assert.equal(quote(d, [line]).max_refund, 1000); assert.ok(ret(d, [line], { refund_amount: 1000 }).id)
+    })
+    check('weightwise bill: metal back as fine, only making credited in rupees', () => {
+      const w = api.sale.save({ head: { prefix: 'Service', bill_date: '2026-07-21', party_id: party, party_name: 'Return customer', is_credit: 1, gst_pct: 0, weightwise: 1 }, metals: [{ metal: 'Gold', balance_wt: 0, rate_per_gm: 0 }], items: [{ ...line, rate_per_gm: 0, mkg_per_gm: 10 }] })
+      const q = quote(w, [line]); assert.equal(q.goods_amount, 0); assert.equal(q.making_amount, 100); assert.equal(q.fine_back, 9.16)
+    })
     const session = require('../electron/auth.cjs').session
     const unlinked = () => ret(null, [half])
     check('staff cannot save unlinked return even with forged role', () => { session.set({ username: 'staff', role: 'staff' }); assert.throws(() => ret(null, [half], { role: 'manager' })) })
