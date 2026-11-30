@@ -69,6 +69,7 @@ app.whenReady().then(async () => {
   await waitFor("document.querySelector('.login-brand img')?.naturalWidth > 0")
   await screenshot('login.png')
   auth.login({ username: 'admin', password: 'admin' })
+  auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
   await win.reload()
   await waitFor("document.querySelector('.nav-item')")
   await js(`window.test = {

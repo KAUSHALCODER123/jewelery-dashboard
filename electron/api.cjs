@@ -746,6 +746,9 @@ const tagStock = {
 
         let tagId
         if (r.id) {
+          const cur = db.prepare('SELECT * FROM tag_stock WHERE id = ?').get(r.id)
+          if (!cur || cur.item_id !== Number(itemId)) throw new Error('Tag no longer exists for this item')
+          if (cur.status === 'SOLD') throw new Error(`${cur.tag} has been sold ? edit the bill it is on, not the stock report.`)
           db.prepare(
             `UPDATE tag_stock SET gross_wt=@gross_wt, black_beads=@black_beads, bag_wt=@bag_wt,
              stone_wt=@stone_wt,

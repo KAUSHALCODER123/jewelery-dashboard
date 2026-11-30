@@ -120,6 +120,7 @@ app.on('window-all-closed', () => {
 const CHANNEL_PERMISSION = {
   'rateMaster:save': 'edit_saved',
   'tagStock:updateRows': 'edit_saved',
+  'stockTransfer:save': 'edit_saved',
   'reports:mis': 'view_financials',
   'reports:ledger': 'view_financials',
   'reports:metalLedger': 'view_financials',
@@ -129,7 +130,6 @@ const CHANNEL_PERMISSION = {
   'reports:trialBalance': 'view_financials',
   'reports:profitAndLoss': 'view_financials',
   'reports:balanceSheet': 'view_financials',
-  'reports:stock': 'view_financials',
   'reports:reconcile': 'view_financials',
 
   // Owner only — destroying a document cannot be undone.
@@ -259,12 +259,10 @@ function guard(channel, payload) {
   }
   if (PUBLIC_CHANNELS.has(channel)) return
   if (channel === 'reports:register' && payload?.book && payload.book !== 'SALES') { session.require('view_financials'); return }
-  if (channel === 'reports:dayBook') {
-    const d = new Date()
-    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    if ((payload?.from && payload.from !== today) || (payload?.to && payload.to !== today)) { session.require('view_financials'); return }
-  }
   if (channel.startsWith('gdrive:')) { session.require('restore_backup'); return }
+  if (channel === 'tagStock:saveBatch' && payload?.rows?.some(r => r.id)) { session.require('edit_saved'); return }
+  if (channel === 'branch:save' && payload?.id) { session.require('edit_saved'); return }
+  if (channel === 'stockSettlement:save' && payload?.id) { session.require('edit_saved'); return }
   if (['sale:save', 'purchase:save', 'urd:save', 'saleReturn:save', 'purchaseReturn:save'].includes(channel) && payload?.head?.id || channel === 'voucher:save' && payload?.id) {
     session.require('edit_saved'); return
   }
@@ -295,20 +293,35 @@ function registerIpc() {
           const channel = `${group}:${name}`
           const stamped = stampIdentity(channel, payload ?? {})
           let data
-          if ((channel === 'sale:save' && payload?.head?.id) || channel === 'rateMaster:save') {
+          const editIds = { 'sale:save': payload?.head?.id, 'purchase:save': payload?.head?.id,
+            'urd:save': payload?.head?.id, 'saleReturn:save': payload?.head?.id,
+            'purchaseReturn:save': payload?.head?.id, 'voucher:save': payload?.id,
+            'stockSettlement:save': payload?.id }
+          const isRate = channel === 'rateMaster:save' || channel === 'rateMaster:remove'
+          const editId = editIds[channel]
+          if (editId || isRate) {
             const database = db.get()
             data = database.transaction(() => {
-              const before = channel === 'sale:save'
-                ? database.prepare('SELECT * FROM sale WHERE id=?').get(payload.head.id)
-                : database.prepare('SELECT * FROM rate_master WHERE kind=? AND scope=? AND ref_id=?').get(payload.kind, payload.scope, payload.ref_id)
+              const entity = isRate ? 'rate_master' : group
+              const snapshot = () => {
+                if (isRate) return channel === 'rateMaster:remove'
+                  ? database.prepare('SELECT * FROM rate_master WHERE id=?').get(payload.id)
+                  : database.prepare('SELECT * FROM rate_master WHERE kind=? AND scope=? AND ref_id=?').get(payload.kind, payload.scope, payload.ref_id)
+                if (channel === 'sale:save') {
+                  const head = database.prepare('SELECT * FROM sale WHERE id=?').get(editId)
+                  return { ...head, line_total: database.prepare('SELECT COALESCE(SUM(item_total),0) AS total FROM sale_item WHERE sale_id=?').get(editId).total, payment_total: database.prepare('SELECT COALESCE(SUM(amount),0) AS total FROM sale_payment WHERE sale_id=?').get(editId).total, lines: database.prepare('SELECT * FROM sale_item WHERE sale_id=? ORDER BY line_no').all(editId), payments: database.prepare('SELECT * FROM sale_payment WHERE sale_id=? ORDER BY line_no').all(editId) }
+                }
+                if (group === 'voucher') return database.prepare('SELECT * FROM voucher WHERE id=?').get(editId)
+                return api[group].read({ id: editId })
+              }
+              const before = snapshot()
               const result = fn(stamped)
-              const after = channel === 'sale:save'
-                ? database.prepare('SELECT * FROM sale WHERE id=?').get(payload.head.id)
-                : database.prepare('SELECT * FROM rate_master WHERE id=?').get(result)
-              require('./audit.cjs').record(database, { actor: session.get().username, operation: 'save', entity: channel === 'sale:save' ? 'sale' : 'rate_master', entity_id: channel === 'sale:save' ? payload.head.id : result, before, after })
+              const after = snapshot()
+              require('./audit.cjs').recordStrict(database, { actor: session.get().username, operation: channel.endsWith(':remove') ? 'remove' : 'save', entity, entity_id: editId || (channel.endsWith(':remove') ? payload.id : result), before, after })
               return result
             })()
           } else data = await fn(stamped)
+          if (session.get()?.role === 'staff' && ['reports:stock', 'branch:stock', 'tagStock:page', 'tagStock:list', 'tagStock:findByTag', 'tagStock:exact', 'tagStock:searchPaged', 'inventory:stock', 'inventory:exactLookup'].includes(channel)) data = require('./stock-redaction.cjs')(data)
           return { ok: true, data }
         } catch (err) {
           console.error(`[ipc] ${group}:${name}`, err.message)

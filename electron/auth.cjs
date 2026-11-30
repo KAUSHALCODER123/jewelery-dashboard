@@ -157,7 +157,7 @@ const auth = {
     loginFailures.delete(key)
     get().prepare(`UPDATE app_user SET last_login = ? WHERE id = ?`).run(nowIso(), u.id)
     currentUser = { id: u.id, username: u.username, name: u.name, role: normalizeRole(u.role) }
-    return currentUser
+    return { ...currentUser, mustChangePassword: isDefaultPassword(findByUsername('admin')) }
   },
 
   logout: () => { currentUser = null; return true },
@@ -254,6 +254,8 @@ const auth = {
     const r = currentUser?.role
     return {
       role: r ?? null,
+      edit_saved: can(r, 'edit_saved'),
+      view_financials: can(r, 'view_financials'),
       manage_users: can(r, 'manage_users'),
       permanent_delete: can(r, 'permanent_delete'),
       irreversible_stock: can(r, 'irreversible_stock'),

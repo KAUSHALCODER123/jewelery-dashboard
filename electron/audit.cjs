@@ -2,18 +2,20 @@
 // transaction so a failed mutation leaves neither a posting nor a success audit.
 const { get } = require('./db.cjs')
 
-function record(db, { actor, operation, entity, entity_id, business_date, reason, before, after, correlation }) {
-  try {
+function recordStrict(db, { actor, operation, entity, entity_id, business_date, reason, before, after, correlation }, limit = false) {
     db.prepare(`INSERT INTO audit_event
       (actor, operation, entity, entity_id, business_date, event_time, reason, before_json, after_json, correlation_id)
       VALUES (?,?,?,?,?,datetime('now','localtime'),?,?,?,?)`).run(
       actor || '', operation || '', entity || '', entity_id == null ? null : Number(entity_id) || null,
       business_date || null, reason || '',
-      before == null ? null : JSON.stringify(before).slice(0, 8000),
-      after == null ? null : JSON.stringify(after).slice(0, 8000),
+      before == null ? null : (limit ? JSON.stringify(before).slice(0, 8000) : JSON.stringify(before)),
+      after == null ? null : (limit ? JSON.stringify(after).slice(0, 8000) : JSON.stringify(after)),
       correlation || null,
     )
-  } catch { /* audit must never break the mutation itself */ }
+}
+
+function record(db, event) {
+  try { recordStrict(db, event, true) } catch { /* legacy best-effort callers */ }
 }
 
 function list({ entity, entity_id, operation, from, to, page, pageSize } = {}) {
@@ -34,4 +36,4 @@ function list({ entity, entity_id, operation, from, to, page, pageSize } = {}) {
   return { rows, page: pg, pageSize: size, total }
 }
 
-module.exports = { record, list }
+module.exports = { record, recordStrict, list }

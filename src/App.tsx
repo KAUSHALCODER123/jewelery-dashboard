@@ -252,7 +252,7 @@ export default function App() {
           {NAV.map((g) => (
             <div key={g.group}>
               <div className="nav-group-label">{g.group}</div>
-              {g.items.map((it) => {
+              {g.items.filter((it) => perms.view_financials || !['ledger', 'books', 'registers', 'mis', 'changeover'].includes(it.key)).map((it) => {
                 const I = it.icon
                 const active =
                   route.name === it.key ||
