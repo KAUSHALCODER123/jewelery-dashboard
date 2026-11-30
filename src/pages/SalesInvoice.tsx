@@ -100,6 +100,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   const [payments, setPayments] = useState<any[]>([])
   const [busy, setBusy] = useState(false)
   const saveBusy = useRef(false)
+  const draftKey = useRef(crypto.randomUUID())
   const [companyState, setCompanyState] = useState('')
   useEffect(() => { window.api.company.read().then((c: any) => setCompanyState(c?.state || '')) }, [])
   const [confirmDel, setConfirmDel] = useState(false)
@@ -473,6 +474,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
     const p = await run(() => window.api.parked.read({ id: row.id }))
     if (!p) return
     if (p.status !== 'PARKED') { refreshParkedCount(); return run(async () => { throw new Error(`That bill was already ${p.status.toLowerCase()}`) }) }
+    draftKey.current = crypto.randomUUID()
     const d = p.draft || {}
     // A draft parked on a series that has since been retired (COM) goes onto
     // the default series rather than one the picker no longer offers.
@@ -542,7 +544,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       const filled = validate()
       const sale = {
         head: {
-          ...head, party_name: head.party_name || custQuery,
+          ...head, client_key: draftKey.current, party_name: head.party_name || custQuery,
           gss_id: head.gss_id ? Number(head.gss_id) : null,
         },
         items: filled,
@@ -559,6 +561,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       }
       return window.api.sale.save(sale)
     }, 'Bill saved')
+    if (res && !head.id) setHead((h: any) => ({ ...h, id: res.id, bill_no: res.bill_no || h.bill_no }))
     return res
   }
 
@@ -620,6 +623,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   }
 
   const reset = () => {
+    draftKey.current = crypto.randomUUID()
     setHead(blankHead()); setItems([blankItem()]); setUrds([]); setMetals([])
     setPayments([]); setShowUrd(false)
     setCustQuery(''); setCustBalance(null); setLoyalty(null); go('sales.new')
