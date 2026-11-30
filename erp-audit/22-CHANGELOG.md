@@ -41,3 +41,16 @@ Why B-13 is off by default: with a hard block, order conversion (orderbooking), 
 
 ### Integration run after A + C + D (erp-audit/evidence/merge1/)
 tsc clean · p5-backup 11/0 · p5-returns 11/0 · p5-stocktx 3/0 · p5-money 12/0 · backup 38/0 · returns 31/0 · auth 53/0 · loyalty 16/0 · stockguards 38/0 · splitpay 23/0 · gst 27/0 · orderbooking 29/0 · oldgold 62/0 · e2e 77/0 · looseitem 163/0 · looseflow 33/0.
+
+### Integration fixes by lead after B merge (commits 72857ce, 3d6ed5f, LF fix)
+- main.cjs conflict: `backup:status` routed through the default-password `handle()` gate.
+- auth.cjs: default-password check cached against stored hash+salt (scrypt ~40 ms would otherwise run on every IPC call).
+- B-12: weightwise lines exempt from rate>0 (rate is on the settlement row); settlement rates validated. Fixed weightwise 10/1→33/0, acstock 5/1→46/0.
+- B-01: restored original `gross > 0` condition on net≤gross; sale bills enforce weight+purity only (weightwise and manual_urd_amount lines carry no per-line amount); standalone voucher unchanged.
+- test/faults.cjs, test/erp-core.cjs await async restore/clear. api.cjs line endings restored to LF; `.gitattributes` added.
+- Full run after merge: 38 suites, 0 failures (evidence/merge2/). `startup.cjs` fails identically on baseline.
+
+### Sol Phase 5 code review — `25-PHASE5-CODE-REVIEW.md`: fix first, 11 MUST-FIX
+Round 5.2 (Terra, worktrees):
+- **P5.2-K** (912719a, merged): MF-3 restore staged through SQLite (source WAL included), verified + migrated on an isolated copy before closing live DB, move-aside swap with EPERM/EBUSY retry and rollback, always reopens; MF-9 retention keeps newest/current, mtime order, real-existence status, coalesced runs, Settings refresh; MF-10 custody-catalogue awaits clear. p5-backup 16/0, backup 38/0, gdrive 26/0, faults 31/0, erp-core 22/0, custody-catalogue 51/0, e2e 77/0. Open: persistent FS failure during rollback; real Windows lock / kill-mid-swap not exercised; restore not serialized against concurrent writes.
+- **P5.2-R** (8afa187, merged): MF-1 saved return can't change source bill; unlinked return manager/owner only + audited; cumulative checks across all linked returns; **new rule: a sale with saved returns cannot be edited** (test/stockguards.cjs expectations flipped accordingly). MF-2 purity/fine/lot derived from sale line, weight and discounted-value caps, refund ≤ credit — **partial**: metal/classification come from the current item master (sale line doesn't store them) and credit is capped rather than fully re-derived with tax allocation. MF-11 invoiced orders refuse save/status change; Orders form read-only. returns 31/0, p5-returns 20/0, p5-stocktx 4/0, orderbooking 29/0, stockguards 39/0, karagir 37/0, e2e 77/0.
