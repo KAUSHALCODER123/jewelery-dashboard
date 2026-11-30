@@ -19,6 +19,21 @@ app.whenReady().then(() => {
     sql.exec('DROP TRIGGER p5_fail')
     check('retry creates exactly one sale', () => { api.order.toInvoice({ id: order.id, bill_date: '2026-07-22' }); assert.equal(sql.prepare('SELECT count(*) n FROM sale').get().n, before + 1); assert.throws(() => api.order.toInvoice({ id: order.id })) })
     check('delivered order cannot be saved or have status changed', () => { const o = api.order.read({ id: order.id }); const snapshot = () => JSON.stringify({ ledger: sql.prepare("SELECT * FROM ledger_entry WHERE doc_type='ORDER' AND doc_id=?").all(order.id), metal: sql.prepare("SELECT * FROM metal_entry WHERE doc_type='ORDER' AND doc_id=?").all(order.id), stock: sql.prepare("SELECT * FROM loose_stock WHERE doc_type='ORDER' AND doc_id=?").all(order.id) }); const beforeRows = snapshot(); assert.throws(() => api.order.save({ head: o, items: o.items, urds: o.urds })); assert.throws(() => api.order.setStatus({ id: order.id, status: 'BOOKED' })); assert.equal(snapshot(), beforeRows); assert.equal(api.order.read({ id: order.id }).sale_id, o.sale_id) })
+    const legacy = api.order.save({ head: { prefix: 'NO', order_date: '2026-07-21', party_id: party, party_name: 'Buyer', advance_amount: 50 }, items: [{ item_id: item, item_name: 'Ring', gross_wt: 10, net_wt: 10, purity: 91.6, rate_per_gm: 100 }], urds: [] })
+    sql.prepare("UPDATE order_booking SET status = 'DELIVERED', sale_id = NULL WHERE id = ?").run(legacy.id)
+    check('legacy DELIVERED order with null sale_id refuses save, status change, and conversion', () => {
+      const lo = api.order.read({ id: legacy.id })
+      assert.equal(lo.status, 'DELIVERED'); assert.equal(lo.sale_id, null)
+      const salesBefore = sql.prepare('SELECT count(*) n FROM sale').get().n
+      const ledgerBefore = JSON.stringify(sql.prepare("SELECT * FROM ledger_entry WHERE doc_type='ORDER' AND doc_id=?").all(legacy.id))
+      assert.throws(() => api.order.save({ head: { ...lo, remark: 'edited' }, items: lo.items, urds: lo.urds }), /This order is already delivered and cannot be changed\./)
+      assert.throws(() => api.order.setStatus({ id: legacy.id, status: 'RECEIVED' }), /This order is already delivered and cannot be changed\./)
+      assert.throws(() => api.order.toInvoice({ id: legacy.id, bill_date: '2026-07-22' }), /already been invoiced/i)
+      const after = api.order.read({ id: legacy.id })
+      assert.equal(after.status, 'DELIVERED'); assert.equal(after.sale_id, null)
+      assert.equal(sql.prepare('SELECT count(*) n FROM sale').get().n, salesBefore)
+      assert.equal(JSON.stringify(sql.prepare("SELECT * FROM ledger_entry WHERE doc_type='ORDER' AND doc_id=?").all(legacy.id)), ledgerBefore)
+    })
   } catch (e) { fail++; console.error(e.stack) }
   console.log(`${pass} passed, ${fail} failed`); app.exit(fail ? 1 : 0)
 })
