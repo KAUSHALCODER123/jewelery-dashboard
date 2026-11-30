@@ -1,3 +1,4 @@
+import calc from '../../electron/calc.cjs'
 import { money, wt, dmy } from '../lib/format'
 import { applyLayout, normalizeLayout, type InvoiceLayout } from './layout'
 import { DEFAULT_HEADER, HEADER_CSS, headerBandHtml, normalizeHeader, type HeaderDesign } from './header'
@@ -287,9 +288,8 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
     <div class="left">
       <div class="words"><b>Amount In Words:</b> ${esc(amount_in_words)}</div>
       <div class="pay">
-        <span>By Cheque: ${s.payment_mode === 'Cheque' ? money(s.amount_received) : '0'}</span>
-        <span>By NEFT: ${s.payment_mode === 'NEFT' ? money(s.amount_received) : '0'}</span>
-        <span>By Card/UPI: ${s.payment_mode === 'UPI' || s.payment_mode === 'Card' ? money(s.amount_received) : '0'}</span>
+        ${(s.payments?.length ? s.payments : [{ mode: s.payment_mode || 'Cash', amount: s.amount_received }]).map((p: any) =>
+          `<span>By ${esc(p.mode)}: ${money(p.amount)}</span>`).join('')}
       </div>
       ${cfg.showBank ? `<div class="bank">
         <b>Bank Details:</b><br>
@@ -301,14 +301,15 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
       <table class="tot">
         ${direct ? '' : line('Making Amt:', money(s.making_amount))}
         ${line('Basic Amt:', money(s.bill_amount))}
-        ${Number(s.gst_amount) ? line(`CGST ${halfPct}%:`, money(gstHalf)) : ''}
-        ${Number(s.gst_amount) ? line(`SGST ${halfPct}%:`, money(gstHalf)) : ''}
+        ${Number(s.gst_amount) ? (calc.isIntraState(s.state, c?.state)
+          ? line(`CGST ${halfPct}%:`, money(gstHalf)) + line(`SGST ${halfPct}%:`, money(gstHalf))
+          : line(`IGST ${Number(s.gst_pct) || 0}%:`, money(s.gst_amount))) : ''}
         ${line('Discount:', money(Number(s.bill_discount) + Number(s.making_discount)))}
         ${line('Other Amount:', money(s.other_amount))}
         ${Number(s.tcs_amount) ? line('TCS:', money(s.tcs_amount)) : ''}
         ${line('Total Amount:', money(s.total_amount), 'grand')}
         ${line('Old Purchase Amt:', money(s.urd_amount))}
-        ${line('Cash Received:', money(s.amount_received))}
+        ${line('Amount Received:', money(s.amount_received))}
         ${line('Balance:', money(s.net_balance), 'bal')}
         ${pendingWt ? line('Gold Pending (g):', wt3(pendingWt), 'bal') : ''}
       </table>
@@ -380,10 +381,12 @@ ${(s.items || []).map((it: any) => `
   </div>`).join('')}
 <hr>
 ${row('Basic', money(s.bill_amount))}
-${Number(s.gst_amount) ? row(`GST ${s.gst_pct}%`, money(s.gst_amount)) : ''}
+${Number(s.gst_amount) ? (calc.isIntraState(s.state, c?.state)
+  ? row(`CGST ${Number(s.gst_pct) / 2}%`, money(Number(s.gst_amount) / 2)) + row(`SGST ${Number(s.gst_pct) / 2}%`, money(Number(s.gst_amount) / 2))
+  : row(`IGST ${s.gst_pct}%`, money(s.gst_amount))) : ''}
 ${row('Total', money(s.total_amount), true)}
 ${Number(s.urd_amount) ? row('Less Old Gold', `-${money(s.urd_amount)}`) : ''}
-${Number(s.amount_received) ? row('Received', money(s.amount_received)) : ''}
+${(s.payments?.length ? s.payments : (Number(s.amount_received) ? [{ mode: s.payment_mode || 'Cash', amount: s.amount_received }] : [])).map((p: any) => row(`By ${esc(p.mode)}`, money(p.amount))).join('')}
 ${row('Balance', money(s.net_balance), true)}
 ${pendingWt ? row('Gold Pending (g)', wt3(pendingWt), true) : ''}
 <hr>

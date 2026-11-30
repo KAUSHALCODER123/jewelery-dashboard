@@ -9,7 +9,7 @@ const erp = require('./erp.cjs')
 const doclock = require('./doclock.cjs')
 
 const num = calc.num
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => calc.localISODate()
 
 /* ───────────────────────────── Company / settings ───────────────────────────── */
 
@@ -1997,6 +1997,20 @@ function computeBooks(db, { from, to, openingStock } = {}) {
 
 /* ───────────────────────────── Sales ───────────────────────────── */
 
+function validateOldGold(urds) {
+  for (const u of urds) {
+    if (num(u.net_wt) <= 0 || num(u.amount) <= 0) {
+      throw new Error('Enter a positive weight and amount for every old gold item. You can also calculate the amount using purity and rate.')
+    }
+    if (num(u.net_wt) > num(u.gross_wt)) {
+      throw new Error('Old gold net weight cannot exceed gross weight.')
+    }
+    if (num(u.purity) < 0 || num(u.purity) > 100) {
+      throw new Error(num(u.purity) > 100 ? 'Old gold purity must be a percentage (e.g. 91.6 for 22K), not 916.' : 'Old gold purity must be between 0 and 100%.')
+    }
+  }
+}
+
 const sale = {
   list: ({ from, to, search } = {}) => {
     const clauses = []
@@ -2196,6 +2210,14 @@ const sale = {
         })
       }
 
+      if (!head.direct_amount) {
+        items.forEach((l, i) => {
+          const rate = Number(l.rate_per_gm)
+          if (!Number.isFinite(rate) || rate <= 0 || rate > 1000000)
+            throw new Error(`Line ${i + 1} (${l.item_name || l.tag || 'item'}): Enter a rate per gram above 0 and no more than 1000000.`)
+        })
+      }
+
       // A counter bill — no customer, not on credit — with the received box left
       // blank was paid at the counter: the customer walked out with the piece and
       // there is nobody to chase. The Day Book already counts it as a cash sale;
@@ -2210,6 +2232,7 @@ const sale = {
       const computed = calc.saleTotals(
         head, items, payload.urds || [], payload.metals || []
       )
+      validateOldGold(computed.urds)
       const t = computed.totals
       // Whatever is still open has to sit on somebody's khata — a short payment
       // typed on a walk-in bill, a credit bill with no customer, or an exchange
@@ -2446,6 +2469,17 @@ const sale = {
         // movement: the grams leave the loose pool, or the pool would go on
         // showing them on the shelf after they walked out with the customer.
         if (!l.tag_stock_id && (!l.is_loose || l.is_counted_metal) && num(l.net_wt) > 0) {
+          if (!l.is_counted_metal) {
+            const available = db.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN net_wt ELSE -net_wt END),0) net,
+              COALESCE(SUM(CASE WHEN direction='IN' THEN fine_wt ELSE -fine_wt END),0) fine
+              FROM loose_stock WHERE metal=? AND is_tagged=0 AND is_urd=0`).get(l.metal || 'Gold')
+            const neededFine = calc.fineWeight(num(l.net_wt), l.purity)
+            if (num(l.net_wt) > available.net + 0.0005 || neededFine > available.fine + 0.0005) {
+              const byFine = neededFine > 0 ? available.fine * num(l.net_wt) / neededFine : available.net
+              const left = Math.max(0, Math.min(available.net, byFine))
+              throw new Error(`Only ${calc.r3(left)} g of ${l.item_name || l.metal || 'item'} in stock.`)
+            }
+          }
           db.prepare(
             `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no,
              direction, is_tagged, entry_date) VALUES (?,?,?,?,'SALE',?,?,'OUT',?,?)`
@@ -2786,17 +2820,7 @@ const urd = {
       if (!computed.urds.length) {
         throw new Error('Add at least one old gold item with a weight and amount')
       }
-      for (const u of computed.urds) {
-        if (num(u.net_wt) <= 0 || num(u.amount) <= 0) {
-          throw new Error('Enter a positive weight and amount for every old gold item. You can also calculate the amount using purity and rate.')
-        }
-        if (num(u.gross_wt) > 0 && num(u.net_wt) > num(u.gross_wt)) {
-          throw new Error('Old gold net weight cannot exceed gross weight.')
-        }
-        if (num(u.purity) < 0 || num(u.purity) > 100) {
-          throw new Error('Old gold purity must be between 0 and 100%.')
-        }
-      }
+      validateOldGold(computed.urds)
       if (t.amount_given > t.total_amount + 0.005) {
         throw new Error(
           `Paying ₹${t.amount_given.toFixed(2)} on a bill worth ₹${t.total_amount.toFixed(2)} — ` +
@@ -6783,7 +6807,7 @@ const reports = {
            ORDER BY date, doc_no`).all(range)
 
     const rows = raw.map((r) => {
-      const intra = (r.place_of_supply || '').trim().toLowerCase() === homeState
+      const intra = calc.isIntraState(r.place_of_supply, homeState)
       const gst = num(r.gst_amount)
       return {
         ...r,

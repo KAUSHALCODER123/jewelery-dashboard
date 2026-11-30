@@ -1,0 +1,37 @@
+const assert = require('node:assert/strict')
+const { app } = require('electron')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+process.env.TZ = 'Asia/Kolkata'
+app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'p5-user-')))
+app.whenReady().then(() => {
+  let failures = 0, passes = 0
+  const check = (name, fn) => { try { fn(); console.log('PASS', name); passes++ } catch (e) { console.log('FAIL', name, e.message); failures++ } }
+  const calc = require('../electron/calc.cjs')
+  const db = require('../electron/db.cjs'); db.open(fs.mkdtempSync(path.join(os.tmpdir(), 'p5-db-')))
+  const api = require('../electron/api.cjs')
+  const customer = api.party.save({ party_type: 'CUSTOMER', name: 'P5 customer', metals: [] })
+  const line = { item_name: 'Gold ring', gross_wt: 1, net_wt: 1, purity: 91.6, rate_per_gm: 6000 }
+  const sale = (extra = {}, item = line) => api.sale.save({ head: { prefix: 'Service', bill_date: '2026-09-01', party_id: customer, is_credit: 1, gst_pct: 3 }, items: [item], ...extra })
+  check('local date at midnight boundary', () => assert.equal(calc.localISODate(new Date('2026-11-30T19:00:00Z')), '2026-12-01'))
+  check('tax state comparison', () => { assert.equal(calc.isIntraState(' Maharashtra ', 'maharashtra'), true); assert.equal(calc.isIntraState('Goa', 'Maharashtra'), false) })
+  check('sale refuses 916 purity', () => assert.throws(() => sale({ urds: [{ item_name: 'Old gold', gross_wt: 1, net_wt: 1, purity: 916, rate: 6000 }] }), /percentage/))
+  for (const rate of [0, -1, 'bad', 1000001]) check(`refuses rate ${rate}`, () => assert.throws(() => sale({}, { ...line, rate_per_gm: rate }), /rate/i))
+  check('refuses insufficient loose metal', () => assert.throws(() => sale(), /Only .* in stock/i))
+  api.looseStock.opening({ metal: 'Gold', gross_wt: 100, net_wt: 100, fine_wt: 100, entry_date: '2026-09-01' })
+  check('sale accepts 91.6 purity', () => sale({ urds: [{ item_name: 'Old gold', gross_wt: 1, net_wt: 1, purity: 91.6, rate: 6000 }] }))
+  check('two lines cannot jointly overdraw', () => assert.throws(() => sale({ items: [{ ...line, gross_wt: 60, net_wt: 60 }, { ...line, gross_wt: 60, net_wt: 60 }] }), /Only .* in stock/))
+  check('GST report and print agree and payment rows print', () => {
+    const sold = api.sale.save({ head: { prefix: 'Service', bill_date: '2026-09-01', party_id: customer, state: 'Goa', is_credit: 1, gst_pct: 3, amount_received: 50000 },
+      items: [{ ...line, gross_wt: 10, net_wt: 10, rate_per_gm: 5000 }], payments: [{ mode: 'Cash', amount: 20000 }, { mode: 'UPI', amount: 30000 }] })
+    const data = api.sale.forPrint({ id: sold.id })
+    assert.equal(data.sale.payments.length, 2)
+    const row = api.reports.gstReturn({ direction: 'OUT', from: '2026-09-01', to: '2026-09-01' }).rows.find(r => r.doc_no === sold.bill_no)
+    assert.ok(row); assert.equal(row.supply, 'Inter'); assert.equal(row.igst, data.sale.gst_amount)
+    const { buildSync } = require('esbuild')
+    const code = buildSync({ entryPoints: [path.join(__dirname, '../src/print/invoice.ts')], bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.jpeg': 'dataurl' } }).outputFiles[0].text
+    const mod = { exports: {} }; new Function('module', 'exports', 'require', code)(mod, mod.exports, require)
+    const html = mod.exports.invoiceHtml(data)
+    assert.match(html, /By Cash: 20,000/); assert.match(html, /By UPI: 30,000/); assert.match(html, /IGST 3%:/); assert.doesNotMatch(html, /CGST 1.5%:/)
+  })
+  db.close(); console.log(`${passes} passed, ${failures} failed`); app.exit(failures ? 1 : 0)
+}).catch(e => { console.error(e); app.exit(1) })

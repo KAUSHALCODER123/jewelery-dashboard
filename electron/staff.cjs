@@ -4,7 +4,7 @@ const audit = require('./audit.cjs')
 const doclock = require('./doclock.cjs')
 
 const num = calc.num
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => calc.localISODate()
 const iso = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))
 const monthOk = (v) => /^\d{4}-\d{2}$/.test(String(v || ''))
 
