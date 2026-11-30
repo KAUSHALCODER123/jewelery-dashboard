@@ -460,7 +460,7 @@ function UrdBillModal({ id: idIn, onClose, onSaved }: {
                   <th style={{ width: 100, textAlign: 'right' }}>{showDetails ? 'Gross wt (g)' : 'Weight (g)'}</th>
                   {showDetails && <th style={{ width: 84, textAlign: 'right' }}>Net wt (g)</th>}
                   {showDetails && <th style={{ width: 76, textAlign: 'right' }}>Purity %</th>}
-                  {showDetails && <th style={{ width: 88, textAlign: 'right' }}>Rate/g</th>}
+                  {showDetails && <th style={{ width: 88, textAlign: 'right' }}>Rate (₹/g)</th>}
                   <th style={{ width: 104, textAlign: 'right' }}>Amount</th>
                 </tr>
               </thead>

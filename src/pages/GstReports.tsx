@@ -24,7 +24,7 @@ export default function GstReports() {
         <Segmented value={tab} onChange={(v) => setTab(v as Tab)}
           options={[
             { value: 'gstr1', label: 'GSTR-1 (Sales)' },
-            { value: 'gstr2', label: 'GSTR-2 (Purchases)' },
+            { value: 'gstr2', label: 'GSTR-2B (Purchases)' },
             { value: 'gstr3b', label: 'GSTR-3B' },
             { value: 'hsn', label: 'HSN Summary' },
             { value: 'tcstds', label: 'TCS / TDS' },
@@ -84,7 +84,7 @@ function Return({ direction, from, to }: { direction: 'OUT' | 'IN'; from: string
       </div>
       <div className="card">
         <div className="card-head">
-          <span className="card-title">{outward ? 'GSTR-1 — Outward supplies' : 'GSTR-2 — Inward supplies'}</span>
+          <span className="card-title">{outward ? 'GSTR-1 — Outward supplies' : 'GSTR-2B — Inward supplies'}</span>
           <span className="spacer" />
           <ReportActions build={report} />
         </div>

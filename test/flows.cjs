@@ -477,7 +477,7 @@ app.whenReady().then(async () => {
       }`)
     ok('gross weight pair shown', /Gross Wt/.test(pos.text))
     ok('net weight pair shown', /Net Wt/.test(pos.text))
-    ok('final weight pair shown', /Final Wt/.test(pos.text))
+    ok('fine weight pair shown', /Fine Wt/.test(pos.text))
     ok('a metal heading is present', pos.metals.length > 0)
     ok('the URD stock block is there', /URD Stock Details/.test(pos.text))
     ok('cash and bank both listed',

@@ -168,7 +168,7 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
     ? `<div class="urd">
          <div class="urd-title">Old Gold Received</div>
          <table class="urd-tbl">
-           <tr><th>Description</th><th class="r">Gross</th><th class="r">Net</th><th class="r">Purity</th><th class="r">Fine</th><th class="r">Rate</th><th class="r">Amount</th></tr>
+           <tr><th>Description</th><th class="r">Gross</th><th class="r">Net</th><th class="r">Purity</th><th class="r">Fine</th><th class="r">Rate (₹/g)</th><th class="r">Amount</th></tr>
            ${(s.urds || []).map((u: any) => `<tr>
                  <td>${esc(u.name)}${u.description ? ` — ${esc(u.description)}` : ''}</td>
                  <td class="r">${wt(u.gross_wt)}</td><td class="r">${wt(u.net_wt)}</td>

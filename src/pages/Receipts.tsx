@@ -67,7 +67,7 @@ export default function Receipts({ partyId, voucherKind }: { partyId?: number; v
       <div className="card">
         <div className="card-head">
           <span className="card-title">
-            {kind === 'RECEIPT' ? 'Money In' : kind === 'PAYMENT' ? 'Money Out' : 'Metal Settled for Cash'}
+            {kind === 'RECEIPT' ? 'Jama (In)' : kind === 'PAYMENT' ? 'Naam (Out)' : 'Metal Settled for Cash'}
           </span>
           <span className="badge badge-gold" style={{ marginLeft: 'auto' }}>₹{money(total)}</span>
         </div>
