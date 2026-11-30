@@ -34,7 +34,7 @@ export default function DayBook() {
       for (const m of list || []) {
         rows.push([`${m.metal} — Gross Wt`, wt(m.opening.gross_wt), wt(m.closing.gross_wt)])
         rows.push([`${m.metal} — Net Wt`, wt(m.opening.net_wt), wt(m.closing.net_wt)])
-        rows.push([`${m.metal} — Final Wt`, wt(m.opening.fine_wt), wt(m.closing.fine_wt)])
+        rows.push([`${m.metal} — Fine Wt`, wt(m.opening.fine_wt), wt(m.closing.fine_wt)])
       }
       rows.push(['', '', ''])
     }
@@ -211,7 +211,7 @@ function MetalBlock({ title, rows }: { title: string; rows: any[] }) {
           {([
             ['Gross Wt', 'gross_wt'],
             ['Net Wt', 'net_wt'],
-            ['Final Wt', 'fine_wt'],
+            ['Fine Wt', 'fine_wt'],
           ] as const).map(([label, key]) => (
             <tr key={key}>
               <td className="muted" style={{ paddingLeft: 22 }}>{label}</td>

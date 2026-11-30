@@ -320,7 +320,7 @@ app.whenReady().then(async () => {
     head('8. GST Reports')
     await nav('GST Reports')
     await setDates(D2, D2)
-    for (const tab of ['GSTR-1 (Sales)', 'GSTR-2 (Purchases)', 'GSTR-3B', 'HSN Summary', 'TCS / TDS']) {
+    for (const tab of ['GSTR-1 (Sales)', 'GSTR-2B (Purchases)', 'GSTR-3B', 'HSN Summary', 'TCS / TDS']) {
       const clicked = await clickTab(tab)
       const gp = await probe()
       console.log(`       ${tab}: clicked=${clicked} rows=${gp.rows} stats=${JSON.stringify(gp.stat)}`)

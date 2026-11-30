@@ -261,7 +261,7 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
               <th style={{ width: 78, textAlign: 'right' }}>Stone</th>
               <th style={{ width: 78, textAlign: 'right' }}>Net Wt</th>
               <th style={{ width: 72, textAlign: 'right' }}>Purity %</th>
-              <th style={{ width: 88, textAlign: 'right' }}>Rate/Gm</th>
+              <th style={{ width: 88, textAlign: 'right' }}>Rate (₹/g)</th>
               {isSale && <th style={{ width: 82, textAlign: 'right' }}>Mkg/Gm</th>}
               <th style={{ width: 100, textAlign: 'right' }}>Amount</th>
             </tr>

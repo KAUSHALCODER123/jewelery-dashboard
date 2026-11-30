@@ -287,7 +287,7 @@ function OrderForm({ id, go, onDone }: {
                   <th style={{ width: 80, textAlign: 'right' }}>Net Wt</th>
                   <th style={{ width: 66, textAlign: 'right' }}>Purity</th>
                   <th style={{ width: 80, textAlign: 'right' }}>Fine Wt</th>
-                  <th style={{ width: 80, textAlign: 'right' }}>Rate/Gm</th>
+                  <th style={{ width: 80, textAlign: 'right' }}>Rate (₹/g)</th>
                   <th style={{ width: 74, textAlign: 'right' }}>Mkg/Gm</th>
                   <th style={{ width: 86, textAlign: 'right' }}>Mkg Amt</th>
                   <th style={{ width: 100, textAlign: 'right' }}>Amount</th>
@@ -339,7 +339,7 @@ function OrderForm({ id, go, onDone }: {
                   <th style={{ width: 90, textAlign: 'right' }}>Net Wt</th>
                   <th style={{ width: 74, textAlign: 'right' }}>Purity</th>
                   <th style={{ width: 90, textAlign: 'right' }}>Fine Wt</th>
-                  <th style={{ width: 90, textAlign: 'right' }}>Rate/Gm</th>
+                  <th style={{ width: 90, textAlign: 'right' }}>Rate (₹/g)</th>
                   <th style={{ width: 110, textAlign: 'right' }}>Amount</th>
                 </tr>
               </thead>

@@ -463,7 +463,7 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
             {newAcc.acc_group === 'Bank Accounts' && (
               <>
                 <div className="span-2">
-                  <Check label="Card swap account" checked={!!newAcc.is_card_swap}
+                  <Check label="Card swipe / POS account" checked={!!newAcc.is_card_swap}
                     onChange={(b) => setNewAcc({ ...newAcc, is_card_swap: b ? 1 : 0 })} />
                   <p className="small muted" style={{ margin: '4px 0 0' }}>
                     The bank's swipe fee, split between the two sides. Only one account can
