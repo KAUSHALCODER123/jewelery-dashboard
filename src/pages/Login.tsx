@@ -12,6 +12,8 @@ export default function Login({ onSignedIn }: { onSignedIn: (u: any) => void }) 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [firstRun, setFirstRun] = useState(false)
+  const [pendingUser, setPendingUser] = useState<any>(null)
+  const [newPassword, setNewPassword] = useState('')
   const pwRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -28,7 +30,13 @@ export default function Login({ onSignedIn }: { onSignedIn: (u: any) => void }) 
     setError('')
     try {
       const user = await window.api.auth.login({ username, password })
-      onSignedIn(user)
+      if (firstRun) {
+        if (user.username.toLowerCase() !== 'admin') {
+          await window.api.auth.logout()
+          throw new Error('Please sign in as admin to change the default password')
+        }
+        setPendingUser(user)
+      } else onSignedIn(user)
     } catch (err: any) {
       setError(err?.message || 'Could not sign in')
       setPassword('')
@@ -37,6 +45,24 @@ export default function Login({ onSignedIn }: { onSignedIn: (u: any) => void }) 
       setBusy(false)
     }
   }
+
+  if (pendingUser) return (
+    <div className="login-screen"><form className="login-card" onSubmit={async (e) => {
+      e.preventDefault(); setError(''); setBusy(true)
+      try {
+        await window.api.auth.changePassword({ currentPassword: password, newPassword })
+        onSignedIn(pendingUser)
+      } catch (err: any) { setError(err?.message || 'Could not change password') }
+      finally { setBusy(false) }
+    }}>
+      <h2>Change the default admin password</h2>
+      <Field label="New password" hint="At least 6 characters">
+        <input className="input" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+      </Field>
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <button className="btn btn-primary" disabled={busy || !newPassword}>Change password</button>
+    </form></div>
+  )
 
   return (
     <div className="login-screen">

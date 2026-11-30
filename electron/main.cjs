@@ -114,6 +114,20 @@ app.on('window-all-closed', () => {
  * enforced only in the renderer can be bypassed from developer tools.
  */
 const CHANNEL_PERMISSION = {
+  'rateMaster:save': 'edit_saved',
+  'tagStock:updateRows': 'edit_saved',
+  'reports:mis': 'view_financials',
+  'reports:ledger': 'view_financials',
+  'reports:metalLedger': 'view_financials',
+  'reports:accountCumStock': 'view_financials',
+  'reports:cashBook': 'view_financials',
+  'reports:journal': 'view_financials',
+  'reports:trialBalance': 'view_financials',
+  'reports:profitAndLoss': 'view_financials',
+  'reports:balanceSheet': 'view_financials',
+  'reports:stock': 'view_financials',
+  'reports:reconcile': 'view_financials',
+
   // Owner only — destroying a document cannot be undone.
   'sale:remove': 'permanent_delete',
   'urd:remove': 'permanent_delete',
@@ -236,7 +250,20 @@ const PUBLIC_CHANNELS = new Set(['auth:login', 'auth:status', 'auth:logout', 'au
 const PERSONAL_SETTINGS = new Set(['theme'])
 
 function guard(channel, payload) {
+  if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword'].includes(channel) && auth.status().defaultPassword) {
+    throw new Error('Please sign in as admin and change the default password before continuing')
+  }
   if (PUBLIC_CHANNELS.has(channel)) return
+  if (channel === 'reports:register' && payload?.book && payload.book !== 'SALES') { session.require('view_financials'); return }
+  if (channel === 'reports:dayBook') {
+    const d = new Date()
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    if ((payload?.from && payload.from !== today) || (payload?.to && payload.to !== today)) { session.require('view_financials'); return }
+  }
+  if (channel.startsWith('gdrive:')) { session.require('restore_backup'); return }
+  if (['sale:save', 'purchase:save', 'urd:save', 'saleReturn:save', 'purchaseReturn:save'].includes(channel) && payload?.head?.id || channel === 'voucher:save' && payload?.id) {
+    session.require('edit_saved'); return
+  }
   if (channel === 'settings:set' && !PERSONAL_SETTINGS.has(payload?.key)) {
     session.require('manage_settings')
     return
@@ -249,13 +276,36 @@ function guard(channel, payload) {
  * Errors are returned as { ok:false, error } rather than thrown across the bridge.
  */
 function registerIpc() {
+  const handle = (channel, fn) => ipcMain.handle(channel, async (event, payload) => {
+    if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword'].includes(channel) && auth.status().defaultPassword) {
+      throw new Error('Please sign in as admin and change the default password before continuing')
+    }
+    return fn(event, payload)
+  })
   for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile })) {
     for (const [name, fn] of Object.entries(methods)) {
-      ipcMain.handle(`${group}:${name}`, async (_evt, payload) => {
+      handle(`${group}:${name}`, async (_evt, payload) => {
         try {
           guard(`${group}:${name}`, payload)
           // Some groups (Google Drive) are async; await covers both cases.
-          return { ok: true, data: await fn(stampIdentity(`${group}:${name}`, payload ?? {})) }
+          const channel = `${group}:${name}`
+          const stamped = stampIdentity(channel, payload ?? {})
+          let data
+          if ((channel === 'sale:save' && payload?.head?.id) || channel === 'rateMaster:save') {
+            const database = db.get()
+            data = database.transaction(() => {
+              const before = channel === 'sale:save'
+                ? database.prepare('SELECT * FROM sale WHERE id=?').get(payload.head.id)
+                : database.prepare('SELECT * FROM rate_master WHERE kind=? AND scope=? AND ref_id=?').get(payload.kind, payload.scope, payload.ref_id)
+              const result = fn(stamped)
+              const after = channel === 'sale:save'
+                ? database.prepare('SELECT * FROM sale WHERE id=?').get(payload.head.id)
+                : database.prepare('SELECT * FROM rate_master WHERE id=?').get(result)
+              require('./audit.cjs').record(database, { actor: session.get().username, operation: 'save', entity: channel === 'sale:save' ? 'sale' : 'rate_master', entity_id: channel === 'sale:save' ? payload.head.id : result, before, after })
+              return result
+            })()
+          } else data = await fn(stamped)
+          return { ok: true, data }
         } catch (err) {
           console.error(`[ipc] ${group}:${name}`, err.message)
           return { ok: false, error: err.message || String(err) }
@@ -265,7 +315,7 @@ function registerIpc() {
   }
 
   // ── Printing ──────────────────────────────────────────────────────────
-  ipcMain.handle('print:html', async (_evt, { html, silent = false }) => {
+  handle('print:html', async (_evt, { html, silent = false }) => {
     session.require('daily')
     // Sized like the sheet itself. Chromium lays the print out from the document,
     // not the window, but a too-small hidden window has been seen to clip what
@@ -327,7 +377,7 @@ function registerIpc() {
     }
   }
 
-  ipcMain.handle('print:pdf', async (_evt, { html, suggestedName = 'document.pdf' }) => {
+  handle('print:pdf', async (_evt, { html, suggestedName = 'document.pdf' }) => {
     session.require('daily')
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
       defaultPath: suggestedName,
@@ -346,7 +396,7 @@ function registerIpc() {
    * with no dialog, so it can go straight onto the clipboard for WhatsApp. It
    * only reads a bill and writes a file — no book is touched either way.
    */
-  ipcMain.handle('print:pdfFile', async (_evt, { html, fileName }) => {
+  handle('print:pdfFile', async (_evt, { html, fileName }) => {
     session.require('daily')
     fs.mkdirSync(shareDir(), { recursive: true })
     const filePath = sharePath(fileName)
@@ -357,7 +407,7 @@ function registerIpc() {
   })
 
   /** Put a file this app wrote in front of the user, in Explorer. */
-  ipcMain.handle('file:reveal', async (_evt, { filePath } = {}) => {
+  handle('file:reveal', async (_evt, { filePath } = {}) => {
     session.require('daily')
     const target = path.resolve(String(filePath || ''))
     // Refuse anything outside the shared-bills folder: the renderer must not be
@@ -371,7 +421,7 @@ function registerIpc() {
   })
 
   // ── Export / backup ───────────────────────────────────────────────────
-  ipcMain.handle('file:saveText', async (_evt, { content, suggestedName, filters }) => {
+  handle('file:saveText', async (_evt, { content, suggestedName, filters }) => {
     session.require('daily')
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
       defaultPath: suggestedName,
@@ -383,7 +433,7 @@ function registerIpc() {
     return { ok: true, filePath }
   })
 
-  ipcMain.handle('backup:create', async () => {
+  handle('backup:create', async () => {
     session.require('restore_backup')
     const src = path.join(app.getPath('userData'), 'data', 'parivar.db')
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
@@ -399,7 +449,7 @@ function registerIpc() {
   })
 
   /** What is in the file the owner picked, and what is in the live shop today. */
-  ipcMain.handle('backup:inspect', async () => {
+  handle('backup:inspect', async () => {
     session.require('restore_backup')
     const { canceled, filePaths } = await dialog.showOpenDialog(win, {
       title: 'Choose a backup to restore',
@@ -418,7 +468,7 @@ function registerIpc() {
    * Replace the live database with a backup, then restart — the only way to be
    * sure nothing is still holding rows from the database that was swapped out.
    */
-  ipcMain.handle('backup:restore', async (_e, { filePath } = {}) => {
+  handle('backup:restore', async (_e, { filePath } = {}) => {
     session.require('restore_backup')
     if (!filePath) throw new Error('No backup file was chosen.')
     const { safety } = backups.restore({
@@ -430,7 +480,7 @@ function registerIpc() {
   })
 
   /** What "Clear all entries" would delete, for the owner to see first. */
-  ipcMain.handle('backup:current', async () => {
+  handle('backup:current', async () => {
     session.require('restore_backup')
     return { ok: true, current: backups.summarise(db.get()) }
   })
@@ -441,7 +491,7 @@ function registerIpc() {
    * and copies the database aside first. Restarts, like a restore, so no
    * screen keeps showing rows that are gone.
    */
-  ipcMain.handle('backup:clearEntries', async (_e, { confirm } = {}) => {
+  handle('backup:clearEntries', async (_e, { confirm } = {}) => {
     session.require('restore_backup')
     if (String(confirm || '').trim().toUpperCase() !== 'DELETE') {
       throw new Error('Type DELETE to confirm.')
@@ -467,7 +517,7 @@ function registerIpc() {
     return d
   }
 
-  ipcMain.handle('send:whatsapp', async (_evt, { mobile, text }) => {
+  handle('send:whatsapp', async (_evt, { mobile, text }) => {
     const p = phoneE164(mobile)
     if (!p) return { ok: false, error: 'No mobile number on this record' }
     await shell.openExternal(`https://wa.me/${p}?text=${encodeURIComponent(text || '')}`)
@@ -487,7 +537,7 @@ function registerIpc() {
    * whether the file made it onto the clipboard, so the screen can offer the
    * folder instead of leaving the shopkeeper hunting for a file that is not there.
    */
-  ipcMain.handle('send:whatsappFile', async (_evt, { mobile, text, filePath }) => {
+  handle('send:whatsappFile', async (_evt, { mobile, text, filePath }) => {
     const p = phoneE164(mobile)
     if (!p) return { ok: false, error: 'No mobile number on this record' }
     if (!filePath || !fs.existsSync(filePath)) {
@@ -523,14 +573,14 @@ function registerIpc() {
     }
   })
 
-  ipcMain.handle('send:sms', async (_evt, { mobile, text }) => {
+  handle('send:sms', async (_evt, { mobile, text }) => {
     const d = digits(mobile)
     if (!d) return { ok: false, error: 'No mobile number on this record' }
     await shell.openExternal(`sms:${d}?body=${encodeURIComponent(text || '')}`)
     return { ok: true }
   })
 
-  ipcMain.handle('send:email', async (_evt, { email, subject, text }) => {
+  handle('send:email', async (_evt, { email, subject, text }) => {
     if (!email) return { ok: false, error: 'No email address on this record' }
     await shell.openExternal(
       `mailto:${email}?subject=${encodeURIComponent(subject || '')}&body=${encodeURIComponent(text || '')}`
@@ -538,8 +588,10 @@ function registerIpc() {
     return { ok: true }
   })
 
-  ipcMain.handle('app:info', () => ({
+  handle('app:info', () => ({
     version: app.getVersion(),
     dataDir: path.join(app.getPath('userData'), 'data'),
   }))
 }
+
+module.exports = { guard, registerIpc }

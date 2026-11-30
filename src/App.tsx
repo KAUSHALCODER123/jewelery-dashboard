@@ -163,7 +163,7 @@ export default function App() {
   // trust anything cached in the renderer.
   useEffect(() => {
     window.api.auth.status()
-      .then((s: any) => setUser(s.user ?? null))
+      .then((s: any) => setUser(s.defaultPassword ? null : (s.user ?? null)))
       .catch(() => setUser(null))
       .finally(() => setChecking(false))
   }, [])

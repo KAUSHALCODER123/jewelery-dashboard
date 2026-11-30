@@ -55,7 +55,7 @@ const normalizeRole = (role) =>
 function can(role, action) {
   const r = normalizeRole(role)
   if (action === 'daily' || action === 'reasoned') return true
-  if (action === 'irreversible_stock') return r === 'manager' || r === 'owner'
+  if (action === 'irreversible_stock' || action === 'edit_saved' || action === 'view_financials') return r === 'manager' || r === 'owner'
   return r === 'owner'
 }
 
@@ -106,6 +106,8 @@ function bootstrap() {
   }
 }
 
+const loginFailures = new Map()
+
 const auth = {
   /** Is anyone signed in right now? Also reports whether setup is still on defaults. */
   status: () => {
@@ -121,13 +123,23 @@ const auth = {
   },
 
   login: ({ username, password }) => {
-    const u = findByUsername(username)
-    // Same message either way — never reveal which usernames exist.
-    if (!u) throw new Error('Invalid username or password')
-    if (!u.active) throw new Error('This account is disabled')
-    if (!sameHash(u.password_hash, hashPassword(password, u.salt))) {
+    const key = String(username || '').trim().toLowerCase()
+    const failure = loginFailures.get(key)
+    if (failure && failure.until > Date.now()) throw new Error('Too many attempts. Please wait 30 seconds and try again')
+    if (failure && failure.until && failure.until <= Date.now()) loginFailures.delete(key)
+    const failed = () => {
+      const count = (loginFailures.get(key)?.count || 0) + 1
+      loginFailures.set(key, { count, until: count >= 5 ? Date.now() + 30000 : 0 })
       throw new Error('Invalid username or password')
     }
+    const u = findByUsername(username)
+    // Same message either way — never reveal which usernames exist.
+    if (!u) return failed()
+    if (!u.active) throw new Error('This account is disabled')
+    if (!sameHash(u.password_hash, hashPassword(password, u.salt))) {
+      return failed()
+    }
+    loginFailures.delete(key)
     get().prepare(`UPDATE app_user SET last_login = ? WHERE id = ?`).run(nowIso(), u.id)
     currentUser = { id: u.id, username: u.username, name: u.name, role: normalizeRole(u.role) }
     return currentUser
@@ -146,7 +158,7 @@ const auth = {
     const uname = String(username || '').trim()
     if (!uname) throw new Error('Username is required')
     if (!String(name || '').trim()) throw new Error('Full name is required')
-    if (String(password || '').length < 4) throw new Error('Password must be at least 4 characters')
+    if (String(password || '').length < 6) throw new Error('Password must be at least 6 characters')
     if (!ROLES.includes(role)) throw new Error('Choose a valid role')
     if (findByUsername(uname)) throw new Error('Username already exists')
 
@@ -191,8 +203,8 @@ const auth = {
     if (!sameHash(u.password_hash, hashPassword(currentPassword, u.salt))) {
       throw new Error('Current password is incorrect')
     }
-    if (String(newPassword || '').length < 4) {
-      throw new Error('New password must be at least 4 characters')
+    if (String(newPassword || '').length < 6) {
+      throw new Error('New password must be at least 6 characters')
     }
     const salt = randomSalt()
     get().prepare(`UPDATE app_user SET salt = ?, password_hash = ? WHERE id = ?`)
@@ -203,8 +215,8 @@ const auth = {
   /** Owner resetting someone else's forgotten password. */
   resetPassword: ({ id, newPassword }) => {
     session.require('manage_users')
-    if (String(newPassword || '').length < 4) {
-      throw new Error('Password must be at least 4 characters')
+    if (String(newPassword || '').length < 6) {
+      throw new Error('Password must be at least 6 characters')
     }
     const salt = randomSalt()
     get().prepare(`UPDATE app_user SET salt = ?, password_hash = ? WHERE id = ?`)
