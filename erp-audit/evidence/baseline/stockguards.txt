@@ -1,0 +1,55 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+-- 1. Editing a refining document that melts tags 
+  PASS  both pieces melted = MELTED MELTED
+  PASS  the document can be edited and re-saved
+  PASS  the piece still on it stays melted = MELTED
+  PASS  the piece taken off it is back in stock = IN_STOCK
+  PASS  deleting a melted piece refused (RIN00001 has been sent for refining — delete that document instead.)
+  PASS  tagged stock unchanged = 4.58
+
+-- 2. A reserved piece cannot be melted ----------
+  PASS  sending a reserved piece for refining refused (Tag RIN00003 is on hold (reservation) — release the hold before sending it for refining.)
+  PASS  the reserved piece is still in stock = IN_STOCK
+
+-- 3. The same piece cannot come back twice ------
+  PASS  first return puts it back = IN_STOCK
+  PASS  tagged stock back by its fine weight = 10.991999999999999
+  PASS  a second return of the same piece refused (Line 1: tag RIN00004 is not sold (in stock) — it cannot come back on a return.)
+  PASS  tagged stock counted once = 22.9
+  PASS  the original bill can still be corrected
+  PASS  the returned piece stays in stock = IN_STOCK
+  PASS  tagged stock still counted once = 22.9
+  PASS  sold again = SOLD
+  PASS  the original bill can be corrected after the piece is resold
+  PASS  the piece stays on the new bill = SALE:2
+  PASS  re-saving the old return once the piece is sold again refused (Tag RIN00004 has been sold again on bill Service2 since this return — the return can no longer be changed.)
+  PASS  the piece stays sold on the new bill = SOLD
+  PASS  still on the new bill = SALE:2
+
+-- 4. Cancelling an order's bill keeps its old gold on the books 
+  PASS  booking puts 10 g of old gold in the safe = 10
+  PASS  the Old Gold Report lists the gold taken at booking = 10
+  PASS  as an order booking = 10
+  PASS  still 10 g once billed = 10
+  PASS  the report lists it once, on the bill = 10
+  PASS  and no longer on the order = 0
+  PASS  order open again = RECEIVED
+  PASS  the old gold is still in the safe = 10
+  PASS  and still on the customer's gold khata = 0.992
+  PASS  billed again: counted once = 10
+  PASS  re-saving the delivered order: still counted once = 10
+  PASS  customer's gold khata unchanged by the re-save = 19.312
+
+-- 5. A bill on a retired series -----------------
+  PASS  COM is gone from the picker = false
+  PASS  saving it does not collide with the old COM1
+  PASS  numbered after the old bills = COM2
+
+-- 6. The phone's Day Book shows old gold bills too 
+  PASS  old gold bills are read on the phone = true
+  PASS  bead lots are not called metal = false
+
+38 passed, 0 failed
