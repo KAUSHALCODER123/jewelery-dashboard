@@ -1,6 +1,6 @@
 const fs = require('node:fs')
 const path = require('node:path')
-const { snapshot, inspect } = require('./backup.cjs')
+const { snapshot, inspect, exclusive } = require('./backup.cjs')
 const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 function createBackupScheduler({ userData, db, gdrive, clock = () => new Date(), logger = console }) {
@@ -13,6 +13,7 @@ function createBackupScheduler({ userData, db, gdrive, clock = () => new Date(),
   const run = () => {
     if (running) return running
     running = (async () => {
+      await exclusive(async () => {
       try {
         fs.mkdirSync(dir, { recursive: true })
         const file = path.join(dir, `auto-${localDay(clock())}.db`)
@@ -33,6 +34,7 @@ function createBackupScheduler({ userData, db, gdrive, clock = () => new Date(),
         try { save() } catch {}
         logger.error('Local backup failed:', state.localError)
       }
+      })
       try {
         const drive = gdrive.status()
         if (drive.connected && drive.autoDaily) {

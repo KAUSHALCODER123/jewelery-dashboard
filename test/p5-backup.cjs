@@ -11,6 +11,25 @@ app.whenReady().then(async () => {
   const check = (name, condition) => { if (!condition) throw new Error(name); pass++; console.log('PASS', name) }
   try {
     const file = path.join(tmp, 'snapshot.db'), live = path.join(tmp, 'data', 'parivar.db')
+    const journal = path.join(path.dirname(live), 'restore-journal.json')
+    const asideCrash = path.join(path.dirname(live), '.crash-aside.db')
+    const stageCrash = path.join(path.dirname(live), '.crash-stage.tmp')
+    db.get().prepare("INSERT INTO party (name, party_type) VALUES ('Crash original', 'CUSTOMER')").run()
+    db.close()
+    fs.writeFileSync(journal, JSON.stringify({ aside: asideCrash, staged: stageCrash, safety: asideCrash, step: 'prepared' }))
+    fs.renameSync(live, asideCrash)
+    db.open(tmp)
+    check('startup recovers after move aside', db.get().prepare("SELECT COUNT(*) n FROM party WHERE name='Crash original'").get().n === 1 && !fs.existsSync(journal))
+    db.get().prepare("DELETE FROM party WHERE name='Crash original'").run()
+    db.close()
+    fs.copyFileSync(live, asideCrash)
+    const installed = new Database(live)
+    installed.prepare("INSERT INTO party (name, party_type) VALUES ('Installed', 'CUSTOMER')").run()
+    installed.close()
+    fs.writeFileSync(journal, JSON.stringify({ aside: asideCrash, staged: stageCrash, safety: asideCrash, step: 'install-complete' }))
+    db.open(tmp)
+    check('startup keeps verified installed database', db.get().prepare("SELECT COUNT(*) n FROM party WHERE name='Installed'").get().n === 1 && !fs.existsSync(journal) && !fs.existsSync(asideCrash))
+    db.get().prepare("DELETE FROM party WHERE name='Installed'").run()
     db.get().prepare("INSERT INTO party (name, party_type) VALUES ('Original', 'CUSTOMER')").run()
     const writer = new Database(live)
     writer.exec('BEGIN IMMEDIATE')
@@ -66,6 +85,46 @@ app.whenReady().then(async () => {
     const a = scheduler.run(), b = scheduler.run()
     check('overlapping runs coalesce', a === b)
     await a
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    const blocker = backup.exclusive(() => gate)
+    const pendingRestore = backup.restore({ filePath: file, dataDir: path.dirname(live), db })
+    const nextDay = new Date(2026, 1, 1)
+    const queuedScheduler = createBackupScheduler({ userData: tmp, db, gdrive: { status: () => ({ connected: false }) }, clock: () => nextDay })
+    const scheduled = queuedScheduler.run()
+    check('maintenance blocks writes while waiting for earlier backup', backup.maintenanceActive())
+    check('scheduler waits behind restore', !fs.existsSync(path.join(tmp, 'backups', 'auto-2026-02-01.db')))
+    release(); await blocker; await pendingRestore; await scheduled
+    const queuedFile = path.join(tmp, 'backups', 'auto-2026-02-01.db')
+    check('scheduler snapshots restored generation', backup.inspect(queuedFile).counts.parties === 1)
+    const { ipcMain } = require('electron')
+    const { auth, session, bootstrap } = require('../electron/auth.cjs')
+    const { _tokens } = require('../electron/mobile.cjs')
+    bootstrap()
+    const oldReady = app.whenReady, oldHandle = ipcMain.handle
+    app.whenReady = () => new Promise(() => {})
+    const handlers = new Map()
+    ipcMain.handle = (channel, fn) => handlers.set(channel, fn)
+    require('../electron/main.cjs').registerIpc()
+    ipcMain.handle = oldHandle; app.whenReady = oldReady
+    let unlock
+    const blocked = backup.exclusive(() => new Promise(resolve => { unlock = resolve }))
+    const waiting = backup.restore({ filePath: file, dataDir: path.dirname(live), db })
+    await Promise.resolve()
+    let error = ''
+    try { await handlers.get('party:save')({}, {}) } catch (e) { error = e.message }
+    check('IPC writes refused during restore', error === 'Restore in progress — try again in a minute')
+    unlock(); await blocked; await waiting
+    session.set({ username: 'admin', role: 'owner' })
+    _tokens.set('test', { user: { id: 1 }, expires: Date.now() + 10000 })
+    // Exercise the real IPC success callback without scheduling an app restart.
+    const oldSetTimeout = global.setTimeout
+    global.setTimeout = (fn, ms, ...args) => ms === 600 ? 0 : oldSetTimeout(fn, ms, ...args)
+    // The handler uses the app profile's data directory; point it at this fixture.
+    app.setPath('userData', tmp)
+    const result = await handlers.get('backup:restore')({}, { filePath: file })
+    global.setTimeout = oldSetTimeout
+    check('restore clears desktop and mobile sessions', result.ok && !session.get() && _tokens.size === 0)
     console.log(`${pass} passed, 0 failed`); db.close(); process.exit(0)
   } catch (e) { console.error('FAIL', e.stack); db.close(); process.exit(1) }
 })

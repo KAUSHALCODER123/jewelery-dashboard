@@ -9,7 +9,7 @@ const backups = require('./backup.cjs')
 const { auth, session, bootstrap } = require('./auth.cjs')
 const { dashboard } = require('./dashboard.cjs')
 const { gdrive, init: initDrive } = require('./gdrive.cjs')
-const { mobile, init: initMobile, stop: stopMobile } = require('./mobile.cjs')
+const { mobile, init: initMobile, stop: stopMobile, _tokens: mobileTokens } = require('./mobile.cjs')
 const clipFile = require('./clipFile.cjs')
 const { createBackupScheduler } = require('./backup-scheduler.cjs')
 let backupScheduler
@@ -286,6 +286,8 @@ function guard(channel, payload) {
  */
 function registerIpc() {
   const handle = (channel, fn) => ipcMain.handle(channel, async (event, payload) => {
+    const maintenanceReads = new Set(['auth:status', 'auth:permissions', 'backup:status', 'gdrive:status', 'mobile:status'])
+    if (backups.maintenanceActive() && !maintenanceReads.has(channel)) throw new Error('Restore in progress — try again in a minute')
     if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword'].includes(channel) && auth.status().defaultPassword) {
       throw new Error('Please sign in as admin and change the default password before continuing')
     }
@@ -459,7 +461,10 @@ function registerIpc() {
 
   handle('backup:status', async () => {
     session.require('restore_backup')
-    return backupScheduler.status()
+    const noticePath = path.join(app.getPath('userData'), 'data', 'restore-recovery-notice.txt')
+    let recoveryNotice = ''
+    try { recoveryNotice = fs.readFileSync(noticePath, 'utf8'); fs.unlinkSync(noticePath) } catch (e) { if (e.code !== 'ENOENT') throw e }
+    return { ...backupScheduler.status(), recoveryNotice }
   })
 
   handle('backup:create', async () => {
@@ -470,7 +475,7 @@ function registerIpc() {
       filters: [{ name: 'SQLite database', extensions: ['db'] }],
     })
     if (canceled || !filePath) return { ok: false, cancelled: true }
-    await backups.snapshot(db.get(), filePath)
+    await backups.exclusive(() => backups.snapshot(db.get(), filePath))
     shell.showItemInFolder(filePath)
     return { ok: true, filePath }
   })
@@ -500,6 +505,7 @@ function registerIpc() {
     if (!filePath) throw new Error('No backup file was chosen.')
     const { safety } = await backups.restore({
       filePath, dataDir: path.join(app.getPath('userData'), 'data'), db,
+      onSuccess: () => { session.clear(); mobileTokens.clear(); backups.holdUntilRestart() },
     })
     // Let the reply reach the screen before the window disappears.
     setTimeout(() => { app.relaunch(); app.exit(0) }, 600)
@@ -525,6 +531,7 @@ function registerIpc() {
     }
     const { safety } = await backups.clearEntries({
       dataDir: path.join(app.getPath('userData'), 'data'), db,
+      onSuccess: () => { session.clear(); mobileTokens.clear(); backups.holdUntilRestart() },
     })
     setTimeout(() => { app.relaunch(); app.exit(0) }, 600)
     return { ok: true, safety }
