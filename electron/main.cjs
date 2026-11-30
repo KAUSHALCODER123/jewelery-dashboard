@@ -10,6 +10,8 @@ const { auth, session, bootstrap } = require('./auth.cjs')
 const { gdrive, init: initDrive } = require('./gdrive.cjs')
 const { mobile, init: initMobile, stop: stopMobile } = require('./mobile.cjs')
 const clipFile = require('./clipFile.cjs')
+const { createBackupScheduler } = require('./backup-scheduler.cjs')
+let backupScheduler
 
 const isDev = process.env.NODE_ENV === 'development'
 let win = null
@@ -92,6 +94,8 @@ app.whenReady().then(() => {
   db.open(app.getPath('userData'))
   bootstrap()          // creates the default owner on a fresh database
   initDrive(app.getPath('userData'))
+  backupScheduler = createBackupScheduler({ userData: app.getPath('userData'), db, gdrive })
+  backupScheduler.start()
   initMobile()         // read-only phone view, only if the owner switched it on
   registerIpc()
   sweepSharedBills()   // keeps the folder of bills shared over WhatsApp in check
@@ -102,7 +106,7 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('before-quit', () => { stopMobile(); clipFile.stop() })
+app.on('before-quit', () => { backupScheduler?.stop(); stopMobile(); clipFile.stop() })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
@@ -383,17 +387,20 @@ function registerIpc() {
     return { ok: true, filePath }
   })
 
+  ipcMain.handle('backup:status', async () => {
+    session.require('restore_backup')
+    return backupScheduler.status()
+  })
+
   ipcMain.handle('backup:create', async () => {
     session.require('restore_backup')
-    const src = path.join(app.getPath('userData'), 'data', 'parivar.db')
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
       defaultPath: `parivar-backup-${stamp}.db`,
       filters: [{ name: 'SQLite database', extensions: ['db'] }],
     })
     if (canceled || !filePath) return { ok: false, cancelled: true }
-    db.get().pragma('wal_checkpoint(TRUNCATE)')
-    fs.copyFileSync(src, filePath)
+    await backups.snapshot(db.get(), filePath)
     shell.showItemInFolder(filePath)
     return { ok: true, filePath }
   })
@@ -421,7 +428,7 @@ function registerIpc() {
   ipcMain.handle('backup:restore', async (_e, { filePath } = {}) => {
     session.require('restore_backup')
     if (!filePath) throw new Error('No backup file was chosen.')
-    const { safety } = backups.restore({
+    const { safety } = await backups.restore({
       filePath, dataDir: path.join(app.getPath('userData'), 'data'), db,
     })
     // Let the reply reach the screen before the window disappears.
@@ -446,7 +453,7 @@ function registerIpc() {
     if (String(confirm || '').trim().toUpperCase() !== 'DELETE') {
       throw new Error('Type DELETE to confirm.')
     }
-    const { safety } = backups.clearEntries({
+    const { safety } = await backups.clearEntries({
       dataDir: path.join(app.getPath('userData'), 'data'), db,
     })
     setTimeout(() => { app.relaunch(); app.exit(0) }, 600)

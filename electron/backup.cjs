@@ -80,27 +80,57 @@ function inspect(filePath) {
  * itself recoverable. The caller is expected to restart the app afterwards —
  * every module holds rows read from a database that no longer exists.
  */
-function restore({ filePath, dataDir, db, stamp }) {
-  // Re-validate. The path made a round trip through the renderer, and a check
-  // done before that trip proves nothing about the file being opened now.
-  inspect(filePath)
+async function snapshot(database, destination) {
+  const temp = `${destination}.${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`
+  try {
+    await database.backup(temp)
+    inspect(temp)
+    fs.renameSync(temp, destination)
+  } catch (error) {
+    try { fs.unlinkSync(temp) } catch { /* no partial file */ }
+    throw new Error('Could not create a verified backup. Please try again.')
+  }
+}
 
+async function restore({ filePath, dataDir, db, stamp, afterCopy }) {
+  inspect(filePath)
   const livePath = path.join(dataDir, 'parivar.db')
   const at = stamp || new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const safety = path.join(dataDir, `pre-restore-${at}.db`)
-
-  db.get().pragma('wal_checkpoint(TRUNCATE)')
-  fs.copyFileSync(livePath, safety)
-  db.close()
-
-  // The write-ahead log belongs to the OLD database. Left in place, SQLite
-  // would replay it over the restored file and corrupt it.
-  for (const suffix of ['-wal', '-shm']) {
-    try { fs.unlinkSync(livePath + suffix) } catch { /* not present */ }
+  const staged = path.join(dataDir, `.restore-${process.pid}-${Date.now()}.tmp`)
+  await snapshot(db.get(), safety)
+  let closed = false
+  try {
+    fs.copyFileSync(filePath, staged)
+    if (afterCopy) afterCopy()
+    inspect(staged)
+    db.close()
+    closed = true
+    for (const suffix of ['-wal', '-shm']) {
+      try { fs.unlinkSync(livePath + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e }
+    }
+    fs.renameSync(staged, livePath)
+    db.open(path.dirname(dataDir))
+    closed = false
+    return { safety, livePath }
+  } catch (error) {
+    if (closed) {
+      try {
+        db.close() // open may have failed after creating a connection
+        for (const suffix of ['-wal', '-shm']) {
+          try { fs.unlinkSync(livePath + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e }
+        }
+        fs.copyFileSync(safety, staged)
+        fs.renameSync(staged, livePath)
+        db.open(path.dirname(dataDir))
+      } catch (rollbackError) {
+        throw new Error(`Could not restore the backup or reopen the original books. Safety copy: ${safety}`)
+      }
+    }
+    throw new Error('Could not restore the backup. Your original books are safe.')
+  } finally {
+    try { fs.unlinkSync(staged) } catch { /* already moved or absent */ }
   }
-  fs.copyFileSync(filePath, livePath)
-
-  return { safety, livePath }
 }
 
 /*
@@ -133,7 +163,7 @@ const KEEP_TABLES = [
 const CLEAR_TABLES = [
   'sale', 'sale_item', 'sale_urd', 'sale_payment', 'sale_metal',
   'sale_return', 'sale_return_item',
-  'purchase', 'purchase_item', 'purchase_return', 'purchase_return_item',
+  'purchase', 'purchase_item', 'purchase_item_allocation', 'purchase_return', 'purchase_return_item',
   'urd_bill', 'refinery', 'refinery_item', 'stock_settlement',
   'tag_stock', 'loose_stock', 'item_stock', 'stock_transfer', 'stock_transfer_item',
   'order_booking', 'order_item', 'order_urd', 'karagir_issue', 'karagir_receive',
@@ -155,12 +185,11 @@ const CLEAR_TABLES = [
  * Empty every CLEAR table and restart the bill numbers, after copying the whole
  * database aside. One transaction: it all happens or none of it does.
  */
-function clearEntries({ dataDir, db, stamp }) {
+async function clearEntries({ dataDir, db, stamp }) {
   const live = db.get()
   const at = stamp || new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const safety = path.join(dataDir, `before-clear-${at}.db`)
-  live.pragma('wal_checkpoint(TRUNCATE)')
-  fs.copyFileSync(path.join(dataDir, 'parivar.db'), safety)
+  await snapshot(live, safety)
 
   const present = new Set(
     live.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all().map((r) => r.name)
@@ -181,4 +210,4 @@ function clearEntries({ dataDir, db, stamp }) {
   return { safety, removed }
 }
 
-module.exports = { inspect, restore, summarise, clearEntries, REQUIRED_TABLES, KEEP_TABLES, CLEAR_TABLES }
+module.exports = { inspect, snapshot, restore, summarise, clearEntries, REQUIRED_TABLES, KEEP_TABLES, CLEAR_TABLES }

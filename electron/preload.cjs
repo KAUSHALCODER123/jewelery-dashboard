@@ -97,6 +97,7 @@ contextBridge.exposeInMainWorld('api', {
     reveal: (payload) => ipcRenderer.invoke('file:reveal', payload),
   },
   backup: {
+    status: () => ipcRenderer.invoke('backup:status'),
     create: () => ipcRenderer.invoke('backup:create'),
     /** Read a chosen backup and report what it holds. Changes nothing. */
     inspect: () => ipcRenderer.invoke('backup:inspect'),
