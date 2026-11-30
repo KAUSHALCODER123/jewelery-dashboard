@@ -49,7 +49,7 @@ const head = (t) => console.log(`\n══ ${t} ${'═'.repeat(Math.max(0, 54 - t
 
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-run-')))
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-fault-'))
   const db = require('../electron/db.cjs')
   const backup = require('../electron/backup.cjs')
@@ -218,7 +218,7 @@ app.whenReady().then(() => {
     check('the extra bill is there before the restore', api.sale.list({}).length, salesN + 1)
 
     // Restore the backup over the live file, the way the app does it.
-    const res = backup.restore({ filePath: backupPath, dataDir, db, stamp: 'faulttest' })
+    const res = await backup.restore({ filePath: backupPath, dataDir, db, stamp: 'faulttest' })
     delete require.cache[require.resolve('../electron/api.cjs')]
     db.open(userDir)
     api = require('../electron/api.cjs')

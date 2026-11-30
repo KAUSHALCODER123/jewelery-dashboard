@@ -1,0 +1,35 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── Availability filter pages in SQL
+  PASS  available total leaves out the held pieces = 4
+  PASS  available page is full = 4
+  PASS  available totals agree with the rows = 4
+  PASS  on-hold total = 3
+  PASS  on-hold rows are the held pieces = 10,5,7
+  PASS  an unknown availability is refused = true
+
+── Customer timeline pages in SQL
+  PASS  every event is counted = 261
+  PASS  the last page holds the remainder = 11
+  PASS  newest first = true
+  PASS  open items are counted = number
+
+── Customer summary metal balance agrees with the gold khata
+  PASS  Chetan Kapila Gold = 0.66
+  PASS  Mahavir Gold Gold = -248.75
+  PASS  Priya Deshmukh Gold = 17.442
+  PASS  Rekha Shah Gold = 12.9
+  PASS  Sandip Jain Gold = 5
+  PASS  Shree Refinery Gold = 0.499
+  PASS  Amit Patel Silver = 75.85
+  PASS  some balances were compared = true
+
+── Clear all entries with a hold on a tag
+  PASS  the clear commits = 
+  PASS  holds cleared = 0
+  PASS  tags cleared = 0
+  PASS  audit trail kept = true
+
+22 passed, 0 failed

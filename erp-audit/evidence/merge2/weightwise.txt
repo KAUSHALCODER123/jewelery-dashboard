@@ -1,0 +1,58 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Settlement arithmetic (video: 15 - 6 = 9) ──
+  PASS  fine sold = 15
+  PASS  fine taken as old gold = 6
+  PASS  metal owed (15 - 6) = 9
+  PASS  settled now = 5
+  PASS  amount (5 x 5000) = 25000
+  PASS  pending metal (9 - 5) = 4
+
+── 2. Settling the whole balance leaves nothing owed 
+  PASS  amount (9 x 5000) = 45000
+  PASS  pending metal = 0
+
+── 3. Blank balance defaults to settling in full ─
+  PASS  balance defaults to the full amount owed = 9
+  PASS  nothing left pending = 0
+
+── 4. Bill totals — video showed 25,000 / 750 / 25,750 
+  PASS  bill amount = 25000
+  PASS  GST @ 3% = 750
+  PASS  total = 25750
+  PASS  old gold NOT deducted again in rupees = 0
+  PASS  settlement row saved = 1
+  PASS  pending weight stored = 4
+
+── 5. The pending weight is a metal debt, not a money one 
+  PASS  money owed = 25750
+  PASS  metal owed (grams) = 4
+
+── 6. Making is charged in cash on top of the metal 
+  PASS  goods (metal settled) = 45000
+  PASS  making (15 x 300) = 4500
+  PASS  bill amount = 49500
+  PASS  GST @ 3% = 1485
+  PASS  total = 50985
+  PASS  nothing left owed as metal = 0
+
+── 7. The bill carries the pending weight to the printer 
+  PASS  print payload flags weightwise = 1
+  PASS  print payload carries pending metal = 4
+
+── 8. A normal bill is untouched by any of this ──
+  PASS  goods still from the line rate = 55080
+  PASS  old gold still deducted in rupees = 10800
+  PASS  net balance = 49640.4
+  PASS  no settlement rows written = 0
+
+── 9. Deleting a weightwise bill gives the metal back 
+  PASS  metal owed rises by the unsettled part = 23.592
+  PASS  metal owed restored on delete = 16.592
+  PASS  settlement rows removed with the bill = 0
+
+══════════════════════════════════════════════════
+33 passed, 0 failed
+══════════════════════════════════════════════════

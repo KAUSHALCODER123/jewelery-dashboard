@@ -1,0 +1,116 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Item master ──────────────────────────────
+  PASS  22K Gold default purity = 91.6
+  PASS  tag prefix derived from name = RIN
+
+── 2. Tagged stock (video: 10 / 12 / 15 g @ 91.6%) ──
+  PASS  tags created = 3
+  PASS  tag 1 number = RIN00001
+  PASS  tag 3 number = RIN00003
+  PASS  RIN00001 fine wt = 9.16
+  PASS  RIN00002 fine wt = 10.992
+  PASS  RIN00003 fine wt = 13.74
+  PASS  total fine in stock = 33.892
+
+── 3. Customer with 9500 Dr opening ────────────
+  PASS  opening balance = 9500
+
+── 4. Sale of RIN00002 @ 4590/g + 300/g making ──
+  PASS  bill number = COM1
+  PASS  goods amount  (12 x 4590) = 55080
+  PASS  making amount (12 x 300) = 3600
+  PASS  bill amount = 58680
+  PASS  GST @ 3% = 1760.4
+  PASS  total (GST+Bill) = 60440.4
+  PASS  URD fine wt (3 @ 80%) = 2.4
+  PASS  URD amount (2.4 x 4500) = 10800
+  PASS  net balance = 49640.4
+
+── 5. Stock consumed ───────────────────────────
+  PASS  tags remaining = 2
+  PASS  fine wt remaining (33.892 - 10.992) = 22.9
+
+── 6. Ledger (video showed 59140 Dr) ───────────
+  PASS  customer balance after bill = 59140.4
+
+── 7. Receipt of 30000 ─────────────────────────
+  PASS  voucher number = VR1
+  PASS  balance after receipt (video: 29140) = 29140.4
+  PASS  ledger Dr total = 59140.4
+  PASS  ledger Cr total = 30000
+  PASS  ledger closing side = Dr
+  PASS  ledger closing = 29140.4
+
+── 8. Day book (video: gold 33.892 -> 22.900) ──
+  PASS  gold closing fine = 22.9
+  PASS  URD gold closing fine = 2.4
+  PASS  cash closing = 30000
+
+── 9. Invoice print payload ────────────────────
+  PASS  amount in words = Rs. Fourty Nine Thousand Six Hundred Fourty and Fourty Paise Only
+  PASS  pending balance on bill = 29140.4
+
+── 10. Delete restores stock ───────────────────
+  PASS  tags back in stock = 3
+  PASS  balance back to opening = -20500
+
+── 11. Refining: send 15 g @ 91.6% out ─────────
+  PASS  stock before refining = 33.892
+  PASS  refinery doc no = MO1
+  PASS  fine sent out (15 @ 91.6%) = 13.74
+  PASS  melted tag left stock = 2
+  PASS  stock after sending out (33.892 - 13.740) = 20.152
+
+── 12. Refining: receive 13.500 pure back ──────
+  PASS  stock after receiving (20.152 + 13.500) = 33.652
+
+── 13. Karagir order + advance ─────────────────
+  PASS  order no = NO1
+  PASS  order goods (20 x 4590) = 91800
+  PASS  order making (20 x 250) = 5000
+  PASS  order total (91800+5000+45) = 96845
+  PASS  order balance after 5000 advance = 91845
+  PASS  advance credited to customer = -25500
+
+── 14. Order → invoice on delivery ─────────────
+  PASS  invoice raised from order = Service1
+  PASS  order marked delivered = DELIVERED
+  PASS  invoice total incl. GST = 99750.35
+  PASS  advance carried as received = 5000
+  PASS  invoice balance = 94750.35
+  PASS  customer balance after invoicing = 74250.35
+
+── 15. Gold Saving Scheme (video: 20 x 11 + 1000) ──
+  PASS  scheme code auto-generated = GSS1
+  PASS  G.S. number = GS1
+  PASS  schedule rows created = 12
+  PASS  maturity date is +12 months = 2027-07-21
+  PASS  2nd instalment due date = 2026-08-21
+  PASS  instalment 1 amount = 20
+  PASS  12th row is the shop benefit = 1000
+  PASS  12th row status = INTEREST
+  PASS  amount after maturity = 1220
+  PASS  GSS receipt no = GR1
+  PASS  paid so far = 20
+  PASS  instalment marked received = RECEIVED
+  PASS  cash increased by the instalment = 33520
+  PASS  member khata untouched by scheme = 74250.35
+  PASS  undo restores pending = 0
+  PASS  cash restored after undo = 33500
+
+── 16. Cost price and stock valuation ──────────
+  PASS  cost per gram persisted = 5800
+  PASS  missing cost stored as 0 = 0
+  PASS  piece value = fine × cost/gm = 53128
+  PASS  total value at cost = 159384
+  PASS  uncosted pieces flagged = 1
+  PASS  group value at cost = 159384
+  PASS  group uncosted count = 1
+  PASS  cost updated on edit = 6000
+
+══════════════════════════════════════════════════
+77 passed, 0 failed
+══════════════════════════════════════════════════

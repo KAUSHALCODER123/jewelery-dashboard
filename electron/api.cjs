@@ -1999,12 +1999,19 @@ function computeBooks(db, { from, to, openingStock } = {}) {
 
 /* ───────────────────────────── Sales ───────────────────────────── */
 
-function validateOldGold(urds) {
+/**
+ * One rule set for old gold, on a sale bill and on a standalone old-gold voucher.
+ * `requireAmount`: a standalone voucher must carry a rupee amount per line. On a
+ * sale bill a line may legitimately have none — a weightwise bill settles the old
+ * gold in grams, and `manual_urd_amount` types one amount for the whole bill — so
+ * there only weight and purity are enforced.
+ */
+function validateOldGold(urds, { requireAmount = true } = {}) {
   for (const u of urds) {
-    if (num(u.net_wt) <= 0 || num(u.amount) <= 0) {
+    if (num(u.net_wt) <= 0 || (requireAmount && num(u.amount) <= 0)) {
       throw new Error('Enter a positive weight and amount for every old gold item. You can also calculate the amount using purity and rate.')
     }
-    if (num(u.net_wt) > num(u.gross_wt)) {
+    if (num(u.gross_wt) > 0 && num(u.net_wt) > num(u.gross_wt)) {
       throw new Error('Old gold net weight cannot exceed gross weight.')
     }
     if (num(u.purity) < 0 || num(u.purity) > 100) {
@@ -2213,11 +2220,25 @@ const sale = {
       }
 
       if (!head.direct_amount) {
+        // A weightwise bill settles the metal in grams; its rupee rate lives on the
+        // settlement row (payload.metals), so its lines legitimately carry rate 0.
+        // Garbage is still refused there; ordinary bills need a real rate.
+        const weightwise = !!num(head.weightwise)
         items.forEach((l, i) => {
-          const rate = Number(l.rate_per_gm)
-          if (!Number.isFinite(rate) || rate <= 0 || rate > 1000000)
+          const rate = Number(l.rate_per_gm ?? 0)
+          const bad = weightwise
+            ? !Number.isFinite(rate) || rate < 0 || rate > 1000000
+            : !Number.isFinite(rate) || rate <= 0 || rate > 1000000
+          if (bad)
             throw new Error(`Line ${i + 1} (${l.item_name || l.tag || 'item'}): Enter a rate per gram above 0 and no more than 1000000.`)
         })
+        if (weightwise) {
+          for (const m of payload.metals || []) {
+            const r = Number(m.rate_per_gm ?? 0)
+            if (!Number.isFinite(r) || r < 0 || r > 1000000)
+              throw new Error(`${m.metal || 'Metal'} settlement: enter a rate per gram between 0 and 1000000.`)
+          }
+        }
       }
 
       // A counter bill — no customer, not on credit — with the received box left
@@ -2234,7 +2255,7 @@ const sale = {
       const computed = calc.saleTotals(
         head, items, payload.urds || [], payload.metals || []
       )
-      validateOldGold(computed.urds)
+      validateOldGold(computed.urds, { requireAmount: false })
       const t = computed.totals
       // Whatever is still open has to sit on somebody's khata — a short payment
       // typed on a walk-in bill, a credit bill with no customer, or an exchange

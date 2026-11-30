@@ -1,0 +1,39 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Book a month of trade ──────────────────────
+
+── 2. Trading & Profit / Loss ────────────────────
+  PASS  sales revenue = 120000
+  PASS  closing stock at cost = 100000
+  PASS  purchases = 201005.03
+  PASS  gross profit = 18994.97
+  PASS  shop expense in P&L = 5000
+  PASS  indirect expenses = 5000
+  PASS  net profit = 13994.97
+
+── 3. Trial Balance foots ────────────────────────
+  PASS  debtors (1,23,600 - 5,000 recd) = 118600
+  PASS  purchases on Dr = 201005.03
+  PASS  shop expense on Dr = 5000
+  PASS  creditors on Cr = 201005.03
+  PASS  sales on Cr = 120000
+  PASS  GST payable on Cr = 3600
+  PASS  Dr total == Cr total = 324605.03
+  PASS  nothing left unexplained = true
+
+── 4. Balance Sheet balances ─────────────────────
+  PASS  debtors are an asset = 118600
+  PASS  stock is an asset = 100000
+  PASS  creditors are a liability = 201005.03
+  PASS  GST payable is a liability = 3600
+  PASS  capital == net profit = 13994.97
+  PASS  capital carries the profit note = 13994.97
+  PASS  Assets == Liabilities = 218600
+
+── 5. Any period produces a balanced statement ───
+  PASS  balance sheet still balances = 0
+  PASS  empty trial balance foots = 0
+
+24 passed, 0 failed
