@@ -83,7 +83,7 @@ export default function Users() {
               <input className="input" type="password" value={pw.currentPassword}
                 onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />
             </Field>
-            <Field label="New password" hint="At least 4 characters">
+            <Field label="New password" hint="At least 6 characters">
               <input className="input" type="password" value={pw.newPassword}
                 onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} />
             </Field>
@@ -290,7 +290,7 @@ function AddStaff({ onClose, onSaved }: { onClose: () => void; onSaved: () => vo
           <Select value={f.role} onChange={(v) => setF({ ...f, role: v })}
             options={ROLES.map((r) => ({ value: r.value, label: r.label }))} />
         </Field>
-        <Field label="Password" required hint="At least 4 characters">
+        <Field label="Password" required hint="At least 6 characters">
           <input className="input" type="password" value={f.password}
             onChange={(e) => setF({ ...f, password: e.target.value })} />
         </Field>

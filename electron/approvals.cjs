@@ -43,6 +43,11 @@ function cancel({ id, actor }) {
   const r = db.prepare(`SELECT * FROM approval_request WHERE id=?`).get(id)
   if (!r) throw new Error('Approval request not found')
   if (r.status !== 'REQUESTED') throw new Error(`Request is already ${r.status}`)
+  const { session, can } = require('./auth.cjs')
+  const user = session.require('daily')
+  if (String(r.requester || '').toLowerCase() !== user.username.toLowerCase() && !can(user.role, 'edit_saved')) {
+    throw new Error('Only the requester or a manager can cancel this request')
+  }
   db.prepare(`UPDATE approval_request SET status='CANCELLED', reviewer=?, decided_at=datetime('now','localtime') WHERE id=?`).run(actor || '', id)
   return true
 }
