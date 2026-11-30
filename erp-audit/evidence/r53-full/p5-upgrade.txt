@@ -1,0 +1,10 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS v1.30.7 upgrade adds sale.client_key and leaves old sale NULL
+PASS unique partial index sale_client_key_unique exists
+PASS second open with current db.cjs is a no-op with no error
+PASS two new sales with the same non-null client_key are refused at the DB level
+PASS editing the old sale keeps client_key NULL
+PASS PRAGMA foreign_key_check and integrity_check are clean
+6 passed, 0 failed

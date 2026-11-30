@@ -1,0 +1,44 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Two sales — one in-state B2B, one out-of-state B2C 
+  PASS  shop is in Maharashtra = Maharashtra
+
+── 2. GSTR-1 splits the tax the right way ────────
+  PASS  two outward supplies = 2
+  PASS  in-state → CGST half = 1500
+  PASS  in-state → SGST half = 1500
+  PASS  in-state → no IGST = 0
+  PASS  out-of-state → IGST full = 1500
+  PASS  out-of-state → no CGST = 0
+  PASS  registered dealer is B2B = B2B
+  PASS  walk-in is B2C = B2C
+  PASS  B2B taxable = 100000
+  PASS  B2C taxable = 50000
+  PASS  total tax = 3,000 + 1,500 = 4500
+
+── 3. A purchase feeds GSTR-2 (input credit) ─────
+  PASS  one inward supply = 1
+  PASS  purchase taxable = 201005.03
+  PASS  in-state purchase → CGST = 3015.08
+  PASS  input tax total = 6030.15
+
+── 4. GSTR-3B nets output against input ──────────
+  PASS  output tax = 4500
+  PASS  input tax credit = 6030.15
+  PASS  nothing payable this month = 0
+  PASS  credit carried forward = 1530.15
+
+── 5. HSN-wise summary groups by code ────────────
+  PASS  7113 taxable = 1,00,000 + 50,000 = 150000
+  PASS  7113 tax = 3% of that = 4500
+  PASS  hsn total matches = 150000
+
+── 6. TCS and TDS are listed for deposit ─────────
+  PASS  one TCS row = 1
+  PASS  TCS collected = true
+  PASS  one TDS row = 1
+  PASS  TDS withheld = 100
+
+27 passed, 0 failed

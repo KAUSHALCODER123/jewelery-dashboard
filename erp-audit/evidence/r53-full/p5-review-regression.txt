@@ -1,0 +1,149 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS login returns password change requirement
+PASS default blocks generated IPC
+PASS default blocks direct IPC
+[ipc] auth:changePassword New password must be at least 6 characters
+PASS short password refused
+PASS default changed
+[ipc] sale:save This action is restricted to an authorised role
+PASS staff sale:save
+[ipc] urd:save This action is restricted to an authorised role
+PASS staff urd:save
+[ipc] purchase:save This action is restricted to an authorised role
+PASS staff purchase:save
+[ipc] saleReturn:save This action is restricted to an authorised role
+PASS staff saleReturn:save
+[ipc] purchaseReturn:save This action is restricted to an authorised role
+PASS staff purchaseReturn:save
+[ipc] voucher:save This action is restricted to an authorised role
+PASS staff voucher:save
+[ipc] rateMaster:save This action is restricted to an authorised role
+PASS staff rateMaster:save
+[ipc] tagStock:updateRows This action is restricted to an authorised role
+PASS staff tagStock:updateRows
+[ipc] reports:mis This action is restricted to an authorised role
+PASS staff reports:mis
+[ipc] reports:metalLedger This action is restricted to an authorised role
+PASS staff reports:metalLedger
+[ipc] reports:ledger This action is restricted to an authorised role
+PASS staff reports:ledger
+[ipc] reports:accountCumStock This action is restricted to an authorised role
+PASS staff reports:accountCumStock
+[ipc] reports:cashBook This action is restricted to an authorised role
+PASS staff reports:cashBook
+[ipc] reports:journal This action is restricted to an authorised role
+PASS staff reports:journal
+[ipc] reports:trialBalance This action is restricted to an authorised role
+PASS staff reports:trialBalance
+[ipc] reports:profitAndLoss This action is restricted to an authorised role
+PASS staff reports:profitAndLoss
+[ipc] reports:balanceSheet This action is restricted to an authorised role
+PASS staff reports:balanceSheet
+[ipc] reports:reconcile This action is restricted to an authorised role
+PASS staff reports:reconcile
+PASS staff gdrive:status
+PASS staff gdrive:saveCredentials
+PASS staff gdrive:connect
+PASS staff gdrive:disconnect
+PASS staff gdrive:setAutoDaily
+PASS staff gdrive:backupNow
+PASS staff gdrive:listBackups
+PASS staff gdrive:openFolder
+PASS staff gdrive:maybeAutoBackup
+PASS manager sale:save
+[ipc] urd:save Add at least one old gold item with a weight and amount
+PASS manager urd:save
+PASS manager purchase:save
+[ipc] saleReturn:save Missing named parameter "party_id"
+PASS manager saleReturn:save
+[ipc] purchaseReturn:save Missing named parameter "party_id"
+PASS manager purchaseReturn:save
+[ipc] voucher:save Select a party or an account head
+PASS manager voucher:save
+[ipc] rateMaster:save Unknown rate type
+PASS manager rateMaster:save
+PASS manager tagStock:updateRows
+PASS manager reports:mis
+PASS manager reports:metalLedger
+PASS manager reports:ledger
+PASS manager reports:accountCumStock
+PASS manager reports:cashBook
+PASS manager reports:journal
+PASS manager reports:trialBalance
+PASS manager reports:profitAndLoss
+PASS manager reports:balanceSheet
+PASS manager reports:reconcile
+PASS manager gdrive:status
+PASS manager gdrive:saveCredentials
+PASS manager gdrive:connect
+PASS manager gdrive:disconnect
+PASS manager gdrive:setAutoDaily
+PASS manager gdrive:backupNow
+PASS manager gdrive:listBackups
+PASS manager gdrive:openFolder
+PASS manager gdrive:maybeAutoBackup
+PASS owner sale:save
+[ipc] urd:save Add at least one old gold item with a weight and amount
+PASS owner urd:save
+PASS owner purchase:save
+[ipc] saleReturn:save Missing named parameter "party_id"
+PASS owner saleReturn:save
+[ipc] purchaseReturn:save Missing named parameter "party_id"
+PASS owner purchaseReturn:save
+[ipc] voucher:save Select a party or an account head
+PASS owner voucher:save
+[ipc] rateMaster:save Unknown rate type
+PASS owner rateMaster:save
+PASS owner tagStock:updateRows
+PASS owner reports:mis
+PASS owner reports:metalLedger
+PASS owner reports:ledger
+PASS owner reports:accountCumStock
+PASS owner reports:cashBook
+PASS owner reports:journal
+PASS owner reports:trialBalance
+PASS owner reports:profitAndLoss
+PASS owner reports:balanceSheet
+PASS owner reports:reconcile
+PASS owner gdrive:status
+PASS owner gdrive:saveCredentials
+PASS owner gdrive:connect
+PASS owner gdrive:disconnect
+PASS owner gdrive:setAutoDaily
+PASS owner gdrive:backupNow
+PASS owner gdrive:listBackups
+PASS owner gdrive:openFolder
+PASS owner gdrive:maybeAutoBackup
+PASS staff sale:save {"head":{}}
+PASS staff reports:dayBook {}
+PASS staff reports:dayBook {"from":"2000-01-01"}
+PASS staff reports:register {"book":"SALES"}
+PASS staff reports:register {"book":"PURCHASE"}
+PASS staff tagStock:findByTag {}
+[ipc] approvals:cancel Only the requester or a manager can cancel this request
+PASS other staff cannot cancel
+PASS requester can cancel
+PASS manager can cancel
+[ipc] rateMaster:save audit failed
+PASS rate audit failure rolls back
+PASS rate save audited
+PASS rate remove audited
+[ipc] tagStock:saveBatch This action is restricted to an authorised role
+PASS staff cannot edit batch with forged identity
+PASS staff stock has weights without costs
+PASS staff day book yesterday allowed
+PASS manager can edit batch
+[ipc] sale:save audit failed
+PASS sale audit failure rolls back
+PASS saved sale edit audited with before and after
+PASS sale audit includes line and payment totals
+[ipc] auth:login Invalid username or password
+[ipc] auth:login Invalid username or password
+[ipc] auth:login Invalid username or password
+[ipc] auth:login Invalid username or password
+[ipc] auth:login Invalid username or password
+[ipc] auth:login Too many attempts. Please wait 30 seconds and try again
+PASS throttle blocks correct password
+106 passed, 0 failed

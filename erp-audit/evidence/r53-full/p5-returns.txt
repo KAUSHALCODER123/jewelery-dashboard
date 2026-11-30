@@ -1,0 +1,33 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS wrong bill tag refused
+PASS typed rate above sold value is ignored (credit = sold value)
+PASS partial tagged piece refused
+PASS negative weight refused
+PASS quote without a bill refused
+PASS first partial return
+PASS editing existing partial return
+PASS second partial return
+PASS loose double return refused
+PASS another customer cannot return the tag
+PASS partial quantity and weight returned
+PASS quantity limit enforced independently
+PASS weight limit enforced independently
+PASS cannot unlink saved return
+PASS full return cannot be unlinked and returned again
+PASS cash refund cannot exceed credit
+PASS discounted sale: full return ₹800, half ₹400, typed values ignored
+PASS GST across partial returns never exceeds the bill
+PASS unpaid credit bill: no cash refund, credit stays on khata
+PASS paid bill: refund up to cash received
+PASS weightwise bill: metal back as fine, only making credited in rupees
+PASS staff cannot save unlinked return even with forged role
+PASS manager unlinked return is audited
+PASS unlinked return cannot carry a purchase lot
+PASS linked return derives purity and fine
+PASS gross weight cannot exceed sale
+PASS manager cannot reduce a returned sale line
+PASS sale with returns cannot be edited
+PASS changed original sale line refused
+29 passed, 0 failed

@@ -62,3 +62,22 @@ Round 5.2 (Terra, worktrees):
   - test/locks.cjs: staff editing today's *unlinked* return now expects refusal (MF-1 policy).
   - test/shopmonth.cjs: owner session set; fixture used a non-existent `sale_id` field — corrected to `against_sale_id` (what the Returns screen sends); refund corrected to the return credit ₹171,886.40. The old ₹171,932.75 included the ₹45 hallmark + GST, which a return does not credit, and silently left the customer owing ₹46.35 — the new refund≤credit guard catches that.
 - **Full run after round 5.2 (evidence/merge3/):** 58 suites, 0 failures; tsc clean. inventory-discovery prints PASS (no counter line), same as baseline.
+
+## Sol round 5.2 re-review — `26-PHASE5-RE-REVIEW.md`: fix first (7 partial + 3 new)
+### Round 5.3 (merged)
+- **P5.3-R (932e044)**: MF-1 sale edits with returns — customer/returned line identity, qty/weight, price and purity protected for managers; staff refused. NEW-3 unlinked returns drop any client purchase lot.
+- **MF-2 / NEW-1 (lead, 82949ee)** after two Terra attempts did not land it: linked sale returns valued by the server from the stored sale line (goods + stone + diamond + making × returned share × bill discount ratio; weightwise → rupee parts only, metal back as fine); GST at the bill's rate on cumulative returned value, capped at the bill's GST; tagged pieces whole at sold weights; negatives refused; cash refund ≤ cash received on the bill − earlier refunds (rest stays on khata); hallmark not credited (existing policy). New read-only `saleReturn.quote` (same code path) drives the Returns screen. counted-metal fail → PASS; p5-returns 29/0.
+- **P5.3-S (c84cacf)**: NEW-2 staff billing keeps stone/diamond selling rates (only cost redacted; staff == owner totals test); MF-5 clean committed draft reused on retry; MF-6 service/flat hallmark lines, per-piece rates, negative settlements; MF-7 staff Sales Register entry.
+- **P5.3-K (748dc04)**: MF-3 restore journal + startup recovery (never opens an empty DB while an aside copy exists), maintenance mutex across restore/clear/backups/Drive, writes refused during restore, sessions cleared after. p5-backup 23/0.
+- **P5.3-H (e3d7a07, Hydrogen)**: MF-11 legacy DELIVERED orders (null sale_id) locked; `test/p5-upgrade.cjs` builds a v1.30.7 DB with the original code and opens it twice with the new code (client_key column/index, idempotent, integrity clean) 6/0.
+
+## Phase A — dashboard (merged)
+- **PA-1 (dedf5f3)** `electron/dashboard.cjs`: summary (net sales = gross − returns, estimates separate, month capped at today; collections by mode; old gold in; stock per metal with held/loose; cost & bhav value), attention queue, leakage, ageing, health; staff redaction server-side. pa-dashboard 39/0.
+- **PA-2 (0f55f72)** daily bhav board: `metalRate.today/save/history` on `metal_rate`, audited, manager/owner save; RateStrip; once-a-day prompt; sale and old-gold line rate prefill (never overwrites typed rates). pa-rates 12/0.
+- **PA-3 (f591b03)** role-based dashboard screen.
+- **PA-4 (e45f32c, Hydrogen)** labels: Fine Wt, Jama/Naam, Rate (₹/g), GSTR-2B, card swipe.
+- Lead integration: one `ratesFor()` (metal-rate.cjs) — today's entry + latest carried forward; dashboard values stock at latest rate of the metal's purest group; "missing" = nothing entered today (unpriced groups like Old Gold don't keep the prompt open).
+
+### Full run after round 5.3 + Phase A (evidence/r53-full/)
+All suites pass except two that fail identically on the untouched v1.30.7 baseline: `shopstress` (1 FY trial-balance check) and `startup` (8 Electron-internals checks). counted-metal, item-mode-migration, loose-quantity print PASS then hit the 300 s timeout because they never call app.exit (pre-existing). tsc clean, scratch build OK.
+Open owner decision: hallmark charge refunded on returns? (currently not). Pending approvals badge routes to Settings (no approvals page yet).

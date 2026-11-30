@@ -1,0 +1,71 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+══ The gold rate moved — is the profit right? ════════════
+  PASS  sold at the August rate = 75000
+  PASS  cost is what we actually paid in April = 60000
+  PASS  profit is the rate movement = 15000
+  PASS  margin = 20
+
+══ One bill, paid three ways: cash, card and old gold ════
+  PASS  bill with tax = 154500
+  PASS  old gold credited = 52500
+  PASS  what is still owed = 62000
+  PASS  and the khata says the same = 62000
+  PASS  the old gold is in the melting pot = true
+
+══ Next morning she talks the making charge down ═════════
+  PASS  the bill is redone, not patched = 149350
+  PASS  she owes 5,150 less = 56850
+  PASS  and the old gold was not counted twice = 52500
+  PASS  nor the payment = 40000
+
+══ The cheque bounces ════════════════════════════════════
+  PASS  the receipt reduced what she owes = 26850
+  PASS  reversing it puts the debt straight back = 56850
+  PASS  and the books still foot = 231600
+
+══ Someone tries to sell the same ring twice ═════════════
+  PASS  the second bill is refused — Tag GOL00002 cannot be sold (SOLD)
+  PASS  and it is still shown as sold = SOLD
+
+══ She owes money AND owes us metal at the same time ═════
+  PASS  the gold khata carries every gram that moved = 32.5
+  PASS  and money is owed as well = true
+  PASS  the combined statement closes on the money = 92900
+  PASS  and separately on the metal = 32.5
+
+══ Bullion goes back to the supplier ═════════════════════
+  PASS  the metal left our stock = 19.900000000000006
+  PASS  and we owe the supplier less = -576800
+  PASS  a full return cancels the purchase exactly = -576800
+
+══ A scheme matures and is spent ═════════════════════════
+  PASS  she paid 20,000 in = 20000
+  PASS  and the shop adds 2,000 at maturity = 22000
+  PASS  the whole scheme balance came off = 22000
+  PASS  GST was still charged on the full goods = 6750
+  PASS  the account is empty now = 0
+
+══ Stock count finds a piece missing ═════════════════════
+  PASS  the trays and the report agree before the count = 0
+
+══ The year ends mid-ledger ══════════════════════════════
+  PASS  March bill is in this year = true
+  FAIL  April bill is in the next: got 560000, expected 37500
+  PASS  this year foots = 1099300
+  PASS  next year foots too = 1136800
+
+══ And after all of that, the books still hold ═══════════
+  PASS  trial balance foots = 1099300
+  PASS  balance sheet balances = 860652.96
+  PASS  her statement still matches her balance = 302650
+  PASS  the cash book agrees with the trial balance = 135875
+
+════════════════════════════════════════════════════════════
+38 passed, 1 failed
+
+What disagreed:
+  · April bill is in the next: got 560000, expected 37500
+════════════════════════════════════════════════════════════

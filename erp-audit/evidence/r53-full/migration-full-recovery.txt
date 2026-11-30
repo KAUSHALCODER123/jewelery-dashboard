@@ -1,0 +1,198 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS full database foreign-key recovery before feature suite
+
+── 1. Company & settings ─────────────────────────────────────
+   ok   company name saved  =  Parivar Jewellers
+   ok   GSTIN saved  =  27ABCDE1234F1Z5
+   ok   setting round-trips  =  3
+
+── 2. Item master ────────────────────────────────────────────
+   ok   items created  =  6
+   ok   tag prefix from name  =  NEC
+   ok   quantity-wise item mode  =  QTY
+   ok   search filters  =  1
+   ok   item groups seeded  =  12
+   ok   21K Gold seeded at its purity  =  87.5
+   ok   9K Gold seeded at its purity  =  37.5
+   ok   designs created  =  2
+
+── 3. Tagged stock ───────────────────────────────────────────
+   ok   total tags  =  10
+   ok   RIN00001 fine (10 @ 91.6%)  =  9.16
+   ok   BAN00001 net (18.4 - 1.2 stone)  =  17.2
+   ok   BAN00001 fine (17.2 @ 75%)  =  12.9
+   ok   NEC00001 net (45.3 - 3.1 - 0.4)  =  41.8
+   ok   PAY00001 fine (82 @ 92.5%)  =  75.85
+   ok   findByTag works  =  24.5
+   ok   findByTag is case-insensitive  =  CHA00001
+   ok   type-ahead search  =  2
+   ok   locker item recorded  =  Locker
+   ok   opening fine weight  =  237.46699999999998
+
+── 4. Customers / CRM ────────────────────────────────────────
+   ok   customers created  =  4
+   ok   opening Dr balance  =  9500
+   ok   opening Cr balance is negative  =  -2400
+   ok   metal opening stored  =  5
+   ok   loyalty flag stored  =  1
+   ok   search by mobile  =  1
+   ok   suppliers separate  =  1
+
+── 5. Sales — cash counter sale, no customer ─────────────────
+   ok   a walk-in bill cannot be left part-paid  =  rejected
+   ok   bill number  =  COM1
+   ok   goods (10 x 4590)  =  45900
+   ok   making (10 x 300)  =  3000
+   ok   hallmark carried  =  45
+   ok   bill amount  =  48945
+   ok   GST 3%  =  1468.35
+   ok   total  =  50413.35
+   ok   paid in full at the counter  =  0
+   ok   tag marked sold  =  9
+
+── 6. Sales — credit sale with old gold (video parity) ───────
+   ok   bill amount  =  58680
+   ok   GST  =  1760.4
+   ok   total  =  60440.4
+   ok   old gold fine (3 @ 80%)  =  2.4
+   ok   old gold value  =  10800
+   ok   net balance  =  49640.4
+   ok   customer khata = 9500 + 49640.40  =  59140.4
+
+── 7. Sales — modify an existing bill ────────────────────────
+   ok   bill number unchanged on edit  =  COM2
+   ok   received updated  =  20000
+   ok   balance recalculated  =  29640.4
+   ok   khata re-posted, not doubled  =  39140.4
+   ok   still only one tag consumed by this bill  =  2
+
+── 8. Sales — GST-exempt, discounts and TCS ──────────────────
+   ok   estimate series used  =  ESM1
+   ok   goods (17.2 x 3800)  =  65360
+   ok   making (17.2 x 420)  =  7224
+   ok   bill amount  =  72629
+   ok   GST suppressed  =  0
+   ok   TCS on discounted base  =  719.29
+   ok   total  =  72748.29
+
+── 9. Purchase — with wastage ────────────────────────────────
+   ok   purchase no  =  MI1
+   ok   fine + wastage  =  177.625
+   ok   purchase amount  =  1071105.53
+   ok   GST 3%  =  32133.17
+   ok   balance after 50000 paid  =  1053238.7
+   ok   supplier is a creditor (Cr)  =  true
+
+── 9b. Purchase — metal-for-metal exchange ───────────────────
+   ok   material in fine (100 @ 91.6%)  =  91.6
+   ok   material out fine (95 @ 99.5%)  =  94.525
+   ok   purchase amount is the IN side only  =  552361.81
+   ok   return amount is the OUT side  =  570000
+   ok   bill swings negative on an exchange  =  -17638.19
+   ok   supplier gold khata (out − in)  =  -174.7
+   ok   gold khata Dr side has the metal we gave  =  94.525
+   ok   gold khata Cr side has the metal we received  =  269.225
+   ok   gold khata closing side  =  Cr
+   ok   metal outstanding lists the supplier  =  true
+   ok   deleting the exchange reverses the gold khata  =  -177.625
+
+── 9c. Loose metal → tags (Stock Transfer Loose to Barcode) ──
+   ok   loose metal is on hand after the purchases  =  yes
+   ok   loose + tagged equals the day book gold figure  =  306.19
+   ok   URD is counted separately  =  308.59
+   ok   old gold is available to convert too  =  yes
+   ok   two tags created  =  2
+   ok   tag numbering follows the item  =  KAD00001
+   ok   fine weight taken from loose  =  41.22
+   ok   loose reduced by exactly that  =  41.22
+   ok   total stock unchanged — metal only changed form  =  306.19
+   ok   day book splits tagged and loose  =  306.19
+   ok   tagged pool grew  =  169.785
+   ok   loose + tagged still equals the gold figure  =  306.19
+   ok   cannot convert more than is on hand  =  rejected
+   ok   conversion needs an item  =  rejected
+   ok   conversion needs at least one piece  =  rejected
+   ok   loose ledger records the movement  =  yes
+
+── 10. Refining — send out and receive back ──────────────────
+   ok   refinery doc no  =  MO1
+   ok   fine sent (15 @ 91.6%)  =  13.74
+   ok   melted tag left stock  =  false
+   ok   stock reduced by fine sent  =  292.45
+   ok   stock restored on receipt  =  305.95
+
+── 11. Karagir order → invoice ───────────────────────────────
+   ok   order no  =  NO1
+   ok   order goods (20 x 4590)  =  91800
+   ok   order total  =  96845
+   ok   balance after advance  =  91845
+   ok   advance credited to customer  =  -5000
+   ok   karagir linked  =  Chetan Kapila
+   ok   status advanced  =  RECEIVED
+   ok   order became a bill  =  Service1
+   ok   order marked delivered  =  DELIVERED
+   ok   advance carried onto bill  =  5000
+   ok   bill total incl GST  =  99750.35
+   ok   customer charged once (not double-credited)  =  94750.35
+   ok   cannot invoice the same order twice  =  rejected
+
+── 12. Receipts & payments ───────────────────────────────────
+   ok   receipt no  =  VR1
+   ok   khata reduced by receipt  =  9140.4
+   ok   payment no  =  VP1
+   ok   receipts listed  =  1
+   ok   payments listed  =  1
+
+── 13. Gold saving scheme ────────────────────────────────────
+   ok   G.S. no  =  GS1
+   ok   12 instalments scheduled  =  12
+   ok   maturity value (2000 x 11 + 2000)  =  24000
+   ok   bonus row flagged  =  INTEREST
+   ok   two instalments collected  =  4000
+   ok   scheme money kept off the trading khata  =  -2400
+   ok   undo reverses collection  =  2000
+   ok   account closed  =  1
+
+── 14. Reports ───────────────────────────────────────────────
+   ok   stock groups produced  =  yes
+   ok   group totals equal row totals  =  231.895
+   ok   ledger balances (Dr total = Cr total)  =  59140.4
+   ok   ledger closing matches balance  =  9140.4
+   ok   day book returns sales  =  yes
+   ok   day book cash position  =  yes
+   ok   outstanding lists debtors  =  yes
+   ok   GST register has taxed bills only  =  yes
+   ok   GST register invoice no has no double prefix  =  true
+   ok   dashboard totals positive  =  yes
+   ok   dashboard bill no clean  =  true
+   ok   dashboard stock non-negative  =  yes
+
+── 15. Print payload ─────────────────────────────────────────
+   ok   company on payload  =  Parivar Jewellers
+   ok   party on payload  =  Sandip Jain
+   ok   bill no clean  =  COM2
+   ok   amount in words rendered  =  yes
+   ok   amount in words value  =  Rs. Fourty Nine Thousand Six Hundred Fourty and Fourty Paise Only
+
+── 16. Guard rails ───────────────────────────────────────────
+   ok   cannot delete an item that has stock  =  rejected
+   ok   cannot delete a party with transactions  =  rejected
+   ok   cannot delete a sold tag  =  rejected
+   ok   cannot delete a scheme in use  =  rejected
+   ok   cannot re-receive a collected instalment  =  rejected
+
+── 17. Deletion reverses everything ──────────────────────────
+   ok   tag returned to stock  =  9
+   ok   khata reversed  =  -20500
+   ok   purchase reversal moved supplier balance  =  yes
+   ok   receipt reversal  =  9500
+
+── 18. Numbering continues correctly after deletes ───────────
+   ok   numbers never reused  =  COM3
+   ok   sale without a tag still saves  =  4590
+
+================================================================
+  150 passed, 0 failed
+================================================================
