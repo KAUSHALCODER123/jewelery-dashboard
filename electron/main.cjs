@@ -7,6 +7,7 @@ const db = require('./db.cjs')
 const api = require('./api.cjs')
 const backups = require('./backup.cjs')
 const { auth, session, bootstrap } = require('./auth.cjs')
+const { dashboard } = require('./dashboard.cjs')
 const { gdrive, init: initDrive } = require('./gdrive.cjs')
 const { mobile, init: initMobile, stop: stopMobile } = require('./mobile.cjs')
 const clipFile = require('./clipFile.cjs')
@@ -118,6 +119,10 @@ app.on('window-all-closed', () => {
  * enforced only in the renderer can be bypassed from developer tools.
  */
 const CHANNEL_PERMISSION = {
+  'dashboard:summary': 'daily',
+  'dashboard:attention': 'daily',
+  'dashboard:leakage': 'view_financials',
+  'dashboard:ageing': 'view_financials',
   'rateMaster:save': 'edit_saved',
   'tagStock:updateRows': 'edit_saved',
   'reports:mis': 'view_financials',
@@ -283,7 +288,7 @@ function registerIpc() {
     }
     return fn(event, payload)
   })
-  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile })) {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard })) {
     for (const [name, fn] of Object.entries(methods)) {
       handle(`${group}:${name}`, async (_evt, payload) => {
         try {
