@@ -2006,6 +2006,13 @@ function computeBooks(db, { from, to, openingStock } = {}) {
  * gold in grams, and `manual_urd_amount` types one amount for the whole bill — so
  * there only weight and purity are enforced.
  */
+function validateRawOldGoldPurity(urds) {
+  for (const u of urds) {
+    if (u.purity != null && String(u.purity).trim() !== '' && !Number.isFinite(Number(u.purity)))
+      throw new Error('Old gold purity must be between 0 and 100%.')
+  }
+}
+
 function validateOldGold(urds, { requireAmount = true } = {}) {
   for (const u of urds) {
     if (num(u.net_wt) <= 0 || (requireAmount && num(u.amount) <= 0)) {
@@ -2062,7 +2069,13 @@ const sale = {
   save: (payload) => {
     const db = get()
     const tx = db.transaction(() => {
-      const { head } = payload
+      const head = { ...payload.head, direct_amount: num(payload.head.direct_amount) ? 1 : 0, weightwise: num(payload.head.weightwise) ? 1 : 0 }
+      const clientKey = typeof head.client_key === 'string' && head.client_key.trim() ? head.client_key : null
+      if (!head.id && clientKey) {
+        const existing = db.prepare('SELECT id, bill_no FROM sale WHERE client_key = ?').get(clientKey)
+        if (existing) return existing
+      }
+      validateRawOldGoldPurity(payload.urds || [])
       // Stamp each line with its metal (from the item type) so weightwise
       // settlement and the metal ledger below split Gold / Silver / Platinum
       // correctly. A hand-typed line with no item resolves to Gold.
@@ -2219,25 +2232,22 @@ const sale = {
         })
       }
 
-      if (!head.direct_amount) {
-        // A weightwise bill settles the metal in grams; its rupee rate lives on the
-        // settlement row (payload.metals), so its lines legitimately carry rate 0.
-        // Garbage is still refused there; ordinary bills need a real rate.
-        const weightwise = !!num(head.weightwise)
-        items.forEach((l, i) => {
-          const rate = Number(l.rate_per_gm ?? 0)
-          const bad = weightwise
-            ? !Number.isFinite(rate) || rate < 0 || rate > 1000000
-            : !Number.isFinite(rate) || rate <= 0 || rate > 1000000
-          if (bad)
-            throw new Error(`Line ${i + 1} (${l.item_name || l.tag || 'item'}): Enter a rate per gram above 0 and no more than 1000000.`)
-        })
-        if (weightwise) {
-          for (const m of payload.metals || []) {
-            const r = Number(m.rate_per_gm ?? 0)
-            if (!Number.isFinite(r) || r < 0 || r > 1000000)
-              throw new Error(`${m.metal || 'Metal'} settlement: enter a rate per gram between 0 and 1000000.`)
-          }
+      // Validate the rate even for direct bills, where zero is a valid estimate.
+      const weightwise = !!head.weightwise && !head.direct_amount
+      items.forEach((l, i) => {
+        const rate = Number(l.rate_per_gm ?? 0)
+        const priced = calc.saleLine({ ...l, rate_per_gm: 0 })
+        const perPiece = num(l.qty) > 0 && num(priced.net_wt) === 0
+        const component = num(priced.mkg_amount) + num(priced.hallmark_charges) + num(priced.stone_amount) + num(priced.diamond_amount)
+        const needsRate = !head.direct_amount && (perPiece || (!(weightwise && !l.is_loose) && component <= 0))
+        if (!Number.isFinite(rate) || rate < 0 || rate > 1000000 || (needsRate && rate === 0))
+          throw new Error(`Line ${i + 1} (${l.item_name || l.tag || 'item'}): Enter a valid rate above 0 when needed and no more than 1000000.`)
+      })
+      if (weightwise) {
+        for (const m of payload.metals || []) {
+          const r = Number(m.rate_per_gm ?? 0)
+          if (!Number.isFinite(r) || r < 0 || r > 1000000)
+            throw new Error(`${m.metal || 'Metal'} settlement: enter a rate per gram between 0 and 1000000.`)
         }
       }
 
@@ -2255,6 +2265,12 @@ const sale = {
       const computed = calc.saleTotals(
         head, items, payload.urds || [], payload.metals || []
       )
+      if (weightwise) {
+        for (const m of computed.metals) {
+          if (m.balance_wt > 0 && !(m.rate_per_gm > 0))
+            throw new Error(`${m.metal || 'Metal'} settlement: enter a rate above 0 for weight settled in cash.`)
+        }
+      }
       validateOldGold(computed.urds, { requireAmount: false })
       const t = computed.totals
       // Whatever is still open has to sit on somebody's khata — a short payment
@@ -2303,6 +2319,7 @@ const sale = {
         // it belongs to the day the customer actually paid, not to today.
         advance_posted: 0,
         ...head,
+        client_key: clientKey,
         bill_no,
         prefix: head.prefix || 'Service',
         bill_date: head.bill_date || today(),
@@ -2391,7 +2408,7 @@ const sale = {
              loyalty_earned, loyalty_redeemed, loyalty_discount,
              gss_id, gss_amount, gss_weight, gss_rate, gss_return,
              card_charge_customer, card_charge_shop, making_disc_pct, making_disc_rs, direct_amount,
-             hide_item_amounts)
+             hide_item_amounts, client_key)
              VALUES (@prefix,@bill_no,@manual_no,@bill_date,@due_date,@party_id,@party_name,
              @address,@mobile,@area,@state,@salesman,@is_credit,@payment_mode,@gst_not_required,
              @weightwise,@goods_amount,@making_amount,@hallmark_amount,@bill_amount,@gst_pct,
@@ -2400,7 +2417,7 @@ const sale = {
              @loyalty_earned,@loyalty_redeemed,@loyalty_discount,
              @gss_id,@gss_amount,@gss_weight,@gss_rate,@gss_return,
              @card_charge_customer,@card_charge_shop,@making_disc_pct,@making_disc_rs,@direct_amount,
-             @hide_item_amounts)`
+             @hide_item_amounts, @client_key)`
           )
           .run(row).lastInsertRowid
       }
@@ -2842,6 +2859,7 @@ const urd = {
     const db = get()
     const tx = db.transaction(() => {
       const head = payload.head || {}
+      validateRawOldGoldPurity(payload.urds || [])
       const computed = calc.urdTotals(head, payload.urds || [])
       const t = computed.totals
       if (!computed.urds.length) {

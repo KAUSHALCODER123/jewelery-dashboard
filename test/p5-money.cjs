@@ -16,6 +16,23 @@ app.whenReady().then(() => {
   check('tax state comparison', () => { assert.equal(calc.isIntraState(' Maharashtra ', 'maharashtra'), true); assert.equal(calc.isIntraState('Goa', 'Maharashtra'), false) })
   check('sale refuses 916 purity', () => assert.throws(() => sale({ urds: [{ item_name: 'Old gold', gross_wt: 1, net_wt: 1, purity: 916, rate: 6000 }] }), /percentage/))
   for (const rate of [0, -1, 'bad', 1000001]) check(`refuses rate ${rate}`, () => assert.throws(() => sale({}, { ...line, rate_per_gm: rate }), /rate/i))
+  check('making-only zero metal rate saves', () => assert.ok(sale({}, { ...line, rate_per_gm: 0, mkg_amount: 500 })))
+  check('per-piece requires positive rate', () => assert.throws(() => sale({}, { ...line, gross_wt: 0, net_wt: 0, qty: 1, rate_per_gm: 0 }), /rate/i))
+  check('text old gold purity refused', () => assert.throws(() => sale({ urds: [{ gross_wt: 1, net_wt: 1, purity: 'abc' }] }), /purity/i))
+  check('weightwise cash settlement needs a rate but metal debt does not', () => {
+    const make = balance_wt => sale({ head: { prefix: 'Service', bill_date: '2026-09-01', party_id: customer, is_credit: 1, weightwise: 1 }, metals: [{ metal: 'Gold', balance_wt, rate_per_gm: 0 }] }, { ...line, rate_per_gm: 0 })
+    assert.throws(() => make(0.5), /rate/i); assert.ok(make(0))
+  })
+  check('client key is idempotent and distinct keys create sales', () => {
+    const create = key => api.sale.save({ head: { prefix: 'Service', bill_date: '2026-09-01', party_id: customer, is_credit: 1, client_key: key }, items: [line] })
+    const a = create('p5-key-a'), b = create('p5-key-a'), c = create('p5-key-b')
+    assert.equal(a.id, b.id); assert.notEqual(a.id, c.id)
+    assert.equal(db.get().prepare("SELECT count(*) n FROM sale WHERE client_key IN ('p5-key-a','p5-key-b')").get().n, 2)
+  })
+  check('order conversion accepts zero metal rate with making', () => {
+    const o = api.order.save({ head: { prefix: 'NO', order_date: '2026-09-01', party_id: customer }, items: [{ ...line, rate_per_gm: 0, mkg_per_gm: 50 }], urds: [] })
+    assert.ok(api.order.toInvoice({ id: o.id, bill_date: '2026-09-01' }).id)
+  })
   // B-13 is the owner's choice: off by default (old behaviour), refuses when on.
   check('default allows untagged sale without loose stock', () => assert.ok(sale()))
   db.get().prepare(`INSERT INTO settings (key, value) VALUES ('block_untagged_overdraw','1') ON CONFLICT(key) DO UPDATE SET value='1'`).run()

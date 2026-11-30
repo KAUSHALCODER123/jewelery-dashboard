@@ -211,6 +211,8 @@ function migrate() {
   const addCol = (table, col, decl) => {
     if (!columns(table).includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`)
   }
+  addCol('sale', 'client_key', 'TEXT')
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS sale_client_key_unique ON sale(client_key) WHERE client_key IS NOT NULL`)
   // Making charged as a percentage of the metal value. Existing rows get 0, so a
   // bill priced per gram of making is unaffected.
   addCol('sale_item', 'mkg_pct', 'REAL NOT NULL DEFAULT 0')
