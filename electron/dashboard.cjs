@@ -10,13 +10,8 @@ const one = (db, sql, ...args) => db.prepare(sql).get(...args)
 const setting = (db, key) => one(db, 'SELECT value FROM settings WHERE key=?', key)?.value
 
 // Latest available rate for each group on or before the requested local date.
-function ratesFor(db, date) {
-  const rates = db.prepare(`SELECT g.id item_group_id, g.name group_name, g.purity, t.name metal, r.rate_per_gm
-    FROM metal_rate r JOIN item_group g ON g.id=r.item_group_id LEFT JOIN item_type t ON t.id=g.item_type_id
-    WHERE r.rate_date=(SELECT MAX(r2.rate_date) FROM metal_rate r2 WHERE r2.item_group_id=r.item_group_id AND r2.rate_date<=?)
-    ORDER BY t.name, g.purity DESC, g.id`).all(date)
-  return { date, rates, missing: rates.length === 0 }
-}
+// Rates come from the one shared query in metal-rate.cjs.
+const { ratesFor } = require('./metal-rate.cjs')
 function unclosed(db, date) {
   return one(db, "SELECT COUNT(*) n FROM closing_session WHERE business_date<? AND status<>'LOCKED'", date).n
 }
@@ -72,7 +67,7 @@ function summary(options = {}) {
   const stock = [...rows.values()].sort((a,b)=>a.metal.localeCompare(b.metal)).map(a => {
     for (const k of ['grossWt','fineWt','heldFineWt','looseFineWt']) a[k]=r3(a[k])
     if (currentRole === 'staff') delete a.costValue
-    else { a.costValue=r2(a.costValue); const rate=rates.rates.find(x => x.metal===a.metal && x.purity>0); a.bhavValue=rate ? r2(a.fineWt*rate.rate_per_gm*100/rate.purity) : null }
+    else { a.costValue=r2(a.costValue); const rate=rates.rates.filter(x => x.metal===a.metal && x.purity>0 && x.latest_rate>0).sort((x,y)=>y.purity-x.purity)[0]; a.bhavValue=rate ? r2(a.fineWt*rate.latest_rate*100/rate.purity) : null }
     return a
   })
   return { date, role:currentRole, sales:{ today:salesFor(date,date,true), month:salesFor(month,date,false) }, collected,

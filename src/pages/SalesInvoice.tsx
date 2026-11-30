@@ -1,3 +1,4 @@
+import { RateStrip, type RateBoard } from '../lib/RateStrip'
 import calc from '../../electron/calc.cjs'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../lib/icons'
@@ -91,6 +92,16 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   const grid = useGridCols('sale.items', ITEM_COLS)
   const cols = grid.cols
   const [head, setHead] = useState<any>(blankHead())
+  const [rateBoard, setRateBoard] = useState<RateBoard | null>(null)
+  const [rateItems, setRateItems] = useState<any[]>([])
+  useEffect(() => { window.api.item.list().then(setRateItems).catch(() => {}) }, [])
+  const findRate = (groupId: number | null, purity: number, metal?: string) => {
+    const rates = rateBoard?.rates.filter(r => r.rate_per_gm != null && Number(r.purity) > 0) || []
+    const exact = rates.find(r => r.item_group_id === groupId)
+    if (exact) return exact.rate_per_gm
+    const candidates = rates.filter(r => r.metal?.toLowerCase() === metal?.toLowerCase()).sort((a, b) => Math.abs(a.purity - purity) - Math.abs(b.purity - purity))
+    return purity > 0 && candidates.length ? Math.round(Number(candidates[0].rate_per_gm) * purity / candidates[0].purity * 100) / 100 : null
+  }
   const [items, setItems] = useState<any[]>([blankItem()])
   const [urds, setUrds] = useState<any[]>([])
   // Weightwise settlement, keyed by metal. Only what the user typed lives here;
@@ -287,7 +298,18 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   const setItem = (i: number, patch: any) => {
     setItems((rows) => {
-      const next = rows.map((r, ix) => (ix === i ? { ...r, ...patch } : r))
+      const next = rows.map((r, ix) => {
+        if (ix !== i) return r
+        const merged = { ...r, ...patch }
+        if ((patch.item_id || patch.purity != null) && !r.rate_per_gm && !r._rateTouched && patch.rate_per_gm == null) {
+          const item = rateItems.find(x => x.id === merged.item_id)
+          const group = rateBoard?.rates.find(x => x.item_group_id === item?.item_group_id)
+          const rate = findRate(item?.item_group_id, Number(merged.purity), group?.metal || item?.type_name)
+          if (rate) { merged.rate_per_gm = rate; merged._todayRate = true }
+        }
+        if (patch.rate_per_gm != null) { merged._todayRate = false; merged._rateTouched = true }
+        return merged
+      })
       const last = next[next.length - 1]
       if (last && (last.item_name || num(last.gross_wt) > 0)) next.push(blankItem())
       return next
@@ -315,7 +337,17 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   const setUrdRow = (i: number, patch: any) => {
     setUrds((rows) => {
-      const next = rows.map((r, ix) => (ix === i ? { ...r, ...patch } : r))
+      const next = rows.map((r, ix) => {
+        if (ix !== i) return r
+        const merged = { ...r, ...patch }
+        if (patch.purity != null && !r.rate && !r._rateTouched) {
+          const exact = rateBoard?.rates.find(x => x.metal?.toLowerCase() === 'gold' && Math.abs(Number(x.purity) - Number(patch.purity)) < 0.05)
+          const rate = findRate(exact?.item_group_id ?? null, Number(patch.purity), 'Gold')
+          if (rate) { merged.rate = rate; merged._todayRate = true }
+        }
+        if (patch.rate != null) { merged._todayRate = false; merged._rateTouched = true }
+        return merged
+      })
       const last = next[next.length - 1]
       if (last && (num(last.gross_wt) > 0)) next.push(blankUrd())
       return next
@@ -324,12 +356,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   /** Fill a line from a scanned/selected stock tag. */
   const applyTag = (i: number, ts: any) => {
-    // Same purity as a line above means the same metal and karat, so the rate
-    // typed there is the rate for this piece too — no retyping per line.
-    const sameRate = items.slice(0, i).reverse()
-      .find((r) => num(r.rate_per_gm) > 0 && num(r.purity) === num(ts.purity))?.rate_per_gm
     setItem(i, {
-      ...(sameRate && !num(items[i]?.rate_per_gm) ? { rate_per_gm: sameRate } : {}),
       tag: ts.tag, tag_stock_id: ts.id, item_id: ts.item_id, purchase_id: '',
       item_name: ts.item_name, hsn: ts.hsn || '',
       gross_wt: ts.gross_wt, stone_wt: ts.stone_wt, net_wt: ts.net_wt,
@@ -650,6 +677,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   return (
     <div>
+      <RateStrip onRates={setRateBoard} />
       {/* ── Customer & bill header ─────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-body">
@@ -745,6 +773,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-head">
           <span className="card-title">Items</span>
+          {items.some(r => r._todayRate) && <span className="small muted">Today's rate applied</span>}
           <span className="hint" style={{ marginLeft: 'auto', marginRight: 8 }}>
             Scan or type a tag / item name — weights fill in automatically
           </span>
@@ -888,6 +917,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-head">
           <span className="card-title">Old Gold Received (URD)</span>
+          {urds.some(r => r._todayRate) && <span className="small muted">Today's rate applied </span>}
           {t.urd_amount > 0 && <span className="badge badge-gold">₹{money(t.urd_amount)}</span>}
           <button className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }}
             onClick={() => { setShowUrd((v) => !v); if (!urds.length) setUrds([blankUrd()]) }}>

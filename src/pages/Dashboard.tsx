@@ -1,5 +1,5 @@
 import React from 'react'
-import RateStrip from '../lib/RateStrip'
+import { RateStrip } from '../lib/RateStrip'
 import { dmy, money, wt } from '../lib/format'
 import { Empty, Loading, useAsync } from '../lib/ui'
 
@@ -32,7 +32,7 @@ export default function Dashboard({ go }: { go: Go }) {
   const { summary: s, attention, leakage, ageing, privileged } = data
   const modes = [ ['Cash', s.collected.cash], ['UPI', s.collected.upi], ['Card', s.collected.card], ['Cheque', s.collected.cheque], ['NEFT', s.collected.neft], ['Other', s.collected.other] ] as const
   return <div className="content-narrow">
-    <RateStrip rates={s.rates} />
+    <RateStrip />
     <div className="stat-grid">
       <Tile title="Net sales today" value={rupees(s.sales.today.net)} onClick={() => go('sales')}>
         Gross {rupees(s.sales.today.gross)} − returns {rupees(s.sales.today.returns)} · {count(s.sales.today.bills)} bills · {count(s.sales.today.estimates)} estimates

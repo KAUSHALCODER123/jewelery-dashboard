@@ -45,7 +45,7 @@ app.whenReady().then(() => {
     eq(s.oldGold,{fineToday:2,amountToday:200})
     eq(s.stock.find(x=>x.metal==='Gold'),{metal:'Gold',pieces:1,grossWt:10,fineWt:9,heldPieces:1,heldFineWt:18,looseFineWt:2,costValue:900,bhavValue:9000})
     eq(s.stock.find(x=>x.metal==='Silver').fineWt,30); eq(s.stock.find(x=>x.metal==='Silver').bhavValue,null)
-    eq(s.rates,ratesFor(db,today)); eq(s.rates.missing,false)
+    eq(s.rates,ratesFor(db,today)); eq(s.rates.missing,true) // only yesterday's rate exists: valued with it (latest_rate) but today's entry is still missing
     eq(Object.keys(s.health).sort(),['defaultPassword','lastDriveBackup','lastLocalBackup','unclosedDays'])
     const keys=dashboard.attention(opts).items.map(x=>x.key); for(const k of ['ordersDue','gssDueToday','udhaarOld']) eq(keys.includes(k),true)
     const l=dashboard.leakage(opts); eq(l.returns,{count:1,amount:100,unlinked:0}); eq(l.refunds,40); eq(l.cashVariance,null); eq(l.edits.length,1); eq(l.bigDiscounts[0].discount,100)

@@ -1,6 +1,6 @@
 declare global {
   type DashboardRole = 'owner' | 'manager' | 'staff'
-  interface DashboardRate { item_group_id: number; group_name: string; purity: number; metal?: string; rate_per_gm: number }
+  interface DashboardRate { item_group_id: number; group_name: string; purity: number; metal: string; rate_per_gm: number | null; latest_rate?: number | null; latest_date?: string | null }
   interface DashboardRates { date: string; rates: DashboardRate[]; missing: boolean }
   interface DashboardSummary {
     date: string; role: DashboardRole
