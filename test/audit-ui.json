@@ -1,0 +1,17 @@
+{
+  "pass": 75,
+  "fail": 10,
+  "DEFECTS": [
+    "Day Book shows returns — the day has a sales return worth ₹77,868 but the Transactions table and the printed sheet have no return row, so the day reads as more trade than happened",
+    "Old Gold Month-by-Month — the Month-by-Month card is identical for source=All and source=Old gold bills (Month by Month MONTH BILLS GROSS WT NET WT AVG RATE/G AMOUNT 2026-06 1 6.000 6.000 4,400.00 ₹21,120.00 2026-07 2 9.000 9.000 4,285.71 ₹30,000.00) — it is built from all rows, not the filtered ones",
+    "Ledger print — no Print button — every other report has ReportActions (Print + CSV + Excel + Word)",
+    "Ledger export formats — Export produced ledger-Asha.csv only — direct-click, so there is no Excel or Word option (every other report offers all three)",
+    "P&L Opening Stock — the Trading Account has no \"Opening Stock\" line even though stock bought on 2026-04-15 (₹1,00,502) was still on the shelf at the start of the period, so gross profit is overstated by the whole opening stock value",
+    "Cash Book account selector is hard-coded — options are [\"Cash Account\",\"Bank Account\"] — a shop with a second bank account cannot open its book",
+    "GST tab GSTR-3B export — no-export-button — no Export/Print button on this tab, so a statutory return cannot be filed or filed-off from it",
+    "GST tab TCS / TDS export — no-export-button — no Export/Print button on this tab, so a statutory return cannot be filed or filed-off from it",
+    "Scheme Reports date filter — 0 date inputs — Pending / Received / Scheme Sales cannot be scoped to a period even though reports.schemeReport accepts from/to, and no \"This FY\"/\"This month\" shortcut exists",
+    "Changeover input loses focus on every keystroke — {\"keptFocusThrough5Keystrokes\":false,\"fieldValue\":\"\",\"sameNode\":true,\"tile\":\"0 / 8\"}"
+  ],
+  "consoleErrors": []
+}

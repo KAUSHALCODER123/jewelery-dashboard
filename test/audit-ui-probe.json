@@ -1,0 +1,392 @@
+{
+  "Day Book": {
+    "title": "Day Book",
+    "nodes": 156,
+    "tables": 2,
+    "rows": 29,
+    "tabs": [],
+    "segs": [],
+    "buttons": [
+      "Today",
+      "Print",
+      "Export"
+    ],
+    "selects": [],
+    "inputs": 2,
+    "empty": false,
+    "emptyText": "",
+    "errNote": false,
+    "txt": "to\nToday\nPrint\nExport\nSales\n₹0.00\n0 bills\nPurchases\n₹0.00\n0 bills\nReceipts\n₹0.00\nMoney in\nPayments\n₹0.00\nMoney out\nTransactions\nHEAD\tCASH\tCREDIT\nTotal Sales\t0.00\t0.00\nTotal Purchase\t0.00\t0.00\nOld Gold Purchase (URD)\t—\t0.00\nOld Gold Bills\t0.00\t0.00\nVoucher Receipt\t0.00\t—\nVoucher Payment\t0.00\t—\nCash And Bank Accounts\nACCOUNT\tOPENING\tCLOSING\nStock Details\nGold :-\nGross Wt\t17.000\t17.000\nNet Wt\t17.000\t17.000\nFinal Wt\t15.572\t15.572\nSilver :-\nGross Wt\t100.000\t100.000\nNet Wt\t100.000\t100.000\nFinal Wt\t92.500\t92.500\nPlatinum :-\nGross Wt\t10.000\t10.000\nNet Wt\t10.000\t10.000\nFinal Wt\t9.500\t9.500\nURD Stock Details\nGold :-\nGross Wt\t15.000\t15.000\nNet Wt\t15.000\t15.000\nFinal Wt\t11.800\t11.800\nCash And Bank Accounts\nCash Account\t17,880.00 Dr\t17,880.00 Dr\nBank Account\t5,000.00 Dr\t5,000.00 Dr\nToday Received Details\nNothing received today.",
+    "stat": [
+      "Sales=₹0.00",
+      "Purchases=₹0.00",
+      "Receipts=₹0.00",
+      "Payments=₹0.00"
+    ]
+  },
+  "Old Gold Report": {
+    "title": "Old Gold Report",
+    "nodes": 62,
+    "tables": 0,
+    "rows": 0,
+    "tabs": [],
+    "segs": [
+      "All",
+      "On sale bills",
+      "Old gold bills",
+      "Order bookings"
+    ],
+    "buttons": [
+      "This month",
+      "This FY",
+      "All",
+      "On sale bills",
+      "Old gold bills",
+      "Order bookings",
+      "Print",
+      "Export"
+    ],
+    "selects": [],
+    "inputs": 3,
+    "empty": true,
+    "emptyText": "No old gold taken in this period\n\nOld gold comes in on a sale bill (Add old gold) or on an Old Gold Purchase bill of its own.",
+    "errNote": false,
+    "txt": "to\nThis month\nThis FY\nAll\nOn sale bills\nOld gold bills\nOrder bookings\nPrint\nExport\nOld Gold Taken In\n0.000 g\nnet · 0.000 g gross · 0 bills\nOld Gold Total (paid)\n₹0.00\navg rate ₹0.00 per gram\nOn Sale Bills\n0.000 g\n₹0.00 · 0 bills\nOn Old Gold Bills\n0.000 g\n₹0.00 · 0 bills\nURD Gold in Safe Now\n15.000 g\ngross · all time\nOld Gold Received\n01/Oct/2026 – 01/Oct/2026\n0.000 g · ₹0.00\nNo old gold taken in this period\n\nOld gold comes in on a sale bill (Add old gold) or on an Old Gold Purchase bill of its own.",
+    "stat": [
+      "Old Gold Taken In=0.000 g",
+      "Old Gold Total (paid)=₹0.00",
+      "On Sale Bills=0.000 g",
+      "On Old Gold Bills=0.000 g",
+      "URD Gold in Safe Now=15.000 g"
+    ]
+  },
+  "Ledger / Khata": {
+    "title": "Ledger / Khata",
+    "nodes": 22,
+    "tables": 0,
+    "rows": 0,
+    "tabs": [],
+    "segs": [
+      "Money",
+      "Metal",
+      "Money + Metal"
+    ],
+    "buttons": [
+      "Money",
+      "Metal",
+      "Money + Metal"
+    ],
+    "selects": [],
+    "inputs": 3,
+    "empty": true,
+    "emptyText": "Select a party\n\nPick a customer or supplier above to see their khata in the classic Dr / Cr format — in rupees, or in fine grams of gold.",
+    "errNote": false,
+    "txt": "Money\nMetal\nMoney + Metal\nto\nSelect a party\n\nPick a customer or supplier above to see their khata in the classic Dr / Cr format — in rupees, or in fine grams of gold.",
+    "stat": []
+  },
+  "Outstanding": {
+    "title": "Outstanding",
+    "nodes": 103,
+    "tables": 2,
+    "rows": 3,
+    "tabs": [],
+    "segs": [
+      "Money (₹)",
+      "Metal (g)"
+    ],
+    "buttons": [
+      "Money (₹)",
+      "Metal (g)",
+      "Print",
+      "Export"
+    ],
+    "selects": [],
+    "inputs": 0,
+    "empty": false,
+    "emptyText": "",
+    "errNote": false,
+    "txt": "Money (₹)\nMetal (g)\nPrint\nExport\nTotal receivable (Dr)\n₹1,11,600.00\n1 party owe us\nTotal payable (Cr)\n₹1,63,502.51\nwe owe 2 parties\nDebtors — they owe us (Dr)\nPARTY\tMOBILE\tBALANCE\t\nBhavesh · Customer\t—\t₹1,11,600.00\t\n\nTotal\t₹1,11,600.00\t\nCreditors — we owe them (Cr)\nPARTY\tMOBILE\tBALANCE\t\nBullion Co · Supplier\t—\t₹1,00,502.51\t\n\nAsha · Customer\t—\t₹63,000.00\t\n\nTotal\t₹1,63,502.51\t",
+    "stat": [
+      "Total receivable (Dr)=₹1,11,600.00",
+      "Total payable (Cr)=₹1,63,502.51"
+    ]
+  },
+  "Accounting Books": {
+    "title": "Accounting Books",
+    "nodes": 72,
+    "tables": 1,
+    "rows": 7,
+    "tabs": [],
+    "segs": [
+      "Trial Balance",
+      "Profit & Loss",
+      "Balance Sheet"
+    ],
+    "buttons": [
+      "Trial Balance",
+      "Profit & Loss",
+      "Balance Sheet",
+      "This FY",
+      "Print",
+      "Export"
+    ],
+    "selects": [],
+    "inputs": 2,
+    "empty": false,
+    "emptyText": "",
+    "errNote": false,
+    "txt": "Trial Balance\nProfit & Loss\nBalance Sheet\nto\nThis FY\nTrial Balance as on 2026-10-01\nPrint\nExport\nPARTICULARS\tDEBIT\tPARTICULARS\tCREDIT\nCash Account\t17,880.00\tSundry Creditors\t1,63,502.51\nBank Account\t5,000.00\tGold Saving Scheme\t1,000.00\nSundry Debtors\t1,11,600.00\tGST Payable\t3,600.00\nPurchase Account\t1,00,502.51\tSales Account\t1,20,000.00\nOld Gold Purchase\t51,120.00\t\t\nRent\t2,000.00\t\t\nTotal\t2,88,102.51\tTotal\t2,88,102.51\nThe two columns must agree. Any capital brought forward or un-booked opening difference is shown as its own line rather than hidden.",
+    "stat": []
+  },
+  "Cash Book & Registers": {
+    "title": "Cash Book & Registers",
+    "nodes": 89,
+    "tables": 1,
+    "rows": 6,
+    "tabs": [],
+    "segs": [
+      "Cash / Bank Book",
+      "Journal",
+      "Sales & Purchase Books"
+    ],
+    "buttons": [
+      "Cash / Bank Book",
+      "Journal",
+      "Sales & Purchase Books",
+      "This FY",
+      "Print",
+      "Export"
+    ],
+    "selects": [
+      [
+        "Cash Account",
+        "Bank Account"
+      ]
+    ],
+    "inputs": 3,
+    "empty": false,
+    "emptyText": "",
+    "errNote": false,
+    "txt": "Cash / Bank Book\nJournal\nSales & Purchase Books\nCash Book\nBank Book\nto\nThis FY\nCash Book\nPrint\nExport\nDATE\tPARTICULARS\tVOUCHER\tRECEIPT\tPAYMENT\tBALANCE\n\tOpening Balance\t\t\t\t0.00 Dr\n10/Jun/2026\tBhavesh — old gold\tO2\t\t21,120.00\t21,120.00 Cr\n21/Jul/2026\tAsha\tCOM1\t50,000.00\t\t28,880.00 Dr\n21/Jul/2026\tAsha — old gold\tO1\t\t10,000.00\t18,880.00 Dr\n21/Jul/2026\trent\tVP1\t\t2,000.00\t16,880.00 Dr\n21/Jul/2026\tGSS GS1\tGR1\t1,000.00\t\t17,880.00 Dr\nClosing Balance\t51,000.00\t33,120.00\t17,880.00 Dr",
+    "stat": []
+  },
+  "GST Reports": {
+    "title": "GST Reports",
+    "nodes": 86,
+    "tables": 1,
+    "rows": 2,
+    "tabs": [],
+    "segs": [
+      "GSTR-1 (Sales)",
+      "GSTR-2 (Purchases)",
+      "GSTR-3B",
+      "HSN Summary",
+      "TCS / TDS"
+    ],
+    "buttons": [
+      "GSTR-1 (Sales)",
+      "GSTR-2 (Purchases)",
+      "GSTR-3B",
+      "HSN Summary",
+      "TCS / TDS",
+      "This FY",
+      "Print",
+      "Export"
+    ],
+    "selects": [],
+    "inputs": 2,
+    "empty": false,
+    "emptyText": "",
+    "errNote": false,
+    "txt": "GSTR-1 (Sales)\nGSTR-2 (Purchases)\nGSTR-3B\nHSN Summary\nTCS / TDS\nto\nThis FY\nB2B (registered)\n₹0.00\n0 bills · tax ₹0.00\nB2C (counter)\n₹1,95,600.00\n2 bills · tax ₹5,868.00\nTotal tax\n₹5,868.00\ntaxable ₹1,95,600.00\nGSTR-1 — Outward supplies\nPrint\nExport\nDATE\tDOCUMENT\tPARTY\tPLACE\tTAXABLE\tCGST\tSGST\tIGST\tTOTAL\n21/Jul/2026\tCOM1\tAshaB2C\tMaharashtra\t75,600.00\t1,134.00\t1,134.00\t—\t77,868.00\n21/Jul/2026\tCOM2\tBhaveshB2C\tGujarat\t1,20,000.00\t—\t—\t3,600.00\t1,23,600.00\nTotal\t1,95,600.00\t1,134.00\t1,134.00\t3,600.00\t2,01,468.00",
+    "stat": [
+      "B2B (registered)=₹0.00",
+      "B2C (counter)=₹1,95,600.00",
+      "Total tax=₹5,868.00"
+    ]
+  },
+  "MIS & Scheme Reports": {
+    "title": "MIS & Scheme Reports",
+    "nodes": 57,
+    "tables": 0,
+    "rows": 0,
+    "tabs": [
+      "MIS",
+      "Gold Scheme Reports"
+    ],
+    "segs": [],
+    "buttons": [
+      "MIS",
+      "Gold Scheme Reports",
+      "Print",
+      "Export"
+    ],
+    "selects": [
+      [
+        "nonMoving",
+        "dormant",
+        "topItems",
+        "topAreas",
+        "purityProfit",
+        "itemProfit"
+      ]
+    ],
+    "inputs": 2,
+    "empty": true,
+    "emptyText": "Nothing to show\n\nEither there is no data in this window, or there is nothing to worry about.",
+    "errNote": false,
+    "txt": "MIS\nGold Scheme Reports\nNon-Moving Items\nQuiet Customers\nTop Selling Items\nTop Areas\nPurity Profit\nItem-wise Profit\nQuiet after\ndays\nPrint\nExport\nNon-Moving Pieces\n0\n₹0.00 tied up at cost\nQuiet Customers\n0\nNo bill since 03/Jul/2026\nProfit at Cost\n₹40,640.00\n01/Apr/2026 — 01/Oct/2026 · pieces with a cost recorded\nExcluded from Margin\n0\nSold with no cost recorded\nNon-Moving Items\nIn stock and untouched since the cutoff\nNothing to show\n\nEither there is no data in this window, or there is nothing to worry about.",
+    "stat": [
+      "Non-Moving Pieces=0",
+      "Quiet Customers=0",
+      "Profit at Cost=₹40,640.00",
+      "Excluded from Margin=0"
+    ]
+  },
+  "Changeover Check": {
+    "title": "Changeover Check",
+    "nodes": 145,
+    "tables": 3,
+    "rows": 11,
+    "tabs": [],
+    "segs": [],
+    "buttons": [
+      "Print",
+      "Export"
+    ],
+    "selects": [],
+    "inputs": 9,
+    "empty": false,
+    "emptyText": "",
+    "errNote": false,
+    "txt": "Balances as on\nPrint\nExport\nRun both systems side by side before you trust this one. Keep entering the day's work in whatever you use now as well, for a week or a month. Then type what that system says below and see whether the two agree. Anything that does not match is worth chasing before you switch over — not after.\nFigures Checked\n0 / 8\nFill a box in to check it\nAgree\n0\nDiffer\n0\nChase these before switching\n1 piece in stock has no Cost/Gm recorded, so it is left out of the stock value entirely. That is the most common reason the stock figure will not tie — fill the cost in on the Stock Report and check again.\nYour old books, against this one\nFIGURE\tTHIS SOFTWARE\tYOUR OLD BOOKS\tDIFFERENCE\tSTATUS\nCash in hand\t₹17,880.00\t\t—\tNot checked\nBank balance\t₹5,000.00\t\t—\tNot checked\nCustomers owe us\t₹1,11,600.00\t\t—\tNot checked\nWe owe suppliers\t₹1,63,502.51\t\t—\tNot checked\nGold on hand\t27.372 g\t\t—\tNot checked\nStock at cost\t₹1,54,772.40\t\t—\tNot checked\nGST payable\t₹3,600.00\t\t—\tNot checked\nScheme deposits held\t₹1,000.00\t\t—\tNot checked\nCustomers owe us\n1 parties\nNAME\tAMOUNT\nBhavesh\t₹1,11,600.00\nWe owe suppliers\n2 parties\nNAME\tAMOUNT\nAsha\t₹63,000.00\nBullion Co\t₹1,00,502.51",
+    "stat": [
+      "Figures Checked=0 / 8",
+      "Agree=0",
+      "Differ=0"
+    ]
+  },
+  "Stock Report": {
+    "title": "Stock Report",
+    "nodes": 285,
+    "tables": 1,
+    "rows": 4,
+    "tabs": [],
+    "segs": [
+      "In Stock",
+      "Sold",
+      "All"
+    ],
+    "buttons": [
+      "Save current view",
+      "Clear filters",
+      "In Stock",
+      "Sold",
+      "All",
+      "Edit Stock",
+      "Columns",
+      "Print",
+      "Export",
+      "First",
+      "Previous",
+      "Next",
+      "Last"
+    ],
+    "selects": [
+      [
+        ""
+      ],
+      [
+        "",
+        "Gold",
+        "Silver",
+        "Platinum"
+      ],
+      [
+        "",
+        "14K Gold",
+        "18K Gold",
+        "21K Gold",
+        "22K Gold",
+        "23K Gold",
+        "24K Gold",
+        "9K Gold",
+        "Old Gold",
+        "Old Silver",
+        "Platinum",
+        "Silver",
+        "Stone"
+      ],
+      [
+        ""
+      ],
+      [
+        ""
+      ],
+      [
+        "",
+        "Shop"
+      ],
+      [
+        ""
+      ],
+      [
+        ""
+      ],
+      [
+        "",
+        "PRESENT",
+        "MISSING"
+      ],
+      [
+        ""
+      ],
+      [
+        "",
+        "tag",
+        "name",
+        "weight",
+        "newest",
+        "oldest",
+        "tray"
+      ],
+      [
+        ""
+      ],
+      [
+        ""
+      ],
+      [
+        ""
+      ],
+      [
+        ""
+      ],
+      [
+        "",
+        "AVAILABLE",
+        "ON_HOLD"
+      ],
+      [
+        "none",
+        "item",
+        "group",
+        "location",
+        "category",
+        "salesman",
+        "shelf"
+      ]
+    ],
+    "inputs": 22,
+    "empty": false,
+    "emptyText": "",
+    "errNote": false,
+    "txt": "Saved views on this device\nSave current view\nMetal\nAll metal\nGold\nSilver\nPlatinum\nPurity group\nAll purity group\n14K Gold\n18K Gold\n21K Gold\n22K Gold\n23K Gold\n24K Gold\n9K Gold\nOld Gold\nOld Silver\nPlatinum\nSilver\nStone\nDesign\nAll design\nCategory\nAll category\nBranch / location\nAll branch / location\nShop\nShelf / tray\nAll shelf / tray\nSize\nAll size\nMinimum net g\nMaximum net g\nMinimum purity %\nMaximum purity %\nHUID\nAll huid\nRecorded\nMissing\nLabel printed\nAll label printed\nSort\nTag order\nTag\nItem name\nNet weight ↑\nNewest first\nOldest first\nShelf / tray\nSupplier\nAll supplier\nPurchase batch\nAll purchase batch\nEntered from\nAll entered from\nEntered to\nAll entered to\nAvailability\nAll availability\nAvailable to sell\nOn hold\nClear filters\nIn Stock\nSold\nAll\nTag-wise (detail)\nItem Name Total\nSummary by Item Group\nSummary by Location\nSummary by Category\nSummary by Salesman\nSummary by Shelf / Tray\nEdit Stock\nColumns\nPrint\nExport\n1–4 of 4\nFirst\nPrevious\nPage 1 of 1\nNext\nLast\n\nTotals cover all matching tagged pieces. Print and export include every match, across all pages.\n\nPieces\n4\nGross Weight\n127.000 g\nNet Weight\n127.000 g\nValue at Cost\n98,510.00\n1 of 4 piece have no cost — excluded\n#\tTAG\tITEM\tGROUP\tGROSS WT\tSTONE\tNET WT\tPURITY\tSTONEAMT\tDIAMONDAMT\tCOST/GM\tVALUE\tLOCATION\tHUID\tSTATUS\n1\tANK00001\tAnklet\tSilver\t100.000\t0.000\t100.000\t92.50%\t—\t—\t60.00\t5,550.00\tShop\t—\tIn stock\n2\tCHA00001\tChain\tPlatinum\t10.000\t0.000\t10.000\t95.00%\t—\t—\t4,000.00\t38,000.00\tShop\t—\tIn stock\n3\tRIN00001\tRing\t22K Gold\t12.000\t0.000\t12.000\t91.60%\t—\t—\t5,000.00\t54,960.00\tShop\t—\tIn stock\n4\tRIN00002\tRing\t22K Gold\t5.000\t0.000\t5.000\t91.60%\t—\t—\t—\t—\tShop\t—\tIn stock\nTotal\t4 pieces\t\t\t127.000\t\t127.000\t\t\t\t\t98,510.00\t\t\t",
+    "stat": [
+      "Pieces=4",
+      "Gross Weight=127.000 g",
+      "Net Weight=127.000 g",
+      "Value at Cost=98,510.00"
+    ]
+  }
+}

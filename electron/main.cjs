@@ -1,0 +1,545 @@
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
+const path = require('node:path')
+const fs = require('node:fs')
+const { execFile } = require('node:child_process')
+
+const db = require('./db.cjs')
+const api = require('./api.cjs')
+const backups = require('./backup.cjs')
+const { auth, session, bootstrap } = require('./auth.cjs')
+const { gdrive, init: initDrive } = require('./gdrive.cjs')
+const { mobile, init: initMobile, stop: stopMobile } = require('./mobile.cjs')
+const clipFile = require('./clipFile.cjs')
+
+const isDev = process.env.NODE_ENV === 'development'
+let win = null
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 700,
+    show: false,
+    backgroundColor: '#FBFBFB',
+    title: 'Parivar Jewellery ERP',
+    icon: path.join(__dirname, '..', 'build', 'icon.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  })
+
+  win.once('ready-to-show', () => win.show())
+  win.setMenuBarVisibility(false)
+
+  if (isDev) {
+    win.loadURL('http://localhost:5173')
+  } else {
+    win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+  }
+
+  // External links open in the real browser, never inside the app shell.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+}
+
+/* ── Bills shared over WhatsApp ───────────────────────────────────────────
+   Module scope, not inside registerIpc: whenReady() sweeps this folder on every
+   start, which is before any window exists. Declared down inside registerIpc
+   instead, the call was a ReferenceError and the app never opened a window. */
+
+/**
+ * A real folder and not the temp directory, because the PDF has to still be on
+ * disk a minute later when the shopkeeper reaches the paperclip in WhatsApp.
+ */
+const shareDir = () => path.join(app.getPath('userData'), 'bills')
+
+/** Only the name is used, so a bill can never be written outside this folder. */
+function sharePath(fileName) {
+  const safe = path.basename(String(fileName || 'bill.pdf')).replace(/[^\w.\- ]+/g, '_')
+  return path.join(shareDir(), /\.pdf$/i.test(safe) ? safe : `${safe}.pdf`)
+}
+
+/**
+ * These shared PDFs are written and then handed to WhatsApp; the app never reads
+ * them back. The folder is trimmed on start so it cannot grow forever. Only files
+ * this app wrote are ever considered — a bill the shopkeeper saved to their own
+ * disk through the PDF button is somewhere else entirely.
+ */
+function sweepSharedBills() {
+  let names = []
+  try { names = fs.readdirSync(shareDir()) } catch { return }
+  const rows = []
+  for (const name of names) {
+    if (!/\.pdf$/i.test(name)) continue
+    try {
+      rows.push({ p: path.join(shareDir(), name), t: fs.statSync(path.join(shareDir(), name)).mtimeMs })
+    } catch { /* a file that vanished, or one being written right now */ }
+  }
+  const monthAgo = Date.now() - 30 * 864e5
+  const stale = rows.filter((r) => r.t < monthAgo).map((r) => r.p)
+  const recent = rows.filter((r) => r.t >= monthAgo).sort((a, b) => b.t - a.t)
+  for (const r of recent.slice(300)) stale.push(r.p)
+  for (const p of stale) { try { fs.unlinkSync(p) } catch { /* leave it to Windows */ } }
+}
+
+app.whenReady().then(() => {
+  db.open(app.getPath('userData'))
+  bootstrap()          // creates the default owner on a fresh database
+  initDrive(app.getPath('userData'))
+  initMobile()         // read-only phone view, only if the owner switched it on
+  registerIpc()
+  sweepSharedBills()   // keeps the folder of bills shared over WhatsApp in check
+  createWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('before-quit', () => { stopMobile(); clipFile.stop() })
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
+
+/**
+ * Which permission each channel needs. Anything not listed needs only a signed-in
+ * user ("daily"). These checks live here, in the main process, because anything
+ * enforced only in the renderer can be bypassed from developer tools.
+ */
+const CHANNEL_PERMISSION = {
+  // Owner only — destroying a document cannot be undone.
+  'sale:remove': 'permanent_delete',
+  'urd:remove': 'permanent_delete',
+  'purchase:remove': 'permanent_delete',
+  'refinery:remove': 'permanent_delete',
+  'order:remove': 'permanent_delete',
+  'voucher:remove': 'permanent_delete',
+  'party:remove': 'permanent_delete',
+  'item:remove': 'permanent_delete',
+  // Clearing an opening weight or a count correction rewrites the shop's stock
+  // figure without a document behind it, so it is as final as the delete above.
+  'looseItem:clearMovement': 'permanent_delete',
+  'itemGroup:remove': 'permanent_delete',
+  'itemType:remove': 'permanent_delete',
+  'design:remove': 'permanent_delete',
+  'gss:removeAccount': 'permanent_delete',
+  'gss:removeScheme': 'permanent_delete',
+  // Deleting these is as final as deleting a bill: each one carries money on a
+  // khata, cash in the drawer or metal on the books, and a staff login could
+  // otherwise delete a return, a karigar slip or a scheme instalment it had no
+  // right to and leave no trace.
+  'saleReturn:remove': 'permanent_delete',
+  'purchaseReturn:remove': 'permanent_delete',
+  'karagir:removeIssue': 'permanent_delete',
+  'karagir:removeReceive': 'permanent_delete',
+  'stockSettlement:remove': 'permanent_delete',
+  'stockTransfer:remove': 'permanent_delete',
+  'branch:remove': 'permanent_delete',
+  'rateMaster:remove': 'permanent_delete',
+  'gss:unreceive': 'permanent_delete',
+  // A loan creation pays out shop money; releasing collateral is a custody
+  // hand-off. Both require a manager even though ordinary collections do not.
+  'goldLoans:create': 'irreversible_stock',
+  'goldLoans:close': 'irreversible_stock',
+  'staff:save': 'manage_settings',
+  'staff:savePayroll': 'irreversible_stock',
+  'staff:payPayroll': 'irreversible_stock',
+
+  // Manager and above — these move metal irreversibly.
+  'tagStock:remove': 'irreversible_stock',
+  'refinery:save': 'irreversible_stock',
+
+  // Owner only — shop-wide configuration and taking the whole database out.
+  'company:save': 'manage_settings',
+  'series:save': 'manage_settings',
+  'account:save': 'manage_settings',
+  'backup:create': 'restore_backup',
+  'backup:inspect': 'restore_backup',
+  'backup:restore': 'restore_backup',
+
+  // Printing a document is a read of the saved record, so it needs only a
+  // signed-in user — the counter prints a bill, it does not change one. Both
+  // print channels are named here so a later edit cannot quietly raise or lower
+  // what they need.
+  'purchase:forPrint': 'daily',
+  'sale:forPrint': 'daily',
+  'urd:forPrint': 'daily',
+
+  // Google Drive moves the entire database off this machine — owner only.
+  'gdrive:status': 'restore_backup',
+  'gdrive:saveCredentials': 'restore_backup',
+  'gdrive:connect': 'restore_backup',
+  'gdrive:disconnect': 'restore_backup',
+  'gdrive:setAutoDaily': 'restore_backup',
+  'gdrive:backupNow': 'restore_backup',
+  'gdrive:listBackups': 'restore_backup',
+  'gdrive:openFolder': 'restore_backup',
+
+  // Mobile view opens the books to the shop's Wi-Fi — owner only.
+  'mobile:status': 'manage_settings',
+  'mobile:qr': 'manage_settings',
+  'mobile:setEnabled': 'manage_settings',
+  'mobile:setPort': 'manage_settings',
+
+  // ERP plan T05–T12: explicit registration for every sensitive new channel.
+  // Unknown strings fall through to owner-only in auth.can().
+  'approvals:decide': 'approve_request',
+  'holds:place': 'irreversible_stock',
+  'holds:release': 'irreversible_stock',
+  'reservations:create': 'irreversible_stock',
+  'memos:issue': 'irreversible_stock',
+  'hallmark:dispatch': 'irreversible_stock',
+  'closing:approve': 'approve_close',
+  'closing:reopen': 'approve_close',
+  'closing:match': 'approve_close',
+  'catalogue:saveCategory': 'manage_settings',
+  'catalogue:commitCsv': 'manage_settings',
+  'catalogue:mergeItems': 'manage_settings',
+  'catalogue:saveAlias': 'manage_settings',
+  'approvals:request': 'daily',
+  'holds:sweep': 'irreversible_stock',
+  'reservations:set': 'irreversible_stock',
+  'memos:close': 'irreversible_stock',
+  'catalogue:removeAlias': 'manage_settings',
+}
+
+/**
+ * Who did it comes from the signed-in session, never from the page: a renderer
+ * that sent actor: 'user' left an audit trail that named nobody, and let
+ * anyone approve their own request by typing a different name.
+ */
+function stampIdentity(channel, payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || PUBLIC_CHANNELS.has(channel)) return payload
+  const who = session.get()?.username || ''
+  const out = { ...payload, actor: who }
+  if (channel === 'approvals:request') out.requester = who
+  if (channel === 'approvals:decide') out.reviewer = who
+  return out
+}
+
+/** Channels usable before signing in. */
+const PUBLIC_CHANNELS = new Set(['auth:login', 'auth:status', 'auth:logout', 'auth:permissions'])
+
+/**
+ * Settings a signed-in user may change for themselves. Every other key is shop
+ * configuration — loyalty rates, the phone view, Google Drive, self-approval —
+ * and was writable by any staff login through settings:set, which also let
+ * them switch on the owner-only phone view by writing its key directly.
+ */
+const PERSONAL_SETTINGS = new Set(['theme'])
+
+function guard(channel, payload) {
+  if (PUBLIC_CHANNELS.has(channel)) return
+  if (channel === 'settings:set' && !PERSONAL_SETTINGS.has(payload?.key)) {
+    session.require('manage_settings')
+    return
+  }
+  session.require(CHANNEL_PERMISSION[channel] ?? 'daily')
+}
+
+/**
+ * Expose every api.<group>.<method> as an IPC channel named "group:method".
+ * Errors are returned as { ok:false, error } rather than thrown across the bridge.
+ */
+function registerIpc() {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile })) {
+    for (const [name, fn] of Object.entries(methods)) {
+      ipcMain.handle(`${group}:${name}`, async (_evt, payload) => {
+        try {
+          guard(`${group}:${name}`, payload)
+          // Some groups (Google Drive) are async; await covers both cases.
+          return { ok: true, data: await fn(stampIdentity(`${group}:${name}`, payload ?? {})) }
+        } catch (err) {
+          console.error(`[ipc] ${group}:${name}`, err.message)
+          return { ok: false, error: err.message || String(err) }
+        }
+      })
+    }
+  }
+
+  // ── Printing ──────────────────────────────────────────────────────────
+  ipcMain.handle('print:html', async (_evt, { html, silent = false }) => {
+    session.require('daily')
+    // Sized like the sheet itself. Chromium lays the print out from the document,
+    // not the window, but a too-small hidden window has been seen to clip what
+    // Windows drivers receive; an A4-shaped one removes that variable.
+    const w = new BrowserWindow({
+      show: false, width: 900, height: 1200,
+      webPreferences: { sandbox: true, contextIsolation: true },
+    })
+    try {
+      await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+      // Print only once every embedded image has decoded and the fonts are in.
+      // A fixed pause fired the print while the logo was still loading, and a
+      // sheet laid out around a half-loaded header printed short.
+      await w.webContents.executeJavaScript(`(async () => {
+        try { await document.fonts.ready } catch {}
+        await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))
+      })()`).catch(() => {})
+      await new Promise((r) => setTimeout(r, 100))
+      const opts = { silent, printBackground: true, margins: { marginType: 'none' } }
+      // A sheet that declares A4 is sent as A4. Left to the driver, a printer
+      // whose default paper is Letter (18 mm shorter) lays the page out for that
+      // and the bottom of the bill never prints. Receipts and tags declare their
+      // own size or none, and keep the printer's setting.
+      if (/@page\s*\{[^}]*size:\s*A4/i.test(html)) opts.pageSize = 'A4'
+      const ok = await new Promise((resolve) => {
+        w.webContents.print(opts, (success, reason) => {
+          if (!success && reason && reason !== 'cancelled') console.error('[print]', reason)
+          resolve(success)
+        })
+      })
+      return { ok }
+    } finally {
+      w.destroy()
+    }
+  })
+
+  /**
+   * A bill's HTML turned into a PDF, in memory.
+   *
+   * Every bill carries its shop logo as a data URL and lays out from web fonts,
+   * so the capture waits for the images to decode and the fonts to settle. A
+   * short fixed pause fired the save while the header was still half drawn, and
+   * the sheet landed with a blank logo.
+   */
+  async function renderPdf(html) {
+    const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
+    try {
+      await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+      await w.webContents.executeJavaScript(`(async () => {
+        try { await document.fonts.ready } catch {}
+        await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))
+      })()`).catch(() => {})
+      await new Promise((r) => setTimeout(r, 120))
+      const pdf = await w.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+      if (!pdf || pdf.length < 1024) throw new Error('The bill PDF was empty')
+      return pdf
+    } finally {
+      w.destroy()
+    }
+  }
+
+  ipcMain.handle('print:pdf', async (_evt, { html, suggestedName = 'document.pdf' }) => {
+    session.require('daily')
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      defaultPath: suggestedName,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    })
+    if (canceled || !filePath) return { ok: false, cancelled: true }
+
+    const pdf = await renderPdf(html)
+    fs.writeFileSync(filePath, pdf)
+    shell.showItemInFolder(filePath)
+    return { ok: true, filePath }
+  })
+
+  /**
+   * The same PDF the PDF button saves, written into the shop's own bills folder
+   * with no dialog, so it can go straight onto the clipboard for WhatsApp. It
+   * only reads a bill and writes a file — no book is touched either way.
+   */
+  ipcMain.handle('print:pdfFile', async (_evt, { html, fileName }) => {
+    session.require('daily')
+    fs.mkdirSync(shareDir(), { recursive: true })
+    const filePath = sharePath(fileName)
+    const pdf = await renderPdf(html)
+    fs.writeFileSync(filePath, pdf)
+    if (!fs.statSync(filePath).size) return { ok: false, error: 'The bill PDF was empty' }
+    return { ok: true, filePath }
+  })
+
+  /** Put a file this app wrote in front of the user, in Explorer. */
+  ipcMain.handle('file:reveal', async (_evt, { filePath } = {}) => {
+    session.require('daily')
+    const target = path.resolve(String(filePath || ''))
+    // Refuse anything outside the shared-bills folder: the renderer must not be
+    // able to ask Explorer to open an arbitrary path on the machine.
+    if (!target.startsWith(path.resolve(shareDir()) + path.sep)) {
+      return { ok: false, error: 'That file is not one of the app’s own' }
+    }
+    if (!fs.existsSync(target)) return { ok: false, error: 'The file is no longer there' }
+    shell.showItemInFolder(target)
+    return { ok: true }
+  })
+
+  // ── Export / backup ───────────────────────────────────────────────────
+  ipcMain.handle('file:saveText', async (_evt, { content, suggestedName, filters }) => {
+    session.require('daily')
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      defaultPath: suggestedName,
+      filters: filters || [{ name: 'CSV', extensions: ['csv'] }],
+    })
+    if (canceled || !filePath) return { ok: false, cancelled: true }
+    fs.writeFileSync(filePath, content, 'utf8')
+    shell.showItemInFolder(filePath)
+    return { ok: true, filePath }
+  })
+
+  ipcMain.handle('backup:create', async () => {
+    session.require('restore_backup')
+    const src = path.join(app.getPath('userData'), 'data', 'parivar.db')
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      defaultPath: `parivar-backup-${stamp}.db`,
+      filters: [{ name: 'SQLite database', extensions: ['db'] }],
+    })
+    if (canceled || !filePath) return { ok: false, cancelled: true }
+    db.get().pragma('wal_checkpoint(TRUNCATE)')
+    fs.copyFileSync(src, filePath)
+    shell.showItemInFolder(filePath)
+    return { ok: true, filePath }
+  })
+
+  /** What is in the file the owner picked, and what is in the live shop today. */
+  ipcMain.handle('backup:inspect', async () => {
+    session.require('restore_backup')
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      title: 'Choose a backup to restore',
+      properties: ['openFile'],
+      filters: [{ name: 'SQLite database', extensions: ['db'] }],
+    })
+    if (canceled || !filePaths?.length) return { ok: false, cancelled: true }
+    return {
+      ok: true,
+      backup: backups.inspect(filePaths[0]),
+      current: backups.summarise(db.get()),
+    }
+  })
+
+  /**
+   * Replace the live database with a backup, then restart — the only way to be
+   * sure nothing is still holding rows from the database that was swapped out.
+   */
+  ipcMain.handle('backup:restore', async (_e, { filePath } = {}) => {
+    session.require('restore_backup')
+    if (!filePath) throw new Error('No backup file was chosen.')
+    const { safety } = backups.restore({
+      filePath, dataDir: path.join(app.getPath('userData'), 'data'), db,
+    })
+    // Let the reply reach the screen before the window disappears.
+    setTimeout(() => { app.relaunch(); app.exit(0) }, 600)
+    return { ok: true, safety }
+  })
+
+  /** What "Clear all entries" would delete, for the owner to see first. */
+  ipcMain.handle('backup:current', async () => {
+    session.require('restore_backup')
+    return { ok: true, current: backups.summarise(db.get()) }
+  })
+
+  /**
+   * Delete every entry and keep the setup — a practice run or a bad start
+   * wiped before the real books begin. Owner only, needs the word typed back,
+   * and copies the database aside first. Restarts, like a restore, so no
+   * screen keeps showing rows that are gone.
+   */
+  ipcMain.handle('backup:clearEntries', async (_e, { confirm } = {}) => {
+    session.require('restore_backup')
+    if (String(confirm || '').trim().toUpperCase() !== 'DELETE') {
+      throw new Error('Type DELETE to confirm.')
+    }
+    const { safety } = backups.clearEntries({
+      dataDir: path.join(app.getPath('userData'), 'data'), db,
+    })
+    setTimeout(() => { app.relaunch(); app.exit(0) }, 600)
+    return { ok: true, safety }
+  })
+
+  // ── Messaging ─────────────────────────────────────────────────────────
+  // These only hand a URL to the OS default handler. The app never contacts
+  // WhatsApp/SMS/mail itself, holds no credentials, and sends nothing on its
+  // own — the user still presses send in whichever app opens.
+  const digits = (s) => String(s || '').replace(/\D/g, '')
+
+  function phoneE164(mobile, cc = '91') {
+    const d = digits(mobile)
+    if (!d) return null
+    if (d.length > 10 && d.startsWith(cc)) return d
+    if (d.length === 10) return cc + d
+    return d
+  }
+
+  ipcMain.handle('send:whatsapp', async (_evt, { mobile, text }) => {
+    const p = phoneE164(mobile)
+    if (!p) return { ok: false, error: 'No mobile number on this record' }
+    await shell.openExternal(`https://wa.me/${p}?text=${encodeURIComponent(text || '')}`)
+    return { ok: true }
+  })
+
+  /**
+   * Share a bill as a WhatsApp message with its PDF attached.
+   *
+   * wa.me can only carry text, so this opens the installed WhatsApp app through
+   * whatsapp:// and puts the PDF on the clipboard first — Ctrl+V in the chat, or
+   * the paperclip, then attaches the bill. The clipboard is set BEFORE WhatsApp
+   * opens so the file is already waiting when the shopkeeper goes looking.
+   *
+   * As with the text-only buttons, the app sends nothing by itself and holds no
+   * credentials: the shopkeeper still presses send in WhatsApp. `attached` says
+   * whether the file made it onto the clipboard, so the screen can offer the
+   * folder instead of leaving the shopkeeper hunting for a file that is not there.
+   */
+  ipcMain.handle('send:whatsappFile', async (_evt, { mobile, text, filePath }) => {
+    const p = phoneE164(mobile)
+    if (!p) return { ok: false, error: 'No mobile number on this record' }
+    if (!filePath || !fs.existsSync(filePath)) {
+      return { ok: false, error: 'The bill PDF could not be found' }
+    }
+
+    const clip = await clipFile.setFileOnClipboard(filePath)
+    const body = encodeURIComponent(text || '')
+    let openedInApp = false
+    try {
+      await shell.openExternal(`whatsapp://send?phone=${p}&text=${body}`)
+      openedInApp = true
+    } catch {
+      // No WhatsApp app installed — the web page can still carry the message.
+    }
+    if (!openedInApp) await shell.openExternal(`https://wa.me/${p}?text=${body}`)
+
+    // The PDF is already on the clipboard. Wait for either the desktop app or
+    // the WhatsApp Web tab to become a foreground window, then paste the file.
+    // A successful whatsapp:// open does not prove the desktop app exists.
+    let pasted = false
+    if (clip.ok && process.platform === 'win32') {
+      pasted = await new Promise((resolve) => {
+        const script = "$ws = New-Object -ComObject WScript.Shell; $until = (Get-Date).AddSeconds(20); do { $target = Get-Process WhatsApp,chrome,msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'WhatsApp' } | Select-Object -First 1; if ($target -and $ws.AppActivate($target.Id)) { Start-Sleep -Milliseconds 600; $active = Get-Process -Id $target.Id -ErrorAction SilentlyContinue; if ($active -and $active.MainWindowTitle -match 'WhatsApp') { $ws.SendKeys('^v'); exit 0 } }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $until); exit 1"
+        execFile('powershell', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script],
+          { windowsHide: true, timeout: 25000 }, (error) => resolve(!error))
+      })
+    }
+
+    return {
+      ok: true, filePath, inApp: openedInApp,
+      attached: pasted || clip.ok, pasted, attachError: pasted || clip.ok ? undefined : clip.error,
+    }
+  })
+
+  ipcMain.handle('send:sms', async (_evt, { mobile, text }) => {
+    const d = digits(mobile)
+    if (!d) return { ok: false, error: 'No mobile number on this record' }
+    await shell.openExternal(`sms:${d}?body=${encodeURIComponent(text || '')}`)
+    return { ok: true }
+  })
+
+  ipcMain.handle('send:email', async (_evt, { email, subject, text }) => {
+    if (!email) return { ok: false, error: 'No email address on this record' }
+    await shell.openExternal(
+      `mailto:${email}?subject=${encodeURIComponent(subject || '')}&body=${encodeURIComponent(text || '')}`
+    )
+    return { ok: true }
+  })
+
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    dataDir: path.join(app.getPath('userData'), 'data'),
+  }))
+}

@@ -1,0 +1,48 @@
+
+==================== 1. SCHEMA INVENTORY & DRIFT (schema.sql vs db.open()) ====================
+Raw schema.sql tables: 77
+Live db.open() tables: 77
+Tables in live but not schema.sql: none
+Tables in schema.sql but not live: none
+Constraint coverage across 77 tables: with FK=53, with UNIQUE/PK-idx=35, with CHECK=27
+Column diffs (schema.sql vs db.open): 7
+  - purchase.tally_adjustment_net:REAL:1:0 (in db.open, missing/different in schema.sql)
+  - sale.making_disc_rs:REAL:0:null (in db.open, missing/different in schema.sql)
+  - sale.direct_amount:INTEGER:1:0 (in db.open, missing/different in schema.sql)
+  - sale.hide_item_amounts:INTEGER:1:0 (in db.open, missing/different in schema.sql)
+  - sale_item.entered_amount:REAL:1:0 (in db.open, missing/different in schema.sql)
+  - sale_return_item.purchase_id:INTEGER:0:null (in db.open, missing/different in schema.sql)
+  - sale_urd.entered_amount:REAL:0:null (in db.open, missing/different in schema.sql)
+Index diffs (schema.sql vs db.open): 14
+  - audit_event -> idx_audit_time:0 (added in db.cjs, missing in schema.sql)
+  - hallmark_item -> idx_hallmark_item_batch:0 (added in db.cjs, missing in schema.sql)
+  - item -> idx_item_discovery:0 (added in db.cjs, missing in schema.sql)
+  - item_alias -> idx_alias_lookup:0 (added in db.cjs, missing in schema.sql)
+  - metal_entry -> idx_metal_party:0 (added in db.cjs, missing in schema.sql)
+  - stock_count_expected -> idx_count_expected:0 (added in db.cjs, missing in schema.sql)
+  - stock_count_scan -> idx_count_scan_tag:0 (added in db.cjs, missing in schema.sql)
+  - stock_hold -> idx_hold_source:0 (added in db.cjs, missing in schema.sql)
+  - tag_stock -> idx_stock_tag_nocase:0 (added in db.cjs, missing in schema.sql)
+  - tag_stock -> idx_stock_huid:0 (added in db.cjs, missing in schema.sql)
+  - tag_stock -> idx_stock_location:0 (added in db.cjs, missing in schema.sql)
+  - tag_stock -> idx_stock_discovery:0 (added in db.cjs, missing in schema.sql)
+  - voucher -> idx_voucher_date:0 (added in db.cjs, missing in schema.sql)
+  - voucher -> idx_voucher_party:0 (added in db.cjs, missing in schema.sql)
+FK diffs: 0
+Tables missing from backup.cjs KEEP_TABLES/CLEAR_TABLES: purchase_item_allocation
+
+==================== 2. CONSTRAINT & VALIDATION PROBES ON THROWAWAY DB ====================
+PROBE-NEG-WEIGHT: DB ALLOWED negative gross_wt=-10.5, stone_wt=50 > gross_wt, net_wt=-60.5, purity=916!
+PROBE-DUP-HUID: ALLOWED duplicate HUID 'ABC123' across 2 tags (RIN00001, RIN00002)!
+PROBE-CASE-TAG: DB ALLOWED 'RIN00001' AND 'rin00001' concurrently (2 NOCASE matches)!
+PROBE-DUP-MOBILE: ALLOWED duplicate mobile '9999900001' (party ids 1 and 2)
+PROBE-DUP-SETTLE: DB ALLOWED duplicate stock_settlement ('SS', 'SS1')!
+PROBE-DUP-CLOSING blocked: CHECK constraint failed: status IN ('DRAFT','SUBMITTED','LOCKED')
+PROBE-MISSING-FK-SALE-URD: Inserted sale_urd with urd_bill_id=999999; PRAGMA foreign_key_check errors = 0
+PROBE-TAGSTOCK-REMOVE-PARTIAL: err="FOREIGN KEY constraint failed"; tagStillExists=true; loose_stock OPENING rows before=1, after=0 (ORPHANED/LOST!)
+PROBE-PARTY-REMOVE-ORDER: threw raw error="FOREIGN KEY constraint failed" (pre-check only inspects ledger_entry)
+
+==================== 3. LEDGER DOUBLE-ENTRY & STOCK RECONCILIATION (CLEAN THROWAWAY DB) ====================
+
+FATAL ERROR: TypeError: Cannot read properties of undefined (reading 'id')
+    at C:\Users\Kaushal Rajput\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\7ed5d414-4be6-40d8-9227-17680ca86f5c\scratch\db-audit-suite.cjs:230:137

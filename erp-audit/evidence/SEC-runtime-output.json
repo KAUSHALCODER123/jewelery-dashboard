@@ -1,0 +1,680 @@
+{
+  "tmpUserData": "C:\\Users\\Kaushal Rajput\\.t3\\userdata\\antigravity-tmp\\ac0a3dfd6ddd\\run-v54VuM\\parivar-sec-audit-HvXmgn",
+  "totalHandlers": 282,
+  "channelList": [
+    "company:read",
+    "company:save",
+    "settings:all",
+    "settings:set",
+    "itemType:list",
+    "itemType:save",
+    "itemType:remove",
+    "itemGroup:list",
+    "itemGroup:save",
+    "itemGroup:remove",
+    "design:list",
+    "design:save",
+    "design:remove",
+    "item:page",
+    "item:list",
+    "item:save",
+    "item:remove",
+    "item:blockers",
+    "rateMaster:KINDS",
+    "rateMaster:list",
+    "rateMaster:save",
+    "rateMaster:remove",
+    "rateMaster:resolve",
+    "gridPref:read",
+    "gridPref:save",
+    "gridPref:reset",
+    "gridPref:all",
+    "branch:list",
+    "branch:save",
+    "branch:remove",
+    "branch:stock",
+    "stockTransfer:list",
+    "stockTransfer:read",
+    "stockTransfer:save",
+    "stockTransfer:remove",
+    "tagStock:page",
+    "tagStock:facets",
+    "tagStock:list",
+    "tagStock:nextTag",
+    "tagStock:markPrinted",
+    "tagStock:clearPrinted",
+    "tagStock:saveBatch",
+    "tagStock:updateRows",
+    "tagStock:remove",
+    "tagStock:findByTag",
+    "tagStock:search",
+    "tagStock:searchPaged",
+    "tagStock:exact",
+    "looseStock:opening",
+    "looseStock:openingBalances",
+    "looseStock:summary",
+    "looseStock:ledger",
+    "looseStock:convert",
+    "looseItem:balances",
+    "looseItem:ledger",
+    "looseItem:opening",
+    "looseItem:adjust",
+    "looseItem:clearMovement",
+    "party:list",
+    "party:read",
+    "party:balance",
+    "party:metalBalance",
+    "party:loyaltyBalance",
+    "party:save",
+    "party:remove",
+    "account:list",
+    "account:save",
+    "account:nextCode",
+    "series:list",
+    "series:peek",
+    "series:save",
+    "sale:list",
+    "sale:read",
+    "sale:save",
+    "sale:remove",
+    "sale:forPrint",
+    "sale:page",
+    "urd:list",
+    "urd:read",
+    "urd:save",
+    "urd:remove",
+    "urd:forPrint",
+    "urd:page",
+    "purchase:list",
+    "purchase:tally",
+    "purchase:openForTagging",
+    "purchase:markTallied",
+    "purchase:read",
+    "purchase:save",
+    "purchase:forPrint",
+    "purchase:remove",
+    "purchase:page",
+    "refinery:list",
+    "refinery:read",
+    "refinery:save",
+    "refinery:remove",
+    "refinery:page",
+    "order:list",
+    "order:read",
+    "order:save",
+    "order:setStatus",
+    "order:remove",
+    "order:toInvoice",
+    "order:page",
+    "voucher:list",
+    "voucher:save",
+    "voucher:remove",
+    "voucher:page",
+    "stockSettlement:list",
+    "stockSettlement:read",
+    "stockSettlement:save",
+    "stockSettlement:remove",
+    "stockSettlement:page",
+    "saleReturn:list",
+    "saleReturn:read",
+    "saleReturn:save",
+    "saleReturn:remove",
+    "saleReturn:page",
+    "purchaseReturn:list",
+    "purchaseReturn:read",
+    "purchaseReturn:save",
+    "purchaseReturn:remove",
+    "purchaseReturn:page",
+    "karagir:ledger",
+    "karagir:issue",
+    "karagir:receive",
+    "karagir:removeIssue",
+    "karagir:removeReceive",
+    "gss:schemes",
+    "gss:types",
+    "gss:saveScheme",
+    "gss:removeScheme",
+    "gss:accounts",
+    "gss:readAccount",
+    "gss:balance",
+    "gss:assign",
+    "gss:receive",
+    "gss:unreceive",
+    "gss:merge",
+    "gss:closeAccount",
+    "gss:removeAccount",
+    "goldLoans:list",
+    "goldLoans:read",
+    "goldLoans:create",
+    "goldLoans:quote",
+    "goldLoans:receive",
+    "goldLoans:close",
+    "staff:list",
+    "staff:save",
+    "staff:attendanceDay",
+    "staff:markAttendance",
+    "staff:payrollPreview",
+    "staff:savePayroll",
+    "staff:payPayroll",
+    "reports:stock",
+    "reports:schemeReport",
+    "reports:mis",
+    "reports:ledger",
+    "reports:accountCumStock",
+    "reports:orderTracking",
+    "reports:metalLedger",
+    "reports:metalOutstanding",
+    "reports:outstandingList",
+    "reports:cashBook",
+    "reports:journal",
+    "reports:register",
+    "reports:oldGold",
+    "reports:dayBook",
+    "reports:outstanding",
+    "reports:reconcile",
+    "reports:reorder",
+    "reports:gstRegister",
+    "reports:gstReturn",
+    "reports:gstSummary",
+    "reports:hsnSummary",
+    "reports:tcsTds",
+    "reports:trialBalance",
+    "reports:profitAndLoss",
+    "reports:balanceSheet",
+    "reports:dashboard",
+    "reports:dashboardV2",
+    "audit:list",
+    "approvals:request",
+    "approvals:decide",
+    "approvals:cancel",
+    "approvals:list",
+    "holds:place",
+    "holds:release",
+    "holds:sweep",
+    "parked:list",
+    "parked:read",
+    "parked:park",
+    "parked:discard",
+    "parked:finalize",
+    "stockCount:create",
+    "stockCount:read",
+    "stockCount:list",
+    "stockCount:scan",
+    "stockCount:setStatus",
+    "stockCount:discrepancies",
+    "stockCount:sheet",
+    "closing:open",
+    "closing:read",
+    "closing:list",
+    "closing:saveCount",
+    "closing:saveCounts",
+    "closing:match",
+    "closing:submit",
+    "closing:approve",
+    "closing:reopen",
+    "repairs:create",
+    "repairs:update",
+    "repairs:read",
+    "repairs:list",
+    "repairs:transition",
+    "repairs:addAttachment",
+    "reservations:create",
+    "reservations:set",
+    "reservations:list",
+    "reservations:sweep",
+    "memos:issue",
+    "memos:close",
+    "memos:list",
+    "hallmark:create",
+    "hallmark:read",
+    "hallmark:list",
+    "hallmark:dispatch",
+    "hallmark:cancel",
+    "hallmark:receive",
+    "catalogue:categories",
+    "catalogue:saveCategory",
+    "catalogue:saveAlias",
+    "catalogue:removeAlias",
+    "catalogue:aliasSearch",
+    "catalogue:previewCsv",
+    "catalogue:commitCsv",
+    "catalogue:mergeItems",
+    "catalogue:unresolved",
+    "customer:summary",
+    "calc:saleTotals",
+    "calc:urdTotals",
+    "calc:amountInWords",
+    "locks:check",
+    "auth:status",
+    "auth:login",
+    "auth:logout",
+    "auth:list",
+    "auth:addUser",
+    "auth:setActive",
+    "auth:setRole",
+    "auth:changePassword",
+    "auth:resetPassword",
+    "auth:removeUser",
+    "auth:permissions",
+    "gdrive:status",
+    "gdrive:saveCredentials",
+    "gdrive:connect",
+    "gdrive:disconnect",
+    "gdrive:setAutoDaily",
+    "gdrive:backupNow",
+    "gdrive:listBackups",
+    "gdrive:openFolder",
+    "gdrive:maybeAutoBackup",
+    "mobile:status",
+    "mobile:qr",
+    "mobile:setEnabled",
+    "mobile:setPort",
+    "print:html",
+    "print:pdf",
+    "print:pdfFile",
+    "file:reveal",
+    "file:saveText",
+    "backup:create",
+    "backup:inspect",
+    "backup:restore",
+    "backup:current",
+    "backup:clearEntries",
+    "send:whatsapp",
+    "send:whatsappFile",
+    "send:sms",
+    "send:email",
+    "app:info"
+  ],
+  "tests": [
+    {
+      "id": "PRE-1",
+      "label": "auth:status before login reveals userCount & defaultPassword",
+      "outcome": "ALLOWED",
+      "detail": {
+        "user": null,
+        "userCount": 1,
+        "defaultPassword": true
+      }
+    },
+    {
+      "id": "PRE-2",
+      "label": "app:info before login (no guard)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "version": "33.4.11",
+        "dataDir": "C:\\Users\\Kaushal Rajput\\.t3\\userdata\\antigravity-tmp\\ac0a3dfd6ddd\\run-v54VuM\\parivar-sec-audit-HvXmgn\\data"
+      }
+    },
+    {
+      "id": "PRE-3",
+      "label": "send:whatsapp before login (no session.require)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "res": {
+          "ok": true
+        },
+        "opened": "https://wa.me/919876543210?text=hi"
+      }
+    },
+    {
+      "id": "PRE-4",
+      "label": "send:email before login + unencoded email parameter",
+      "outcome": "ALLOWED",
+      "detail": {
+        "res": {
+          "ok": true
+        },
+        "opened": "mailto:a@b.com?cc=evil@x.com&body=injected?subject=test&body=body"
+      }
+    },
+    {
+      "id": "PRE-5",
+      "label": "sale:list before login (guarded by daily)",
+      "outcome": "DENIED",
+      "detail": {
+        "ok": false,
+        "error": "Please sign in to continue"
+      }
+    },
+    {
+      "id": "AUTH-1",
+      "label": "Fresh DB default admin/admin login",
+      "outcome": "ALLOWED",
+      "detail": {
+        "id": 1,
+        "username": "admin",
+        "name": "Owner",
+        "role": "owner"
+      }
+    },
+    {
+      "id": "AUTH-2",
+      "label": "Desktop auth:login after 10 wrong attempts (no lockout)",
+      "outcome": "NO_LOCKOUT",
+      "detail": {
+        "lockedOut": false,
+        "loginAfter10Fails": true
+      }
+    },
+    {
+      "id": "AUTH-3",
+      "label": "4-character password accepted for staff & manager",
+      "outcome": "ALLOWED",
+      "detail": {
+        "staffRole": "staff",
+        "mgrRole": "manager"
+      }
+    },
+    {
+      "id": "STAFF-DENY-1",
+      "label": "Staff calls auth:addUser",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-2",
+      "label": "Staff calls auth:setRole",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-3",
+      "label": "Staff calls auth:resetPassword",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-4",
+      "label": "Staff calls sale:remove",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-5",
+      "label": "Staff calls tagStock:remove",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-6",
+      "label": "Staff calls settings:set",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-7",
+      "label": "Staff calls settings:set",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-8",
+      "label": "Staff calls company:save",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-9",
+      "label": "Staff calls backup:restore",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-10",
+      "label": "Staff calls backup:clearEntries",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-11",
+      "label": "Staff calls mobile:setEnabled",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-12",
+      "label": "Staff calls gdrive:backupNow",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-13",
+      "label": "Staff calls approvals:decide",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-14",
+      "label": "Staff calls closing:approve",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-DENY-15",
+      "label": "Staff calls looseItem:clearMovement",
+      "outcome": "DENIED",
+      "detail": "This action is restricted to an authorised role"
+    },
+    {
+      "id": "STAFF-ALLOW-1",
+      "label": "Staff reads settings:all (incl. gdrive_client_id, loyalty, etc.)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "gst_pct": "3",
+        "theme": "light",
+        "loyalty_earn_pct": "2",
+        "loyalty_redeem_value": "1",
+        "loose_sale_purchase_backfill": "2026-11-30T05:56:32.286Z",
+        "gdrive_client_id": "test-client.apps.googleusercontent.com"
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-2",
+      "label": "Staff edits rateMaster:save (sets making rate to ₹0)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "ok": true,
+        "data": 1
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-3",
+      "label": "Staff edits itemGroup:save (changes 22K purity to 50.0%)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "ok": true,
+        "data": 3
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-4",
+      "label": "Staff edits existing sale:save (adds ₹50,000 discount) + audit_event count",
+      "outcome": "ALLOWED",
+      "detail": {
+        "editSale": {
+          "ok": true,
+          "data": {
+            "id": 1,
+            "bill_no": "COM1"
+          }
+        },
+        "auditRowsForSale": 0
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-5",
+      "label": "Staff edits tagStock:updateRows (alters purity/making/cost)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "ok": true,
+        "data": {
+          "updated": 1,
+          "relabel": [
+            2
+          ]
+        }
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-6",
+      "label": "Staff calls tagStock:clearPrinted (resets barcode reprint lock)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "ok": true,
+        "data": {
+          "cleared": 1
+        }
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-7",
+      "label": "Staff calls looseItem:adjust (-50g stock adjustment)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "ok": true,
+        "data": true
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-8",
+      "label": "Staff calls looseStock:opening (overwrites opening gold stock)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "ok": true,
+        "data": {
+          "metal": "Gold",
+          "fine_wt": 458
+        }
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-9",
+      "label": "Staff calls voucher:save (creates ₹25,000 cash payment voucher)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "ok": true,
+        "data": {
+          "id": 1,
+          "voucher_no": "VP1"
+        }
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-10",
+      "label": "Staff calls branch:save + stockTransfer:save (moves tag to new branch)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "brRes": {
+          "ok": true,
+          "data": 2
+        },
+        "trRes": {
+          "ok": true,
+          "data": {
+            "id": 1,
+            "doc_no": "TR1",
+            "moved": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-11",
+      "label": "Staff calls gdrive:maybeAutoBackup (omitted from CHANNEL_PERMISSION)",
+      "outcome": "ALLOWED",
+      "detail": {
+        "ok": true,
+        "data": {
+          "skipped": "off"
+        }
+      }
+    },
+    {
+      "id": "SPOOF-1",
+      "label": "stampIdentity overrides actor & requester on approvals:request",
+      "outcome": "OVERRIDDEN",
+      "detail": {
+        "sentRequester": "admin",
+        "storedRequester": "staff1"
+      }
+    },
+    {
+      "id": "STAFF-ALLOW-12",
+      "label": "Staff calls approvals:cancel on owner approval request",
+      "outcome": "ALLOWED",
+      "detail": {
+        "ok": true,
+        "data": true
+      }
+    },
+    {
+      "id": "SPOOF-2",
+      "label": "parked:park accepts spoofed owner field in payload (owner: \"admin\" while signed in as staff1)",
+      "outcome": "SPOOFED",
+      "detail": {
+        "storedOwner": "admin",
+        "sessionUser": "staff1"
+      }
+    },
+    {
+      "id": "SPOOF-3",
+      "label": "sale:save accepts arbitrary head.salesman (\"admin\" when signed in as staff1)",
+      "outcome": "SPOOFED",
+      "detail": {
+        "storedSalesman": "admin"
+      }
+    },
+    {
+      "id": "SPOOF-4",
+      "label": "memos:issue accepts arbitrary custodian field while signed in as mgr1",
+      "outcome": "SPOOFED",
+      "detail": {
+        "storedCustodian": "admin"
+      }
+    },
+    {
+      "id": "DOCLOCK-1",
+      "label": "doclock blocks staff1 from editing an earlier-day sale (2026-01-15)",
+      "outcome": "DENIED",
+      "detail": {
+        "ok": false,
+        "error": "Only the owner can change a bill from an earlier day."
+      }
+    },
+    {
+      "id": "MOBILE-1",
+      "label": "Mobile LAN server allows staff1 to read owner daybook & outstanding over HTTP",
+      "outcome": "ALLOWED",
+      "detail": {
+        "bindNote": "http://10.182.100.243:18991",
+        "daybookStatus": 200,
+        "outstandingStatus": 200,
+        "corsHeader": null
+      }
+    },
+    {
+      "id": "MOBILE-2",
+      "label": "Mobile token survives password reset until 12h expiry",
+      "outcome": "STILL_VALID",
+      "detail": {
+        "statusAfterReset": 200
+      }
+    },
+    {
+      "id": "CRYPTO-1",
+      "label": "Live DB & backups are unencrypted SQLite (\"SQLite format 3\")",
+      "outcome": "PLAINTEXT_SQLITE",
+      "detail": {
+        "header": "SQLite format 3\\0"
+      }
+    },
+    {
+      "id": "AUDIT-1",
+      "label": "SQLite triggers protecting audit_event from DELETE/UPDATE",
+      "outcome": "NONE",
+      "detail": {
+        "triggers": []
+      }
+    }
+  ]
+}
