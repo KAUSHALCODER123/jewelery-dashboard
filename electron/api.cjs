@@ -2111,6 +2111,25 @@ const sale = {
           db.prepare('SELECT 1 FROM sale_return WHERE against_sale_id = ? LIMIT 1').get(id)) {
         throw new Error('This bill has returns against it — ask a manager or the owner to change it.')
       }
+      if (id) {
+        const returns = db.prepare(`SELECT ri.* FROM sale_return_item ri JOIN sale_return r ON r.id=ri.return_id WHERE r.against_sale_id=?`).all(id)
+        if (returns.length) {
+          const oldHead = db.prepare('SELECT party_id FROM sale WHERE id=?').get(id)
+          const oldLines = db.prepare('SELECT * FROM sale_item WHERE sale_id=?').all(id)
+          const matches = (a, b) => a.tag_stock_id ? a.tag_stock_id === b.tag_stock_id : !b.tag_stock_id && (a.item_id != null ? a.item_id === b.item_id : b.item_id == null && a.item_name === b.item_name)
+          const invalid = () => { throw new Error('This bill has returns. Keep the customer and returned items, weights and prices unchanged.') }
+          if ((oldHead.party_id ?? null) !== (head.party_id ?? null)) invalid()
+          for (const r of returns) {
+            const old = oldLines.filter(l => matches(r, l))
+            const current = items.filter(l => matches(r, l))
+            if (old.length !== 1 || current.length !== 1) invalid()
+            const a = old[0], b = current[0]
+            const prior = returns.filter(x => matches(x, a))
+            if (['rate_per_gm', 'mkg_per_gm', 'mkg_pct', 'mkg_amount', 'purity'].some(k => Math.abs(num(a[k]) - num(b[k])) > 0.000001) ||
+                ['qty', 'gross_wt', 'net_wt'].some(k => num(b[k]) + 0.000001 < prior.reduce((sum, x) => sum + num(x[k]), 0))) invalid()
+          }
+        }
+      }
       // The making discount as typed, before a scheme's waiver is folded in below.
       const making_disc_rs = num(head.making_discount)
 
@@ -4561,7 +4580,7 @@ const saleReturn = {
           const is_loose = isNonMetalLooseItem(db, l.item_id)
           const is_counted_metal = isCountedMetalItem(db, l.item_id)
           return {
-            ...l, is_loose: is_loose ? 1 : 0,
+            ...l, purchase_id: null, is_loose: is_loose ? 1 : 0,
             is_counted_metal: is_counted_metal ? 1 : 0,
             purity: is_loose ? 0 : l.purity, final_wt: is_loose ? 0 : l.final_wt,
             metal: is_loose ? '' : (l.metal || itemMetal(db, l.item_id)),
