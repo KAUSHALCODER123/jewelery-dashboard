@@ -229,6 +229,7 @@ function OrderForm({ id, go, onDone }: {
         {head.id && <span className={`badge ${m.cls}`}>{m.label}</span>}
       </div>
 
+      <fieldset disabled={!!head.sale_id} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-body">
           <div className="form-grid cols-4">
@@ -430,13 +431,15 @@ function OrderForm({ id, go, onDone }: {
         </div>
       </div>
 
+      </fieldset>
+      {head.sale_id && <p className="muted">This order has been invoiced and is read-only.</p>}
       <div className="sticky-actions">
         <span className="spacer" />
-        {head.id && <button className="btn btn-danger" onClick={() => setConfirmDel(true)}><Icon.trash /> Delete</button>}
+        {head.id && !head.sale_id && <button className="btn btn-danger" onClick={() => setConfirmDel(true)}><Icon.trash /> Delete</button>}
         <button className="btn" onClick={onDone}>Cancel</button>
-        <button className="btn btn-primary" onClick={save} disabled={busy}>
+        {!head.sale_id && <button className="btn btn-primary" onClick={save} disabled={busy}>
           {busy ? <span className="spinner" /> : <Icon.save />} Save Order
-        </button>
+        </button>}
       </div>
 
       {confirmDel && (
