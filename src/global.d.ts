@@ -27,6 +27,7 @@ declare global {
         remove(p: any): Promise<any>
         blockers(p: any): Promise<{ id: number; name: string; blocked: boolean; message: string }>
       }
+      metalRate: { today(): Promise<any>; save(p: any): Promise<any>; history(p: any): Promise<any[]> }
       rateMaster: {
         list(p?: any): Promise<any[]>
         save(p: any): Promise<any>

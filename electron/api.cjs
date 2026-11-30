@@ -7285,6 +7285,7 @@ module.exports = {
   purchaseReturn: { ...purchaseReturn, page: erp.docs.purchaseReturnPage },
   karagir, gss, goldLoans, staff,
   reports: { ...reports, dashboardV2: erp.dashboardV2 },
+  metalRate: require('./metal-rate.cjs').metalRate,
   audit: { list: erp.audit.list },
   approvals: {
     request: erp.approvals.request, decide: erp.approvals.decide, cancel: erp.approvals.cancel, list: erp.approvals.list,

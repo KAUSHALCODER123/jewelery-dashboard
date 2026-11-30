@@ -1,3 +1,4 @@
+import { RateStrip } from './lib/RateStrip'
 import { useListNavigation } from './lib/listNavigation'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon, Logo } from './lib/icons'
@@ -324,6 +325,7 @@ export default function App() {
         </main>
       </div>
 
+      <RateStrip promptOnly />
       {paletteOpen && <Palette go={go} onClose={() => setPaletteOpen(false)} />}
     </div>
   )

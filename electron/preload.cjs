@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('api', {
   itemGroup: group('itemGroup', ['list', 'save', 'remove']),
   design: group('design', ['list', 'save', 'remove']),
   item: group('item', ['page', 'list', 'save', 'remove', 'blockers']),
+  metalRate: group('metalRate', ['today', 'save', 'history']),
   rateMaster: group('rateMaster', ['list', 'save', 'remove', 'resolve']),
   gridPref: group('gridPref', ['read', 'save', 'reset', 'all']),
   branch: group('branch', ['list', 'save', 'remove', 'stock']),

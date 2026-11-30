@@ -118,6 +118,9 @@ app.on('window-all-closed', () => {
  * enforced only in the renderer can be bypassed from developer tools.
  */
 const CHANNEL_PERMISSION = {
+  'metalRate:today': 'daily',
+  'metalRate:history': 'daily',
+  'metalRate:save': 'edit_saved',
   'rateMaster:save': 'edit_saved',
   'tagStock:updateRows': 'edit_saved',
   'reports:mis': 'view_financials',
