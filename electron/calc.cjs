@@ -550,7 +550,16 @@ function urdTotals(head, urds) {
   }
 }
 
+function localISODate(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+function isIntraState(place, companyState) {
+  return (place || '').trim().toLowerCase() === (companyState || '').trim().toLowerCase()
+}
+
 module.exports = {
+  localISODate, isIntraState,
   r2, r3, num, nn,
   netWeight, fineWeight, rateBasis, GOLD_RATE_PURITY,
   saleLine, allocateDirectTotal, urdLine, urdTotals, saleTotals, metalSettlement,

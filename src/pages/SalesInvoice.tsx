@@ -1,3 +1,4 @@
+import calc from '../../electron/calc.cjs'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../lib/icons'
 import {
@@ -98,6 +99,9 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   // Empty = the bill was settled a single way, on head.payment_mode.
   const [payments, setPayments] = useState<any[]>([])
   const [busy, setBusy] = useState(false)
+  const saveBusy = useRef(false)
+  const [companyState, setCompanyState] = useState('')
+  useEffect(() => { window.api.company.read().then((c: any) => setCompanyState(c?.state || '')) }, [])
   const [confirmDel, setConfirmDel] = useState(false)
   const [custQuery, setCustQuery] = useState('')
   const [custBalance, setCustBalance] = useState<number | null>(null)
@@ -533,7 +537,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   }
 
   const doSave = async () => {
-    setBusy(true)
+    if (lockReason) return
     const res = await run(async () => {
       const filled = validate()
       const sale = {
@@ -555,23 +559,29 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       }
       return window.api.sale.save(sale)
     }, 'Bill saved')
-    setBusy(false)
     return res
   }
 
-  const saveOnly = async () => {
-    const res = await doSave()
-    if (res) go('sales.new', { id: res.id })
+  const withSaveGuard = async (action: () => Promise<void>) => {
+    if (saveBusy.current) return
+    saveBusy.current = true
+    setBusy(true)
+    try { await action() } finally { saveBusy.current = false; setBusy(false) }
   }
 
+  const saveOnly = () => withSaveGuard(async () => {
+    const res = await doSave()
+    if (res) go('sales.new', { id: res.id })
+  })
+
   /** Save and clear the screen for the next customer. */
-  const saveNew = async () => {
+  const saveNew = () => withSaveGuard(async () => {
     const res = await doSave()
     // A fresh route remounts the page: blank bill, next number reserved.
     if (res) go('sales.new', { fresh: Date.now() })
-  }
+  })
 
-  const savePrint = async () => {
+  const savePrint = () => withSaveGuard(async () => {
     const res = head.id ? { id: head.id } : await doSave()
     if (!res) return
     if (!head.id) {
@@ -579,10 +589,10 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       await print(res.id)
       go('sales.new', { id: res.id })
     } else {
-      await doSave()
+      if (!(await doSave())) return
       await print(head.id)
     }
-  }
+  })
 
   const print = async (id: number) => { await printInvoice(id) }
 
@@ -591,17 +601,17 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
    * An unsaved bill is saved first, so the customer gets the real bill number
    * rather than a draft.
    */
-  const whatsapp = async () => {
+  const whatsapp = () => withSaveGuard(async () => {
     const id = head.id ?? (await doSave())?.id
     if (!id) return
     await shareShare(() => shareInvoice(id))
-  }
+  })
 
-  const savePdf = async () => {
+  const savePdf = () => withSaveGuard(async () => {
     const res = head.id ? { id: head.id } : await doSave()
     if (!res) return
     await pdfInvoice(res.id)
-  }
+  })
 
   const remove = async () => {
     setConfirmDel(false)
@@ -617,7 +627,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   // Ctrl+S saves, Ctrl+P saves and prints — from any field on the bill.
   const keys = useRef({ saveOnly, savePrint, blocked: false })
-  keys.current = { saveOnly, savePrint, blocked: busy || overSettled }
+  keys.current = { saveOnly, savePrint, blocked: busy || overSettled || !!lockReason }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || document.querySelector('.modal')) return
@@ -1214,12 +1224,10 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                 v={money(t.bill_amount)} cls="sep" />
               {(t.bill_discount > 0 || t.making_discount > 0) &&
                 <Row k="Discount" v={`− ${money(t.bill_discount + t.making_discount)}`} />}
-              {/* Split on screen the way it is split on the printed bill: a 3%
-                  sale is CGST 1.5% and SGST 1.5%, never one 3% line. */}
-              {t.gst_amount > 0 && <>
+              {t.gst_amount > 0 && (calc.isIntraState(head.state, companyState) ? <>
                 <Row k={`CGST @ ${halfPct}%`} v={money(t.gst_amount / 2)} />
                 <Row k={`SGST @ ${halfPct}%`} v={money(t.gst_amount / 2)} />
-              </>}
+              </> : <Row k={`IGST @ ${num(t.gst_pct)}%`} v={money(t.gst_amount)} />)}
               {t.other_amount > 0 && <Row k="Other" v={money(t.other_amount)} />}
               {cardPct > 0 && (
                 <Row k={`Card Charges (${cardPct}%${splitOn ? ` on ${money(cardSwiped)} swiped` : ''})`}
@@ -1277,7 +1285,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
           title="Open WhatsApp on this bill's chat, with the bill PDF ready to attach">
           {sharing ? <span className="spinner" /> : <Icon.whatsapp />} WhatsApp
         </button>
-        <button className="btn" onClick={savePdf}><Icon.download /> PDF</button>
+        <button className="btn" onClick={savePdf} disabled={busy || (!head.id && (!!lockReason || overSettled))}><Icon.download /> PDF</button>
         <button className="btn" onClick={saveOnly} disabled={busy || overSettled || !!lockReason}
           title={lockReason || (overSettled ? OVER_SETTLED : 'Save (Ctrl+S)')}>
           {busy ? <span className="spinner" /> : <Icon.save />} Save
@@ -1286,7 +1294,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
           title={lockReason || (overSettled ? OVER_SETTLED : 'Save this bill and start a fresh one')}>
           <Icon.plus /> Save & New
         </button>
-        <button className="btn btn-primary" onClick={savePrint} disabled={busy || overSettled}
+        <button className="btn btn-primary" onClick={savePrint} disabled={busy || overSettled || !!lockReason}
           title={overSettled ? OVER_SETTLED : 'Save & Print (Ctrl+P)'}>
           <Icon.print /> Save & Print
         </button>

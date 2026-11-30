@@ -14,6 +14,7 @@
  * apply to; the period lock applies regardless.
  */
 const { get } = require('./db.cjs')
+const calc = require('./calc.cjs')
 const { session } = require('./auth.cjs')
 
 const pad = (n) => String(n).padStart(2, '0')
@@ -23,7 +24,7 @@ function localToday() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 /** The date api.cjs stamps on a document saved without one. */
-const apiToday = () => new Date().toISOString().slice(0, 10)
+const apiToday = () => calc.localISODate()
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 function dmy(iso) {

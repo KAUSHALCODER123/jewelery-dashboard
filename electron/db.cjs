@@ -74,7 +74,7 @@ function foldLooseItemTags() {
          direction, remark, entry_date) VALUES (?,?,?,?,?,'ADJUST',?,'IN',?,?)`
       ).run(t.item_id, Number(t.gross_wt) || 0, Number(t.qty) || 0, Number(t.purchase_rate) || 0,
             Math.round((Number(t.gross_wt) || 0) * (Number(t.purchase_rate) || 0) * 100) / 100,
-            t.tag, `Moved into the lot from tag ${t.tag}`, t.entry_date || new Date().toISOString().slice(0, 10))
+            t.tag, `Moved into the lot from tag ${t.tag}`, t.entry_date || require('./calc.cjs').localISODate())
       db.prepare(`DELETE FROM loose_stock WHERE doc_type = 'OPENING' AND doc_id = ? AND is_tagged = 1`)
         .run(t.id)
       // A tag nothing else points at can simply go; one a hold or count still

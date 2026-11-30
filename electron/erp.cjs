@@ -96,7 +96,7 @@ function tagSearchPaged({ q, includeSold = false, page, pageSize } = {}) {
 // unsettled digital; alerts carry real routes with matching predicates.
 function dashboardV2({ business_date } = {}) {
   const db = get()
-  const t = business_date || new Date().toISOString().slice(0, 10)
+  const t = business_date || calc.localISODate()
   const monthStart = t.slice(0, 8) + '01'
   const todaySales = db.prepare(`SELECT COALESCE(SUM(total_amount),0) v, COUNT(*) n FROM sale WHERE bill_date=?`).get(t)
   const monthSales = db.prepare(`SELECT COALESCE(SUM(total_amount),0) v, COUNT(*) n FROM sale WHERE bill_date>=?`).get(monthStart)
