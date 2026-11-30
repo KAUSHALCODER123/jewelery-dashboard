@@ -1,0 +1,264 @@
+{
+  "owner": {
+    "summary": {
+      "date": "2026-11-30",
+      "role": "owner",
+      "sales": {
+        "today": {
+          "gross": 125000,
+          "returns": 5000,
+          "net": 120000,
+          "bills": 4,
+          "estimates": 1
+        },
+        "month": {
+          "gross": 1200000,
+          "returns": 25000,
+          "net": 1175000,
+          "bills": 42
+        }
+      },
+      "collected": {
+        "cash": 30000,
+        "upi": 45000,
+        "card": 10000,
+        "cheque": 5000,
+        "neft": 5000,
+        "other": 0,
+        "total": 95000,
+        "orderAdvance": 10000
+      },
+      "oldGold": {
+        "fineToday": 12.345,
+        "amountToday": 90000
+      },
+      "stock": [
+        {
+          "metal": "Gold",
+          "pieces": 40,
+          "grossWt": 500.123,
+          "fineWt": 450.123,
+          "heldPieces": 2,
+          "heldFineWt": 15.123,
+          "looseFineWt": 30.456,
+          "costValue": 3200000,
+          "bhavValue": 3400000
+        },
+        {
+          "metal": "Silver",
+          "pieces": 25,
+          "grossWt": 2200,
+          "fineWt": 2000,
+          "heldPieces": 1,
+          "heldFineWt": 50,
+          "looseFineWt": 100,
+          "costValue": 180000,
+          "bhavValue": 200000
+        }
+      ],
+      "rates": {
+        "date": "2026-11-30",
+        "rates": [
+          {
+            "item_group_id": 1,
+            "group_name": "22K Gold",
+            "purity": 91.6,
+            "rate_per_gm": 7200
+          },
+          {
+            "item_group_id": 2,
+            "group_name": "Silver",
+            "purity": 99.9,
+            "rate_per_gm": 100
+          }
+        ],
+        "missing": false
+      },
+      "health": {
+        "lastLocalBackup": "2026-11-29T18:00:00",
+        "lastDriveBackup": null,
+        "defaultPassword": false,
+        "unclosedDays": 1
+      }
+    },
+    "attention": {
+      "items": [
+        {
+          "key": "ordersDue",
+          "label": "Orders due",
+          "count": 2,
+          "route": "orders",
+          "params": {}
+        },
+        {
+          "key": "lowStock",
+          "label": "Low stock",
+          "count": 3,
+          "route": "stock",
+          "params": {}
+        }
+      ]
+    },
+    "leakage": {
+      "date": "2026-11-30",
+      "edits": [
+        {
+          "at": "10:00",
+          "user": "admin",
+          "doc": "COM-101",
+          "before": {
+            "discount": 0
+          },
+          "after": {
+            "discount": 100
+          }
+        }
+      ],
+      "deletes": [],
+      "bigDiscounts": [
+        {
+          "bill_no": "COM-102",
+          "user": "admin",
+          "discount": 5000,
+          "pct": 6
+        }
+      ],
+      "returns": {
+        "count": 1,
+        "amount": 5000,
+        "unlinked": 0
+      },
+      "refunds": 5000,
+      "cashVariance": null
+    },
+    "ageing": {
+      "buckets": [
+        {
+          "label": "0?90",
+          "pieces": 30,
+          "fineWt": 300,
+          "costValue": 2000000
+        },
+        {
+          "label": "91?180",
+          "pieces": 10,
+          "fineWt": 150,
+          "costValue": 1200000
+        },
+        {
+          "label": "181?365",
+          "pieces": 0,
+          "fineWt": 0,
+          "costValue": 0
+        },
+        {
+          "label": "365+",
+          "pieces": 1,
+          "fineWt": 5,
+          "costValue": 30000
+        }
+      ],
+      "oldest": [
+        {
+          "tag": "G001",
+          "item_name": "Gold ring",
+          "days": 400,
+          "fineWt": 5,
+          "costValue": 30000
+        }
+      ]
+    }
+  },
+  "staff": {
+    "summary": {
+      "date": "2026-11-30",
+      "role": "staff",
+      "sales": {
+        "today": {
+          "gross": 125000,
+          "returns": 5000,
+          "net": 120000,
+          "bills": 4,
+          "estimates": 1
+        },
+        "month": {
+          "gross": 1200000,
+          "returns": 25000,
+          "net": 1175000,
+          "bills": 42
+        }
+      },
+      "collected": {
+        "cash": 30000,
+        "upi": 45000,
+        "card": 10000,
+        "cheque": 5000,
+        "neft": 5000,
+        "other": 0,
+        "total": 95000,
+        "orderAdvance": 10000
+      },
+      "oldGold": {
+        "fineToday": 12.345,
+        "amountToday": 90000
+      },
+      "stock": [
+        {
+          "metal": "Gold",
+          "pieces": 40,
+          "grossWt": 500.123,
+          "fineWt": 450.123,
+          "heldPieces": 2,
+          "heldFineWt": 15.123,
+          "looseFineWt": 30.456
+        },
+        {
+          "metal": "Silver",
+          "pieces": 25,
+          "grossWt": 2200,
+          "fineWt": 2000,
+          "heldPieces": 1,
+          "heldFineWt": 50,
+          "looseFineWt": 100
+        }
+      ],
+      "rates": {
+        "date": "2026-11-30",
+        "rates": [
+          {
+            "item_group_id": 1,
+            "group_name": "22K Gold",
+            "purity": 91.6,
+            "rate_per_gm": 7200
+          },
+          {
+            "item_group_id": 2,
+            "group_name": "Silver",
+            "purity": 99.9,
+            "rate_per_gm": 100
+          }
+        ],
+        "missing": false
+      },
+      "health": null
+    },
+    "attention": {
+      "items": [
+        {
+          "key": "ordersDue",
+          "label": "Orders due",
+          "count": 2,
+          "route": "orders",
+          "params": {}
+        },
+        {
+          "key": "lowStock",
+          "label": "Low stock",
+          "count": 3,
+          "route": "stock",
+          "params": {}
+        }
+      ]
+    }
+  }
+}

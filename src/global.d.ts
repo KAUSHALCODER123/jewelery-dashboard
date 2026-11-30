@@ -1,6 +1,38 @@
 declare global {
+  type DashboardRole = 'owner' | 'manager' | 'staff'
+  interface DashboardRate { item_group_id: number; group_name: string; purity: number; metal?: string; rate_per_gm: number }
+  interface DashboardRates { date: string; rates: DashboardRate[]; missing: boolean }
+  interface DashboardSummary {
+    date: string; role: DashboardRole
+    sales: { today: { gross: number; returns: number; net: number; bills: number; estimates: number }; month: { gross: number; returns: number; net: number; bills: number } }
+    collected: { cash: number; upi: number; card: number; cheque: number; neft: number; other: number; total: number; orderAdvance: number }
+    oldGold: { fineToday: number; amountToday: number }
+    stock: { metal: string; pieces: number; grossWt: number; fineWt: number; heldPieces: number; heldFineWt: number; looseFineWt: number; costValue?: number; bhavValue?: number | null }[]
+    rates: DashboardRates
+    health: { lastLocalBackup: string | null; lastDriveBackup: string | null; defaultPassword: boolean; unclosedDays: number } | null
+  }
+  interface DashboardAttention { items: { key: string; label: string; count: number; route: string; params: Record<string, unknown> }[] }
+  interface DashboardLeakage {
+    date: string; edits: { at: string; user: string; doc: string; before: unknown; after: unknown }[]
+    deletes: { at: string; user: string; doc: string; before: unknown; after: unknown }[]
+    bigDiscounts: { bill_no: string; user: string; discount: number; pct: number }[]
+    returns: { count: number; amount: number; unlinked: number }; refunds: number; cashVariance: number | null
+  }
+  interface DashboardAgeing { buckets: { label: string; pieces: number; fineWt: number; costValue: number }[]; oldest: { tag: string; item_name: string; days: number; fineWt: number; costValue: number }[] }
+
   interface Window {
     api: {
+      dashboard: {
+        summary(): Promise<DashboardSummary>
+        attention(): Promise<DashboardAttention>
+        leakage(): Promise<DashboardLeakage>
+        ageing(): Promise<DashboardAgeing>
+      }
+      metalRate: {
+        today(): Promise<DashboardRates>
+        save(p: { date?: string; rates: { item_group_id: number; rate_per_gm: number }[] }): Promise<unknown>
+        history(p: { item_group_id: number; days?: number }): Promise<DashboardRate[]>
+      }
       auth: {
         status(): Promise<{ user: any; userCount: number; defaultPassword: boolean }>
         login(p: { username: string; password: string }): Promise<any>
