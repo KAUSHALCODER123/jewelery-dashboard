@@ -220,6 +220,7 @@ function OrderForm({ id, go, onDone }: {
   }
 
   const m = statusMeta(head.status)
+  const locked = !!head.sale_id || head.status === 'DELIVERED'
 
   return (
     <div>
@@ -229,7 +230,7 @@ function OrderForm({ id, go, onDone }: {
         {head.id && <span className={`badge ${m.cls}`}>{m.label}</span>}
       </div>
 
-      <fieldset disabled={!!head.sale_id} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-body">
           <div className="form-grid cols-4">
@@ -297,7 +298,7 @@ function OrderForm({ id, go, onDone }: {
                 {computed.items.map((r: any, i: number) => (
                   <tr key={i}>
                     <td className="cell-del"
-                      onClick={() => setLines((rs) => (rs.length > 1 ? rs.filter((_, ix) => ix !== i) : [blankLine()]))}>
+                      onClick={() => !locked && setLines((rs) => (rs.length > 1 ? rs.filter((_, ix) => ix !== i) : [blankLine()]))}>
                       <Icon.close width={13} height={13} />
                     </td>
                     <td><input value={r.item_name} placeholder="Item name…"
@@ -347,7 +348,7 @@ function OrderForm({ id, go, onDone }: {
                 {computed.urds.map((r: any, i: number) => (
                   <tr key={i}>
                     <td className="cell-del"
-                      onClick={() => setUrds((rs) => (rs.length > 1 ? rs.filter((_, ix) => ix !== i) : [blankUrd()]))}>
+                      onClick={() => !locked && setUrds((rs) => (rs.length > 1 ? rs.filter((_, ix) => ix !== i) : [blankUrd()]))}>
                       <Icon.close width={13} height={13} />
                     </td>
                     <td><input value={r.item_name} placeholder="Old Gold"
@@ -398,7 +399,9 @@ function OrderForm({ id, go, onDone }: {
                     </button>
                   )}
                   {head.status === 'DELIVERED' && (
-                    <span className="small muted">This order has been invoiced.</span>
+                    <span className="small muted">
+                      {head.sale_id ? 'This order has been invoiced.' : 'This order is already delivered.'}
+                    </span>
                   )}
                   {!['DELIVERED', 'CANCELLED'].includes(head.status) && (
                     <button className="btn btn-danger" onClick={() => advance('CANCELLED')}>Cancel Order</button>
@@ -432,12 +435,16 @@ function OrderForm({ id, go, onDone }: {
       </div>
 
       </fieldset>
-      {head.sale_id && <p className="muted">This order has been invoiced and is read-only.</p>}
+      {locked && (
+        <p className="muted">
+          {head.sale_id ? 'This order has been invoiced and is read-only.' : 'This order is already delivered and is read-only.'}
+        </p>
+      )}
       <div className="sticky-actions">
         <span className="spacer" />
-        {head.id && !head.sale_id && <button className="btn btn-danger" onClick={() => setConfirmDel(true)}><Icon.trash /> Delete</button>}
+        {head.id && !locked && <button className="btn btn-danger" onClick={() => setConfirmDel(true)}><Icon.trash /> Delete</button>}
         <button className="btn" onClick={onDone}>Cancel</button>
-        {!head.sale_id && <button className="btn btn-primary" onClick={save} disabled={busy}>
+        {!locked && <button className="btn btn-primary" onClick={save} disabled={busy}>
           {busy ? <span className="spinner" /> : <Icon.save />} Save Order
         </button>}
       </div>

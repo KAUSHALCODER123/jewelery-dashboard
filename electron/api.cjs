@@ -3740,7 +3740,11 @@ const order = {
     const db = get()
     const tx = db.transaction(() => {
       const { head } = payload
-      if (head.id && db.prepare('SELECT sale_id FROM order_booking WHERE id = ?').get(head.id)?.sale_id) throw new Error('This order has been invoiced and cannot be changed.')
+      if (head.id) {
+        const cur = db.prepare('SELECT status, sale_id FROM order_booking WHERE id = ?').get(head.id)
+        if (cur?.sale_id) throw new Error('This order has been invoiced and cannot be changed.')
+        if (cur?.status === 'DELIVERED') throw new Error('This order is already delivered and cannot be changed.')
+      }
       if (!head.party_id) throw new Error('An order needs a customer.')
       const computed = calc.orderTotals(head, payload.items || [], payload.urds || [])
       const t = computed.totals
@@ -3837,7 +3841,9 @@ const order = {
   },
 
   setStatus: ({ id, status }) => {
-    if (get().prepare('SELECT sale_id FROM order_booking WHERE id = ?').get(id)?.sale_id) throw new Error('This order has been invoiced and cannot be changed.')
+    const cur = get().prepare('SELECT status, sale_id FROM order_booking WHERE id = ?').get(id)
+    if (cur?.sale_id) throw new Error('This order has been invoiced and cannot be changed.')
+    if (cur?.status === 'DELIVERED') throw new Error('This order is already delivered and cannot be changed.')
     get().prepare(`UPDATE order_booking SET status = ? WHERE id = ?`).run(status, id)
     return true
   },
