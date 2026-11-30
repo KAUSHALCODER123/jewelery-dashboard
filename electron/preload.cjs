@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('api', {
     'changePassword', 'resetPassword', 'removeUser', 'permissions',
   ]),
 
+  dashboard: group('dashboard', ['summary', 'attention', 'leakage', 'ageing']),
   company: group('company', ['read', 'save']),
   settings: group('settings', ['all', 'set']),
 
