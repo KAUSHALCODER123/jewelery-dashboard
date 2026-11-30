@@ -2088,6 +2088,7 @@ const sale = {
       })
 
       let id = head.id
+      if (id && db.prepare('SELECT 1 FROM sale_return WHERE against_sale_id = ? LIMIT 1').get(id)) throw new Error('This bill has returns and cannot be changed.')
       // The making discount as typed, before a scheme's waiver is folded in below.
       const making_disc_rs = num(head.making_discount)
 
@@ -3712,6 +3713,7 @@ const order = {
     const db = get()
     const tx = db.transaction(() => {
       const { head } = payload
+      if (head.id && db.prepare('SELECT sale_id FROM order_booking WHERE id = ?').get(head.id)?.sale_id) throw new Error('This order has been invoiced and cannot be changed.')
       if (!head.party_id) throw new Error('An order needs a customer.')
       const computed = calc.orderTotals(head, payload.items || [], payload.urds || [])
       const t = computed.totals
@@ -3808,6 +3810,7 @@ const order = {
   },
 
   setStatus: ({ id, status }) => {
+    if (get().prepare('SELECT sale_id FROM order_booking WHERE id = ?').get(id)?.sale_id) throw new Error('This order has been invoiced and cannot be changed.')
     get().prepare(`UPDATE order_booking SET status = ? WHERE id = ?`).run(status, id)
     return true
   },
@@ -3819,8 +3822,8 @@ const order = {
       // bill counts on it and never posted a copy. Deleting the order here would
       // take that money off the books and leave the customer owing the advance
       // all over again. Cancel the bill first.
-      const o = db.prepare(`SELECT status FROM order_booking WHERE id = ?`).get(id)
-      if (o && o.status === 'DELIVERED') {
+      const o = db.prepare(`SELECT status, sale_id FROM order_booking WHERE id = ?`).get(id)
+      if (o && (o.sale_id || o.status === 'DELIVERED')) {
         throw new Error('This order has already been invoiced — delete the bill first.')
       }
       clearPostings(db, 'ORDER', id)
@@ -4519,6 +4522,10 @@ const saleReturn = {
     const db = get()
     const tx = db.transaction(() => {
       const h = p.head || {}
+      const existing = h.id && db.prepare('SELECT against_sale_id FROM sale_return WHERE id = ?').get(h.id)
+      if (existing && (existing.against_sale_id ?? null) !== (h.against_sale_id || null)) throw new Error('The original bill on a saved return cannot be changed.')
+      let unlinkedActor = null
+      if (!h.against_sale_id) unlinkedActor = require('./auth.cjs').session.require('edit_saved')
       const lines = (p.items || []).map(returnLine)
         .map((l) => {
           // Beads coming back are beads, not metal. Stamping one 'Gold' would
@@ -4538,7 +4545,7 @@ const saleReturn = {
       // on that bill; identical loose lines are ambiguous and
       // must not be credited until a durable original-line link is available.
       if (h.against_sale_id) {
-        const soldBill = db.prepare(`SELECT party_id, gst_pct FROM sale WHERE id = ?`).get(h.against_sale_id)
+        const soldBill = db.prepare(`SELECT * FROM sale WHERE id = ?`).get(h.against_sale_id)
         if (!soldBill || (soldBill.party_id ?? null) !== (h.party_id ?? null)) {
           throw new Error('The return customer must match the original bill.')
         }
@@ -4548,8 +4555,8 @@ const saleReturn = {
         const soldLines = db.prepare(`SELECT * FROM sale_item WHERE sale_id = ? ORDER BY line_no`).all(h.against_sale_id)
         const used = new Set()
         const previous = db.prepare(`SELECT ri.* FROM sale_return_item ri JOIN sale_return r ON r.id = ri.return_id
-          WHERE r.against_sale_id = ? AND r.id != ? AND ri.tag_stock_id IS NULL`).all(h.against_sale_id, h.id || 0)
-        if (previous.some(r => soldLines.filter(s => !s.tag_stock_id &&
+          WHERE r.against_sale_id = ? AND r.id != ?`).all(h.against_sale_id, h.id || 0)
+        if (previous.some(r => soldLines.filter(s => r.tag_stock_id ? s.tag_stock_id === r.tag_stock_id : !s.tag_stock_id &&
           (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)).length !== 1)) {
           throw new Error('The original bill lines have changed; check the bill before returning it.')
         }
@@ -4565,6 +4572,12 @@ const saleReturn = {
           }
           const sold = candidates[0]
           used.add(sold.id)
+          l.purity = num(sold.purity)
+          l.is_loose = isNonMetalLooseItem(db, sold.item_id) ? 1 : 0
+          l.is_counted_metal = isCountedMetalItem(db, sold.item_id) ? 1 : 0
+          l.metal = l.is_loose ? '' : itemMetal(db, sold.item_id)
+          l.final_wt = l.is_loose ? 0 : calc.fineWeight(l.net_wt, l.purity)
+          l.purchase_id = sold.purchase_id
           if (l.tag_stock_id) {
             const tag = db.prepare(`SELECT status, sold_doc FROM tag_stock WHERE id = ?`).get(l.tag_stock_id)
             const ownEdit = h.id && db.prepare(`SELECT 1 FROM sale_return_item ri JOIN sale_return r ON r.id = ri.return_id
@@ -4575,14 +4588,15 @@ const saleReturn = {
           }
           const qty = Math.max(0, num(l.qty)), weight = Math.max(0, num(l.net_wt))
           const soldQty = num(sold.qty), soldWeight = num(sold.net_wt)
-          const prior = l.tag_stock_id ? [] : previous.filter(r =>
-            l.item_id != null ? r.item_id === l.item_id : !r.item_id && r.item_name === l.item_name)
+          const prior = previous.filter(r => l.tag_stock_id ? r.tag_stock_id === l.tag_stock_id : !r.tag_stock_id &&
+            (l.item_id != null ? r.item_id === l.item_id : !r.item_id && r.item_name === l.item_name))
           // A stored return no longer matching the current line can follow a sale
           // edit, which recreates sale_item rows. Refuse rather than guess.
           if (prior.some(r => num(r.rate_per_gm) > num(sold.rate_per_gm) + 0.000001 ||
               num(r.qty) > soldQty + 0.000001 || num(r.net_wt) > soldWeight + 0.0005)) {
             throw new Error(`Line ${i + 1}: the original bill line has changed; check the bill before returning it.`)
           }
+          if (num(l.gross_wt) + prior.reduce((n, r) => n + num(r.gross_wt), 0) > num(sold.gross_wt) + 0.0005 || num(l.final_wt) + prior.reduce((n, r) => n + num(r.final_wt), 0) > calc.fineWeight(sold.net_wt, sold.purity) + 0.0005) throw new Error(`Line ${i + 1}: the weight exceeds what remains from the bill.`)
           if (qty + prior.reduce((n, r) => n + num(r.qty), 0) > soldQty + 0.000001 ||
               weight + prior.reduce((n, r) => n + num(r.net_wt), 0) > soldWeight + 0.0005) {
             throw new Error(`Line ${i + 1}: the quantity or weight exceeds what remains from the bill.`)
@@ -4590,6 +4604,9 @@ const saleReturn = {
           const fraction = soldWeight > 0 ? weight / soldWeight : soldQty > 0 ? qty / soldQty : 0
           const maxGoods = calc.r2(num(sold.total_amount) * fraction)
           const maxMaking = calc.r2(num(sold.mkg_amount) * fraction)
+          const taxableRatio = num(soldBill.bill_amount) > 0 ? Math.max(0, num(soldBill.bill_amount) - num(soldBill.bill_discount) - num(soldBill.making_discount) - num(soldBill.loyalty_discount)) / num(soldBill.bill_amount) : 0
+          const maxCredit = calc.r2((num(sold.total_amount) + num(sold.mkg_amount)) * fraction * taxableRatio)
+          if (num(l.total_amount) + num(l.mkg_amount) > maxCredit + 0.005 || num(l.total_amount) + num(l.mkg_amount) + prior.reduce((n, r) => n + num(r.total_amount) + num(r.mkg_amount), 0) > calc.r2((num(sold.total_amount) + num(sold.mkg_amount)) * taxableRatio) + 0.005) throw new Error(`Line ${i + 1}: the return value is more than the discounted bill.`)
           if (num(l.total_amount) > maxGoods + 0.005 || num(l.mkg_amount) > maxMaking + 0.005) {
             throw new Error(`Line ${i + 1}: the return value is more than the original bill.`)
           }
@@ -4605,6 +4622,7 @@ const saleReturn = {
       const gst_amount = calc.r2(bill_amount * (gst_pct / 100))
       const total_amount = calc.r2(bill_amount + gst_amount)
       const refund_amount = Math.max(0, num(h.refund_amount))
+      if (refund_amount > total_amount + 0.005) throw new Error('The cash refund cannot be more than the return credit.')
       // With no customer there is no khata to hold a credit note, so whatever is
       // not refunded in cash would drop out of the books altogether.
       if (!h.party_id && Math.abs(total_amount - refund_amount) >= 0.005) {
@@ -4676,14 +4694,8 @@ const saleReturn = {
       let fineBack = 0
       // Untagged metal coming back goes back on the purchase its sale line was
       // booked to, so that purchase is waiting for those grams to be labelled again.
-      const soldFrom = db.prepare(
-        `SELECT purchase_id FROM sale_item
-         WHERE sale_id = ? AND tag_stock_id IS NULL AND purchase_id IS NOT NULL
-         ORDER BY (item_id IS ?) DESC, line_no LIMIT 1`)
       lines.forEach((l, i) => {
-        const purchase_id = !l.tag_stock_id && !l.is_loose && row.against_sale_id
-          ? soldFrom.get(row.against_sale_id, l.item_id ?? null)?.purchase_id ?? null
-          : null
+        const purchase_id = l.purchase_id ?? null
         insItem.run({
           tag: '', tag_stock_id: null, item_id: null, item_name: '', qty: 0,
           gross_wt: 0, stone_wt: 0, purity: 0, rate_per_gm: 0, mkg_per_gm: 0,
@@ -4775,6 +4787,7 @@ const saleReturn = {
         })
       }
 
+      if (unlinkedActor) db.prepare("INSERT INTO audit_event (actor, operation, entity, entity_id, business_date, event_time, reason) VALUES (?, 'save', 'sale_return', ?, ?, datetime('now','localtime'), 'Return without original bill')").run(unlinkedActor.username, id, row.return_date)
       lotsOk()
       return { id, return_no }
     })

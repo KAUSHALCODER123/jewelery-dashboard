@@ -110,6 +110,7 @@ app.whenReady().then(() => {
 
     head('6. A cash refund moves the cash account')
     const cashBefore = api.reports.dayBook({ from: NEXT, to: NEXT }).cash.closing
+    require('../electron/auth.cjs').session.set({ username: 'owner', role: 'owner' })
     const ret2 = api.saleReturn.save({
       head: {
         return_date: NEXT, party_id: partyId, party_name: 'Sandip Jain',

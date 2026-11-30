@@ -197,7 +197,7 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   const totalAmt = billAmt + gst
 
   const save = async () => {
-    if (!f.party_id) return run(async () => { throw new Error('Select a party') })
+    if (!f.party_id && !(isSale && f.against_sale_id)) return run(async () => { throw new Error('Select a party') })
     if (!filled.length) return run(async () => { throw new Error('Add at least one line') })
     const payload = { head: f, items: filled }
     const ok = await run(() => (isSale
