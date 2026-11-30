@@ -880,9 +880,11 @@ const tagStock = {
         `This piece is on transfer ${onTransfer.doc_no} — delete that transfer first.`
       )
     }
-    db.prepare(`DELETE FROM loose_stock WHERE doc_type='OPENING' AND doc_id=?`).run(id)
-    db.prepare(`DELETE FROM tag_stock WHERE id = ?`).run(id)
-    return true
+    return db.transaction(() => {
+      db.prepare(`DELETE FROM loose_stock WHERE doc_type='OPENING' AND doc_id=?`).run(id)
+      db.prepare(`DELETE FROM tag_stock WHERE id = ?`).run(id)
+      return true
+    })()
   },
 
   /** Look up a tag for the sales grid (by tag code, exact). */
@@ -3782,50 +3784,52 @@ const order = {
   /** Turn a received order into a sales bill, carrying the advance across. */
   toInvoice: ({ id, bill_date }) => {
     const db = get()
-    const o = order.read({ id })
-    if (!o) throw new Error('Order not found')
-    if (o.status === 'DELIVERED') throw new Error('This order has already been invoiced')
+    return db.transaction(() => {
+      const o = order.read({ id })
+      if (!o) throw new Error('Order not found')
+      if (o.status === 'DELIVERED' || o.sale_id) throw new Error('This order has already been invoiced')
 
-    const res = sale.save({
-      head: {
-        prefix: 'Service', bill_date: bill_date || today(),
-        party_id: o.party_id, party_name: o.party_name,
-        is_credit: 1, gst_pct: 3, amount_received: o.advance_amount,
-        // The advance is already on the books, dated the day it was taken. The
-        // bill shows it as received so the customer's balance comes out right,
-        // but it must not be booked into the till a second time. Once saved,
-        // the bill reads this figure off the order (see sale.save).
-        advance_posted: num(o.advance_amount),
-        manual_no: `Order ${o.order_no}`,
-      },
-      items: o.items.map((l) => ({
-        tag: l.tag, item_id: l.item_id, item_name: l.item_name, qty: l.qty,
-        gross_wt: l.gross_wt, purity: l.purity, stone_wt: l.stone_wt, net_wt: l.net_wt,
-        rate_per_gm: l.rate_per_gm, mkg_per_gm: l.mkg_per_gm,
-        hallmark_charges: l.hallmark_charges,
-      })),
-      // Old gold taken at booking carries onto the bill as its URD lines, so the
-      // customer's final balance already reflects the metal they handed in.
-      urds: (o.urds || []).map((u) => ({
-        item_name: u.item_name, gross_wt: u.gross_wt, net_wt: u.net_wt,
-        purity: u.purity, rate: u.rate,
-      })),
-    })
+      const res = sale.save({
+        head: {
+          prefix: 'Service', bill_date: bill_date || today(),
+          party_id: o.party_id, party_name: o.party_name,
+          is_credit: 1, gst_pct: 3, amount_received: o.advance_amount,
+          // The advance is already on the books, dated the day it was taken. The
+          // bill shows it as received so the customer's balance comes out right,
+          // but it must not be booked into the till a second time. Once saved,
+          // the bill reads this figure off the order (see sale.save).
+          advance_posted: num(o.advance_amount),
+          manual_no: `Order ${o.order_no}`,
+        },
+        items: o.items.map((l) => ({
+          tag: l.tag, item_id: l.item_id, item_name: l.item_name, qty: l.qty,
+          gross_wt: l.gross_wt, purity: l.purity, stone_wt: l.stone_wt, net_wt: l.net_wt,
+          rate_per_gm: l.rate_per_gm, mkg_per_gm: l.mkg_per_gm,
+          hallmark_charges: l.hallmark_charges,
+        })),
+        // Old gold taken at booking carries onto the bill as its URD lines, so the
+        // customer's final balance already reflects the metal they handed in.
+        urds: (o.urds || []).map((u) => ({
+          item_name: u.item_name, gross_wt: u.gross_wt, net_wt: u.net_wt,
+          purity: u.purity, rate: u.rate,
+        })),
+      })
 
-    // Old gold taken at booking has been carried onto the bill as URD lines, and
-    // the bill has just booked it into stock and onto the customer's gold khata.
-    // The order's copies of those legs have to go, or the metal counts twice.
-    db.prepare(`DELETE FROM metal_entry WHERE doc_type = 'ORDER' AND doc_id = ?`).run(id)
-    db.prepare(`DELETE FROM loose_stock WHERE doc_type = 'ORDER' AND doc_id = ?`).run(id)
-    // The order's MONEY postings STAY. They carry the advance on the date the
-    // customer paid it; deleting them and letting the invoice re-post the same
-    // money would move a receipt from (say) July into September, quietly
-    // changing a cash book and a day book that were already closed and printed.
-    // The invoice does not credit it again — see `advance_posted` above — so the
-    // customer is credited exactly once, on the right day.
-    db.prepare(`UPDATE order_booking SET status='DELIVERED', sale_id=? WHERE id = ?`)
-      .run(res.id, id)
-    return res
+      // Old gold taken at booking has been carried onto the bill as URD lines, and
+      // the bill has just booked it into stock and onto the customer's gold khata.
+      // The order's copies of those legs have to go, or the metal counts twice.
+      db.prepare(`DELETE FROM metal_entry WHERE doc_type = 'ORDER' AND doc_id = ?`).run(id)
+      db.prepare(`DELETE FROM loose_stock WHERE doc_type = 'ORDER' AND doc_id = ?`).run(id)
+      // The order's MONEY postings STAY. They carry the advance on the date the
+      // customer paid it; deleting them and letting the invoice re-post the same
+      // money would move a receipt from (say) July into September, quietly
+      // changing a cash book and a day book that were already closed and printed.
+      // The invoice does not credit it again — see `advance_posted` above — so the
+      // customer is credited exactly once, on the right day.
+      db.prepare(`UPDATE order_booking SET status='DELIVERED', sale_id=? WHERE id = ?`)
+        .run(res.id, id)
+      return res
+    })()
   },
 }
 
@@ -4480,6 +4484,70 @@ const saleReturn = {
             metal: is_loose ? '' : (l.metal || itemMetal(db, l.item_id)),
           }
         })
+
+      // Return rows have no sale_item id. For linked bills, match a unique item
+      // on that bill; identical loose lines are ambiguous and
+      // must not be credited until a durable original-line link is available.
+      if (h.against_sale_id) {
+        const soldBill = db.prepare(`SELECT party_id, gst_pct FROM sale WHERE id = ?`).get(h.against_sale_id)
+        if (!soldBill || (soldBill.party_id ?? null) !== (h.party_id ?? null)) {
+          throw new Error('The return customer must match the original bill.')
+        }
+        if (num(h.gst_pct) > num(soldBill.gst_pct) + 0.000001) {
+          throw new Error('The return tax cannot be more than the original bill.')
+        }
+        const soldLines = db.prepare(`SELECT * FROM sale_item WHERE sale_id = ? ORDER BY line_no`).all(h.against_sale_id)
+        const used = new Set()
+        const previous = db.prepare(`SELECT ri.* FROM sale_return_item ri JOIN sale_return r ON r.id = ri.return_id
+          WHERE r.against_sale_id = ? AND r.id != ? AND ri.tag_stock_id IS NULL`).all(h.against_sale_id, h.id || 0)
+        if (previous.some(r => soldLines.filter(s => !s.tag_stock_id &&
+          (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)).length !== 1)) {
+          throw new Error('The original bill lines have changed; check the bill before returning it.')
+        }
+        lines.forEach((l, i) => {
+          if (num(l.qty) < 0 || (l.tag && !l.tag_stock_id)) {
+            throw new Error(`Line ${i + 1}: check the quantity and tag on the original bill.`)
+          }
+          const candidates = soldLines.filter(s => l.tag_stock_id
+            ? s.tag_stock_id === l.tag_stock_id
+            : !s.tag_stock_id && (l.item_id != null ? s.item_id === l.item_id : !s.item_id && s.item_name === l.item_name))
+          if (candidates.length !== 1 || used.has(candidates[0]?.id)) {
+            throw new Error(`Line ${i + 1}: cannot match this item to one line on the original bill.`)
+          }
+          const sold = candidates[0]
+          used.add(sold.id)
+          if (l.tag_stock_id) {
+            const tag = db.prepare(`SELECT status, sold_doc FROM tag_stock WHERE id = ?`).get(l.tag_stock_id)
+            const ownEdit = h.id && db.prepare(`SELECT 1 FROM sale_return_item ri JOIN sale_return r ON r.id = ri.return_id
+              WHERE ri.return_id = ? AND ri.tag_stock_id = ? AND r.against_sale_id = ?`).get(h.id, l.tag_stock_id, h.against_sale_id)
+            if (!tag || (!ownEdit && (tag.status !== 'SOLD' || tag.sold_doc !== `SALE:${h.against_sale_id}`))) {
+              throw new Error(`Line ${i + 1}: this tag was not sold on this bill.`)
+            }
+          }
+          const qty = Math.max(0, num(l.qty)), weight = Math.max(0, num(l.net_wt))
+          const soldQty = num(sold.qty), soldWeight = num(sold.net_wt)
+          const prior = l.tag_stock_id ? [] : previous.filter(r =>
+            l.item_id != null ? r.item_id === l.item_id : !r.item_id && r.item_name === l.item_name)
+          // A stored return no longer matching the current line can follow a sale
+          // edit, which recreates sale_item rows. Refuse rather than guess.
+          if (prior.some(r => num(r.rate_per_gm) > num(sold.rate_per_gm) + 0.000001 ||
+              num(r.qty) > soldQty + 0.000001 || num(r.net_wt) > soldWeight + 0.0005)) {
+            throw new Error(`Line ${i + 1}: the original bill line has changed; check the bill before returning it.`)
+          }
+          if (qty + prior.reduce((n, r) => n + num(r.qty), 0) > soldQty + 0.000001 ||
+              weight + prior.reduce((n, r) => n + num(r.net_wt), 0) > soldWeight + 0.0005) {
+            throw new Error(`Line ${i + 1}: the quantity or weight exceeds what remains from the bill.`)
+          }
+          const fraction = soldWeight > 0 ? weight / soldWeight : soldQty > 0 ? qty / soldQty : 0
+          const maxGoods = calc.r2(num(sold.total_amount) * fraction)
+          const maxMaking = calc.r2(num(sold.mkg_amount) * fraction)
+          if (num(l.total_amount) > maxGoods + 0.005 || num(l.mkg_amount) > maxMaking + 0.005) {
+            throw new Error(`Line ${i + 1}: the return value is more than the original bill.`)
+          }
+        })
+      } else if (lines.some(l => l.tag_stock_id || l.tag)) {
+        throw new Error('Select the original bill for this tagged piece.')
+      }
 
       const goods_amount = calc.r2(lines.reduce((s, l) => s + num(l.total_amount), 0))
       const making_amount = calc.r2(lines.reduce((s, l) => s + num(l.mkg_amount), 0))
