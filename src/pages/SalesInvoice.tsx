@@ -112,6 +112,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   const [busy, setBusy] = useState(false)
   const saveBusy = useRef(false)
   const draftKey = useRef(crypto.randomUUID())
+  const committed = useRef<{ id: number; bill_no?: string; snapshot: string } | null>(null)
   const [companyState, setCompanyState] = useState('')
   useEffect(() => { window.api.company.read().then((c: any) => setCompanyState(c?.state || '')) }, [])
   const [confirmDel, setConfirmDel] = useState(false)
@@ -502,6 +503,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
     if (!p) return
     if (p.status !== 'PARKED') { refreshParkedCount(); return run(async () => { throw new Error(`That bill was already ${p.status.toLowerCase()}`) }) }
     draftKey.current = crypto.randomUUID()
+    committed.current = null
     const d = p.draft || {}
     // A draft parked on a series that has since been retired (COM) goes onto
     // the default series rather than one the picker no longer offers.
@@ -565,7 +567,12 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
     return filled
   }
 
+  // Ignore the server-assigned identity when comparing the draft after creation.
+  const { id: _id, bill_no: _billNo, ...draftHead } = head
+  const snapshot = JSON.stringify({ head: draftHead, items, urds, metals, payments, custQuery })
+  const committedClean = !!committed.current && committed.current.snapshot === snapshot
   const doSave = async () => {
+    if (committedClean) return committed.current
     if (lockReason) return
     const res = await run(async () => {
       const filled = validate()
@@ -588,7 +595,10 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       }
       return window.api.sale.save(sale)
     }, 'Bill saved')
-    if (res && !head.id) setHead((h: any) => ({ ...h, id: res.id, bill_no: res.bill_no || h.bill_no }))
+    if (res) {
+      committed.current = { id: res.id, bill_no: res.bill_no, snapshot }
+      if (!head.id) setHead((h: any) => ({ ...h, id: res.id, bill_no: res.bill_no || h.bill_no }))
+    }
     return res
   }
 
@@ -612,16 +622,10 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   })
 
   const savePrint = () => withSaveGuard(async () => {
-    const res = head.id ? { id: head.id } : await doSave()
+    const res = await doSave()
     if (!res) return
-    if (!head.id) {
-      // Newly created — re-fetch so the print carries the reserved bill number.
-      await print(res.id)
-      go('sales.new', { id: res.id })
-    } else {
-      if (!(await doSave())) return
-      await print(head.id)
-    }
+    await print(res.id)
+    if (!head.id) go('sales.new', { id: res.id })
   })
 
   const print = async (id: number) => { await printInvoice(id) }
@@ -650,6 +654,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   }
 
   const reset = () => {
+    committed.current = null
     draftKey.current = crypto.randomUUID()
     setHead(blankHead()); setItems([blankItem()]); setUrds([]); setMetals([])
     setPayments([]); setShowUrd(false)
@@ -658,7 +663,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   // Ctrl+S saves, Ctrl+P saves and prints — from any field on the bill.
   const keys = useRef({ saveOnly, savePrint, blocked: false })
-  keys.current = { saveOnly, savePrint, blocked: busy || overSettled || !!lockReason }
+  keys.current = { saveOnly, savePrint, blocked: busy || overSettled || (!!lockReason && !committedClean) }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || document.querySelector('.modal')) return
@@ -1320,15 +1325,15 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
           {sharing ? <span className="spinner" /> : <Icon.whatsapp />} WhatsApp
         </button>
         <button className="btn" onClick={savePdf} disabled={busy || (!head.id && (!!lockReason || overSettled))}><Icon.download /> PDF</button>
-        <button className="btn" onClick={saveOnly} disabled={busy || overSettled || !!lockReason}
+        <button className="btn" onClick={saveOnly} disabled={busy || overSettled || (!!lockReason && !committedClean)}
           title={lockReason || (overSettled ? OVER_SETTLED : 'Save (Ctrl+S)')}>
           {busy ? <span className="spinner" /> : <Icon.save />} Save
         </button>
-        <button className="btn" onClick={saveNew} disabled={busy || overSettled || !!lockReason}
+        <button className="btn" onClick={saveNew} disabled={busy || overSettled || (!!lockReason && !committedClean)}
           title={lockReason || (overSettled ? OVER_SETTLED : 'Save this bill and start a fresh one')}>
           <Icon.plus /> Save & New
         </button>
-        <button className="btn btn-primary" onClick={savePrint} disabled={busy || overSettled || !!lockReason}
+        <button className="btn btn-primary" onClick={savePrint} disabled={busy || overSettled || (!!lockReason && !committedClean)}
           title={overSettled ? OVER_SETTLED : 'Save & Print (Ctrl+P)'}>
           <Icon.print /> Save & Print
         </button>

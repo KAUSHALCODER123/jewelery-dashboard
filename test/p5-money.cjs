@@ -18,6 +18,14 @@ app.whenReady().then(() => {
   for (const rate of [0, -1, 'bad', 1000001]) check(`refuses rate ${rate}`, () => assert.throws(() => sale({}, { ...line, rate_per_gm: rate }), /rate/i))
   check('making-only zero metal rate saves', () => assert.ok(sale({}, { ...line, rate_per_gm: 0, mkg_amount: 500 })))
   check('per-piece requires positive rate', () => assert.throws(() => sale({}, { ...line, gross_wt: 0, net_wt: 0, qty: 1, rate_per_gm: 0 }), /rate/i))
+  check('per-piece with stone still requires a rate', () => assert.throws(() => sale({}, { ...line, gross_wt: 0, net_wt: 0, qty: 1, rate_per_gm: 0, stone_wt: 1, stone_rate: 500 }), /rate/i))
+  check('zero-weight flat making service saves', () => assert.ok(sale({}, { ...line, gross_wt: 0, net_wt: 0, qty: 1, rate_per_gm: 0, mkg_amount: 500 })))
+  check('zero-weight flat hallmark service saves', () => assert.ok(sale({}, { ...line, gross_wt: 0, net_wt: 0, qty: 1, rate_per_gm: 0, hallmark_charges: 500 })))
+  check('negative cash settlement needs a rate', () => assert.throws(() => sale({ head: { prefix: 'Service', bill_date: '2026-09-01', party_id: customer, is_credit: 1, weightwise: 1 }, metals: [{ metal: 'Gold', balance_wt: -0.5, rate_per_gm: 0 }] }, { ...line, rate_per_gm: 0 }), /rate/i))
+  check('order conversion accepts flat hallmark service', () => {
+    const o = api.order.save({ head: { prefix: 'NO', order_date: '2026-09-01', party_id: customer }, items: [{ ...line, gross_wt: 0, net_wt: 0, qty: 1, rate_per_gm: 0, hallmark_charges: 500 }], urds: [] })
+    assert.ok(api.order.toInvoice({ id: o.id, bill_date: '2026-09-01' }).id)
+  })
   check('text old gold purity refused', () => assert.throws(() => sale({ urds: [{ gross_wt: 1, net_wt: 1, purity: 'abc' }] }), /purity/i))
   check('weightwise cash settlement needs a rate but metal debt does not', () => {
     const make = balance_wt => sale({ head: { prefix: 'Service', bill_date: '2026-09-01', party_id: customer, is_credit: 1, weightwise: 1 }, metals: [{ metal: 'Gold', balance_wt, rate_per_gm: 0 }] }, { ...line, rate_per_gm: 0 })

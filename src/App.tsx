@@ -96,6 +96,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
       { key: 'outstanding', label: 'Outstanding', icon: Icon.users },
       { key: 'books', label: 'Accounting Books', icon: Icon.balance },
       { key: 'registers', label: 'Cash Book & Registers', icon: Icon.book },
+      { key: 'sales-register', label: 'Sales Register', icon: Icon.book },
       { key: 'gst', label: 'GST Reports', icon: Icon.receipt },
       { key: 'mis', label: 'MIS & Scheme Reports', icon: Icon.report },
       { key: 'branches', label: 'Branches & Transfer', icon: Icon.stock },
@@ -132,6 +133,7 @@ const TITLES: Record<string, { title: string; sub?: string }> = {
   ledger: { title: 'Ledger / Khata' },
   outstanding: { title: 'Outstanding', sub: 'Debtors & creditors — money and by weight' },
   books: { title: 'Accounting Books', sub: 'Trial Balance · P&L · Balance Sheet' },
+  'sales-register': { title: 'Sales Register' },
   registers: { title: 'Cash Book & Registers', sub: 'Cash/Bank Book · Journal · Sales & Purchase books' },
   gst: { title: 'GST Reports', sub: 'GSTR-1 · GSTR-2 · GSTR-3B · HSN · TCS/TDS' },
   changeover: { title: 'Changeover Check', sub: 'Your old books against this one — run both before you switch' },
@@ -252,7 +254,7 @@ export default function App() {
           {NAV.map((g) => (
             <div key={g.group}>
               <div className="nav-group-label">{g.group}</div>
-              {g.items.filter((it) => perms.view_financials || !['ledger', 'books', 'registers', 'mis', 'changeover'].includes(it.key)).map((it) => {
+              {g.items.filter((it) => it.key === 'sales-register' ? !perms.view_financials : perms.view_financials || !['ledger', 'books', 'registers', 'mis', 'changeover'].includes(it.key)).map((it) => {
                 const I = it.icon
                 const active =
                   route.name === it.key ||
@@ -357,6 +359,7 @@ function Page({ route, go }: { route: Route; go: (n: string, p?: any) => void })
     case 'outstanding': return <Outstanding go={go} />
     case 'books': return <AccountBooks />
     case 'registers': return <Registers />
+    case 'sales-register': return <Registers salesOnly />
     case 'gst': return <GstReports />
     case 'mis': return <MisReports />
     case 'branches': return <Branches />
