@@ -1,0 +1,15 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS local date at midnight boundary
+PASS tax state comparison
+PASS sale refuses 916 purity
+PASS refuses rate 0
+PASS refuses rate -1
+PASS refuses rate bad
+PASS refuses rate 1000001
+PASS refuses insufficient loose metal
+PASS sale accepts 91.6 purity
+PASS two lines cannot jointly overdraw
+PASS GST report and print agree and payment rows print
+11 passed, 0 failed

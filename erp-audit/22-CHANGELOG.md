@@ -18,3 +18,26 @@ Baseline suites: erp-audit/evidence/baseline/. `test/startup.cjs` fails 8/14 on 
 | C-21 | Restore: verified safety snapshot → staged copy on same volume → verify → swap → reopen; rollback on failure | backup.cjs, main.cjs | p5-backup: swap + interrupted restore | pass |
 | B-08 | Main-process scheduler: local daily snapshot at startup + every 6 h, local-date names, 14-day retention; Drive `maybeAutoBackup` when connected; `backup:status` + Settings panel | backup-scheduler.cjs (new), main.cjs, Settings.tsx | p5-backup scheduler with injectable clock | p5-backup 11/11; gdrive 26/26; e2e 77/77; tsc clean |
 Notes: restore/clear became async; test/backup.cjs updated accordingly (assertion "WAL cleared" replaced by "reopened"). Live Drive upload not exercised. `backup:status` needs a permission-map entry (P5-B).
+
+### P5-A returns + stock transactions — merged 741ae78 (commit 8060a21, Terra)
+| ID | Change | Files | Test | Result |
+|---|---|---|---|---|
+| B-04 (containment) | Return must reference the bill and customer the tag/line was sold on; credited goods+making capped at the stored sale line; cumulative loose qty and net weight capped, excluding the return being edited | electron/api.cjs (~4488) | test/p5-returns.cjs | wrong-bill / over-value / duplicate loose return accepted before → refused; 11/11 |
+| B-15 | Tag delete removes opening posting + tag in one transaction | api.cjs (~857) | test/p5-stocktx.cjs (injected FK failure) | tag-without-inflow before → nothing committed |
+| B-16 | Order → bill conversion: sale + metal transfer + status + link in one transaction; retry guard on linked sale; advance keeps its date | api.cjs (~3785) | p5-stocktx rollback + retry | committed sale before → rolled back; retry makes one sale |
+Limitation: return rows don't store the original sale-line id and sale edits recreate lines, so B-04 matches a unique item on the linked bill and refuses ambiguous duplicates; legacy unlinked loose returns still allowed. Durable fix = owner decision (see below).
+
+### P5-D money, dates, print — merged 514fcf2 (commit 2844b65, Terra) + lead fix
+| ID | Change | Files | Test | Result |
+|---|---|---|---|---|
+| B-07 | `calc.localISODate()` replaces UTC `today()` for main-process business dates | calc.cjs, api.cjs, erp.cjs | p5-money (Kolkata 00:30 → 2026-12-01) | fail → pass |
+| B-01 | One old-gold validator for sale bill and standalone URD; purity >100 refused ("percentage, not 916") | api.cjs (~2000) | p5-money | 916 accepted → refused; 91.6 ok |
+| B-03, B-23 | Shared synchronous busy guard on Save/Save&New/Save&Print/PDF; Save&Print checks save result and lockReason | src/pages/SalesInvoice.tsx | none automated — **needs manual UI check** | — |
+| B-05 | `calc.isIntraState()` shared by GST report, bill screen and both invoice formats; inter-state prints IGST | calc.cjs, api.cjs, invoice.ts, SalesInvoice.tsx | p5-money (report and print agree) | pass |
+| B-06 | Invoice prints each sale_payment row (fallback to single mode when none) | invoice.ts | p5-money (₹20,000 cash + ₹30,000 UPI both printed) | pass |
+| B-12 | Weight-based lines refuse non-finite, ≤0 or >₹10,00,000/g rate | api.cjs (~2217) | p5-money (0, −1, 'bad', 1000001) | pass |
+| B-13 | Untagged-metal overdraw guard — **lead changed to an owner setting `block_untagged_overdraw`, default OFF** | api.cjs (~2474), test/p5-money.cjs | p5-money (off: sale allowed; on: refused, incl. two lines jointly) | 12/12 |
+Why B-13 is off by default: with a hard block, order conversion (orderbooking), plain untagged counter sales (e2e, looseitem) and stockguards all failed — the app is designed to bill pieces whose metal was never booked into the loose pool. A hard block would stop the counter. Pre-existing loose-*item* lot guard is unchanged. No Settings toggle UI yet.
+
+### Integration run after A + C + D (erp-audit/evidence/merge1/)
+tsc clean · p5-backup 11/0 · p5-returns 11/0 · p5-stocktx 3/0 · p5-money 12/0 · backup 38/0 · returns 31/0 · auth 53/0 · loyalty 16/0 · stockguards 38/0 · splitpay 23/0 · gst 27/0 · orderbooking 29/0 · oldgold 62/0 · e2e 77/0 · looseitem 163/0 · looseflow 33/0.

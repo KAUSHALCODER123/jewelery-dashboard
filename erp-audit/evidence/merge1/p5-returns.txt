@@ -1,0 +1,15 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS wrong bill tag refused
+PASS above sold value refused
+PASS first partial return
+PASS editing existing partial return
+PASS second partial return
+PASS loose double return refused
+PASS another customer cannot return the tag
+PASS partial quantity and weight returned
+PASS quantity limit enforced independently
+PASS weight limit enforced independently
+PASS changed original sale line refused
+11 passed, 0 failed

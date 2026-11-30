@@ -2471,7 +2471,11 @@ const sale = {
         // movement: the grams leave the loose pool, or the pool would go on
         // showing them on the shelf after they walked out with the customer.
         if (!l.tag_stock_id && (!l.is_loose || l.is_counted_metal) && num(l.net_wt) > 0) {
-          if (!l.is_counted_metal) {
+          // Shops routinely bill hand-made or order pieces whose metal was never
+          // booked into the loose pool, so refusing the sale would stop the
+          // counter. The overdraw guard is therefore the owner's choice
+          // (Settings key `block_untagged_overdraw`, off unless set to 1).
+          if (!l.is_counted_metal && setNum('block_untagged_overdraw', 0) === 1) {
             const available = db.prepare(`SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN net_wt ELSE -net_wt END),0) net,
               COALESCE(SUM(CASE WHEN direction='IN' THEN fine_wt ELSE -fine_wt END),0) fine
               FROM loose_stock WHERE metal=? AND is_tagged=0 AND is_urd=0`).get(l.metal || 'Gold')

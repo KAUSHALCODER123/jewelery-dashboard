@@ -16,6 +16,9 @@ app.whenReady().then(() => {
   check('tax state comparison', () => { assert.equal(calc.isIntraState(' Maharashtra ', 'maharashtra'), true); assert.equal(calc.isIntraState('Goa', 'Maharashtra'), false) })
   check('sale refuses 916 purity', () => assert.throws(() => sale({ urds: [{ item_name: 'Old gold', gross_wt: 1, net_wt: 1, purity: 916, rate: 6000 }] }), /percentage/))
   for (const rate of [0, -1, 'bad', 1000001]) check(`refuses rate ${rate}`, () => assert.throws(() => sale({}, { ...line, rate_per_gm: rate }), /rate/i))
+  // B-13 is the owner's choice: off by default (old behaviour), refuses when on.
+  check('default allows untagged sale without loose stock', () => assert.ok(sale()))
+  db.get().prepare(`INSERT INTO settings (key, value) VALUES ('block_untagged_overdraw','1') ON CONFLICT(key) DO UPDATE SET value='1'`).run()
   check('refuses insufficient loose metal', () => assert.throws(() => sale(), /Only .* in stock/i))
   api.looseStock.opening({ metal: 'Gold', gross_wt: 100, net_wt: 100, fine_wt: 100, entry_date: '2026-09-01' })
   check('sale accepts 91.6 purity', () => sale({ urds: [{ item_name: 'Old gold', gross_wt: 1, net_wt: 1, purity: 91.6, rate: 6000 }] }))
