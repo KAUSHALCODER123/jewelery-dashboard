@@ -2249,7 +2249,8 @@ const sale = {
         const priced = calc.saleLine({ ...l, rate_per_gm: 0 })
         const perPiece = num(l.qty) > 0 && num(priced.net_wt) === 0
         const component = num(priced.mkg_amount) + num(priced.hallmark_charges) + num(priced.stone_amount) + num(priced.diamond_amount)
-        const needsRate = !head.direct_amount && (perPiece || (!(weightwise && !l.is_loose) && component <= 0))
+        const flatService = num(l.mkg_amount) > 0 || num(l.hallmark_charges) > 0
+        const needsRate = !head.direct_amount && (perPiece ? !flatService : (!(weightwise && !l.is_loose) && component <= 0))
         if (!Number.isFinite(rate) || rate < 0 || rate > 1000000 || (needsRate && rate === 0))
           throw new Error(`Line ${i + 1} (${l.item_name || l.tag || 'item'}): Enter a valid rate above 0 when needed and no more than 1000000.`)
       })
@@ -2277,7 +2278,7 @@ const sale = {
       )
       if (weightwise) {
         for (const m of computed.metals) {
-          if (m.balance_wt > 0 && !(m.rate_per_gm > 0))
+          if (m.balance_wt !== 0 && !(m.rate_per_gm > 0))
             throw new Error(`${m.metal || 'Metal'} settlement: enter a rate above 0 for weight settled in cash.`)
         }
       }
@@ -3883,7 +3884,7 @@ const order = {
         items: o.items.map((l) => ({
           tag: l.tag, item_id: l.item_id, item_name: l.item_name, qty: l.qty,
           gross_wt: l.gross_wt, purity: l.purity, stone_wt: l.stone_wt, net_wt: l.net_wt,
-          rate_per_gm: l.rate_per_gm, mkg_per_gm: l.mkg_per_gm,
+          rate_per_gm: l.rate_per_gm, mkg_per_gm: l.mkg_per_gm, mkg_amount: l.mkg_amount,
           hallmark_charges: l.hallmark_charges,
         })),
         // Old gold taken at booking carries onto the bill as its URD lines, so the

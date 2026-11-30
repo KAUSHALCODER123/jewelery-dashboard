@@ -13,8 +13,8 @@ function fyStart(iso: string) {
 
 type Tab = 'cash' | 'journal' | 'register'
 
-export default function Registers() {
-  const [tab, setTab] = useState<Tab>('cash')
+export default function Registers({ salesOnly = false }: { salesOnly?: boolean }) {
+  const [tab, setTab] = useState<Tab>(salesOnly ? 'register' : 'cash')
   const [account, setAccount] = useState('Cash Account')
   const [book, setBook] = useState('SALES')
   const today = todayISO()
@@ -23,20 +23,20 @@ export default function Registers() {
 
   return (
     <div className="content-narrow">
-      <div className="toolbar" style={{ paddingBottom: 0, border: 0 }}>
+      {!salesOnly && <div className="toolbar" style={{ paddingBottom: 0, border: 0 }}>
         <Segmented value={tab} onChange={(v) => setTab(v as Tab)}
           options={[
             { value: 'cash', label: 'Cash / Bank Book' },
             { value: 'journal', label: 'Journal' },
             { value: 'register', label: 'Sales & Purchase Books' },
           ]} />
-      </div>
+      </div>}
       <div className="toolbar">
         {tab === 'cash' && (
           <Select value={account} onChange={setAccount} style={{ width: 150 }}
             options={[{ value: 'Cash Account', label: 'Cash Book' }, { value: 'Bank Account', label: 'Bank Book' }]} />
         )}
-        {tab === 'register' && (
+        {tab === 'register' && !salesOnly && (
           <Select value={book} onChange={setBook} style={{ width: 190 }}
             options={[
               { value: 'SALES', label: 'Sales Register' },
