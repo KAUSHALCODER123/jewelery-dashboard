@@ -247,7 +247,7 @@ declare global {
         reveal(p: { filePath: string }): Promise<{ ok: boolean; error?: string }>
       }
       backup: {
-        status(): Promise<{ localAt: string; localPath: string; driveAt: string; driveError: string }>
+        status(): Promise<{ localAt: string; localPath: string; localError: string; driveAt: string; driveError: string }>
         create(): Promise<any>
         inspect(): Promise<any>
         restore(p: { filePath: string }): Promise<any>

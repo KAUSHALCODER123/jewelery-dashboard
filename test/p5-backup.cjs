@@ -23,6 +23,21 @@ app.whenReady().then(async () => {
     db.get().prepare("INSERT INTO party (name, party_type) VALUES ('Later', 'CUSTOMER')").run()
     try { await backup.restore({ filePath: file, dataDir: path.dirname(live), db, afterCopy: () => { throw new Error('interrupted') } }); throw new Error('interruption accepted') } catch (e) { if (e.message === 'interruption accepted') throw e }
     check('interrupted restore preserves original data', db.get().prepare('SELECT COUNT(*) n FROM party').get().n === 2)
+    const source = path.join(tmp, 'wal-source.db')
+    fs.copyFileSync(file, source)
+    const wal = new Database(source)
+    wal.pragma('journal_mode = WAL')
+    wal.pragma('wal_autocheckpoint = 0')
+    wal.prepare("INSERT INTO party (name, party_type) VALUES ('In WAL', 'CUSTOMER')").run()
+    await backup.restore({ filePath: source, dataDir: path.dirname(live), db })
+    check('restore includes committed source WAL', db.get().prepare("SELECT COUNT(*) n FROM party WHERE name='In WAL'").get().n === 1)
+    wal.close()
+    const originalRename = fs.renameSync
+    fs.renameSync = (from, to) => { if (from.includes('.restore-') && to === live) { const e = new Error('locked'); e.code = 'EPERM'; throw e } return originalRename(from, to) }
+    try { await backup.restore({ filePath: file, dataDir: path.dirname(live), db }) } catch {} finally { fs.renameSync = originalRename }
+    check('failed replacement reopens unchanged original', db.get().prepare("SELECT COUNT(*) n FROM party WHERE name='In WAL'").get().n === 1)
+    try { await backup.restore({ filePath: file, dataDir: path.dirname(live), db, afterMoveAside: () => { throw new Error('interrupted') } }) } catch {}
+    check('interruption after move aside restores original', db.get().prepare("SELECT COUNT(*) n FROM party WHERE name='In WAL'").get().n === 1)
     const restored = await backup.restore({ filePath: file, dataDir: path.dirname(live), db })
     check('restore swaps and reopens', db.get().prepare('SELECT COUNT(*) n FROM party').get().n === 1)
     check('restore safety is verified', backup.inspect(restored.safety).counts.parties === 2)
@@ -46,6 +61,11 @@ app.whenReady().then(async () => {
     const names = fs.readdirSync(path.join(tmp, 'backups')).filter(n => n.endsWith('.db')).sort()
     check('retains last 14 local days', names.length === 14 && names[0] === 'auto-2026-01-03.db' && names[13] === 'auto-2026-01-16.db')
     check('Drive failure is reported without throwing', calls === 17 && scheduler.status().driveError === 'offline')
+    date = new Date(2025, 0, 1); await scheduler.run()
+    check('clock correction retains reported snapshot', fs.existsSync(scheduler.status().localPath))
+    const a = scheduler.run(), b = scheduler.run()
+    check('overlapping runs coalesce', a === b)
+    await a
     console.log(`${pass} passed, 0 failed`); db.close(); process.exit(0)
   } catch (e) { console.error('FAIL', e.stack); db.close(); process.exit(1) }
 })

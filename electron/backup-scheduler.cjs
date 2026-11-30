@@ -24,9 +24,15 @@ function createBackupScheduler({ userData, db, gdrive, clock = () => new Date(),
         } else if (!state.localAt || state.localPath !== file) {
           state.localAt = fs.statSync(file).mtime.toISOString(); state.localPath = file; save()
         }
-        const names = fs.readdirSync(dir).filter(n => /^auto-\d{4}-\d{2}-\d{2}\.db$/.test(n)).sort().reverse()
-        for (const name of names.slice(14)) fs.unlinkSync(path.join(dir, name))
-      } catch (error) { logger.error('Local backup failed:', error.message) }
+        const names = fs.readdirSync(dir).filter(n => /^auto-\d{4}-\d{2}-\d{2}\.db$/.test(n) && path.join(dir, n) !== file)
+          .sort ( (a, b) => fs.statSync(path.join(dir, b)).mtimeMs - fs.statSync(path.join(dir, a)).mtimeMs )
+        for (const name of names.slice(13)) fs.unlinkSync(path.join(dir, name))
+        state.localError = ''; save()
+      } catch (error) {
+        state.localError = error.message || 'Local backup failed.'
+        try { save() } catch {}
+        logger.error('Local backup failed:', state.localError)
+      }
       try {
         const drive = gdrive.status()
         if (drive.connected && drive.autoDaily) {
@@ -43,7 +49,7 @@ function createBackupScheduler({ userData, db, gdrive, clock = () => new Date(),
   }
   return {
     run,
-    status: () => ({ localAt: state.localAt || '', localPath: state.localPath || '', driveAt: gdrive.status().lastBackupAt || '', driveError: state.driveError || '' }),
+    status: () => ({ localAt: state.localAt || '', localPath: state.localPath && fs.existsSync(state.localPath) ? state.localPath : '', localError: state.localError || (state.localPath && !fs.existsSync(state.localPath) ? 'Local backup file is missing.' : ''), driveAt: gdrive.status().lastBackupAt || '', driveError: state.driveError || '' }),
     start: () => { void run(); timer = setInterval(run, 6 * 60 * 60 * 1000) },
     stop: () => clearInterval(timer),
   }

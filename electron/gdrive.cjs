@@ -357,6 +357,7 @@ async function prune(token, folderId) {
 let userDataDir = ''
 const init = (dir) => { userDataDir = dir }
 
+let backupRunning = null
 const gdrive = {
   /** Everything Settings needs to render the Google Drive panel. */
   status: () => ({
@@ -407,7 +408,9 @@ const gdrive = {
   },
 
   /** Checkpoint the database and upload a copy. */
-  backupNow: async () => {
+  backupNow: () => {
+    if (backupRunning) return backupRunning
+    backupRunning = (async () => {
     const token = await getAccessToken()
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-drive-'))
     let buffer
@@ -433,6 +436,8 @@ const gdrive = {
       name, id: file.id, bytes: buffer.length,
       kept: pruned.kept, removed: pruned.removed,
     }
+    })().finally(() => { backupRunning = null })
+    return backupRunning
   },
 
   /** The backups currently sitting in Drive. */

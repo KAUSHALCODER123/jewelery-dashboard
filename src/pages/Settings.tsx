@@ -219,9 +219,15 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
   }
 
   const backupStatus = useAsync(() => window.api.backup.status(), [])
+  useEffect(() => {
+    const timer = window.setInterval(() => backupStatus.reload(), 10000)
+    return () => window.clearInterval(timer)
+  }, [])
   const backup = async () => {
-    const res = await window.api.backup.create()
-    if (res?.ok) await run(async () => true, 'Backup saved')
+    try {
+      const res = await window.api.backup.create()
+      if (res?.ok) await run(async () => true, 'Backup saved')
+    } finally { backupStatus.reload() }
   }
 
   // Restore is two steps on purpose: pick and read the file, show the owner what
@@ -505,7 +511,7 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
               <div className="divider" />
               <div>
                 <div className="strong" style={{ marginBottom: 4 }}>Back up your data</div>
-                <div className="small muted">Last local backup: {backupStatus.data?.localAt ? `${new Date(backupStatus.data.localAt).toLocaleString()} - ${backupStatus.data.localPath}` : 'Not yet'}</div>
+                <div className="small muted">Last local backup: {backupStatus.data?.localAt ? `${new Date(backupStatus.data.localAt).toLocaleString()} - ${backupStatus.data.localPath}` : 'Not yet'}{backupStatus.data?.localError ? ` - ${backupStatus.data.localError}` : ''}</div>
                 <div className="small muted">Last Google Drive backup: {backupStatus.data?.driveAt ? new Date(backupStatus.data.driveAt).toLocaleString() : 'Not yet'}{backupStatus.data?.driveError ? ` - ${backupStatus.data.driveError}` : ''}</div>
                 <p className="small muted" style={{ marginBottom: 10, maxWidth: 520 }}>
                   Saves a complete copy of the database to a file you choose. Keep a copy on a

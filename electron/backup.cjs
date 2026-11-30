@@ -8,6 +8,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const Database = require('better-sqlite3')
+const os = require('node:os')
+const Module = require('node:module')
 
 /** A backup missing any of these is not this app's database. */
 const REQUIRED_TABLES = ['company', 'party', 'item', 'tag_stock', 'sale', 'ledger_entry']
@@ -92,44 +94,79 @@ async function snapshot(database, destination) {
   }
 }
 
-async function restore({ filePath, dataDir, db, stamp, afterCopy }) {
+async function restore({ filePath, dataDir, db, stamp, afterCopy, afterMoveAside }) {
   inspect(filePath)
   const livePath = path.join(dataDir, 'parivar.db')
+  const unique = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
   const at = stamp || new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const safety = path.join(dataDir, `pre-restore-${at}.db`)
-  const staged = path.join(dataDir, `.restore-${process.pid}-${Date.now()}.tmp`)
-  await snapshot(db.get(), safety)
-  let closed = false
+  const safety = path.join(dataDir, `pre-restore-${at}-${unique}.db`)
+  const staged = path.join(dataDir, `.restore-${unique}.tmp`)
+  const aside = path.join(dataDir, `.pre-restore-${unique}.db`)
+  let closed = false, moved = false, installed = false
+  const rename = async (from, to) => {
+    for (let attempt = 0; ; attempt++) {
+      try { fs.renameSync(from, to); return } catch (e) {
+        if (!['EPERM', 'EBUSY'].includes(e.code) || attempt === 3) throw e
+        await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)))
+      }
+    }
+  }
   try {
-    fs.copyFileSync(filePath, staged)
+    const source = new Database(filePath, { readonly: true, fileMustExist: true })
+    try { await source.backup(staged) } finally { source.close() }
     if (afterCopy) afterCopy()
     inspect(staged)
-    db.close()
-    closed = true
-    for (const suffix of ['-wal', '-shm']) {
-      try { fs.unlinkSync(livePath + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e }
+    // Run the real app's schema and migrations in an isolated module and directory.
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-restore-check-'))
+    let checkDb
+    try {
+      fs.mkdirSync(path.join(temp, 'data'))
+      fs.copyFileSync(staged, path.join(temp, 'data', 'parivar.db'))
+      const filename = require.resolve('./db.cjs')
+      const isolated = new Module(filename, module)
+      isolated.filename = filename; isolated.paths = module.paths
+      isolated._compile(fs.readFileSync(filename, 'utf8'), filename)
+      checkDb = isolated.exports
+      checkDb.open(temp)
+      if (checkDb.get().pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Migration check failed')
+    } finally {
+      checkDb?.close()
+      fs.rmSync(temp, { recursive: true, force: true })
     }
-    fs.renameSync(staged, livePath)
-    db.open(path.dirname(dataDir))
-    closed = false
+    await snapshot(db.get(), safety)
+    db.close(); closed = true
+    await rename(livePath, aside); moved = true
+    // A closed SQLite connection normally checkpoints and removes these files.
+    // Preserve any remaining sidecars along with the original, never replay them on the replacement.
+    for (const suffix of ['-wal', '-shm']) {
+      if (fs.existsSync(livePath + suffix)) await rename(livePath + suffix, aside + suffix)
+    }
+    if (afterMoveAside) afterMoveAside()
+    await rename(staged, livePath); installed = true
+    db.open(path.dirname(dataDir)); closed = false
+    for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(aside + suffix) } catch {} }
     return { safety, livePath }
   } catch (error) {
     if (closed) {
       try {
-        db.close() // open may have failed after creating a connection
-        for (const suffix of ['-wal', '-shm']) {
-          try { fs.unlinkSync(livePath + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e }
+        db.close()
+        if (installed) {
+          for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(livePath + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e } }
         }
-        fs.copyFileSync(safety, staged)
-        fs.renameSync(staged, livePath)
-        db.open(path.dirname(dataDir))
+        if (moved) {
+          await rename(aside, livePath)
+          for (const suffix of ['-wal', '-shm']) {
+            if (fs.existsSync(aside + suffix)) await rename(aside + suffix, livePath + suffix)
+          }
+        }
+        db.open(path.dirname(dataDir)); closed = false
       } catch (rollbackError) {
-        throw new Error(`Could not restore the backup or reopen the original books. Safety copy: ${safety}`)
+        throw new Error(`Could not reopen the original books. Safety copy: ${safety}`)
       }
     }
     throw new Error('Could not restore the backup. Your original books are safe.')
   } finally {
-    try { fs.unlinkSync(staged) } catch { /* already moved or absent */ }
+    try { fs.unlinkSync(staged) } catch {}
   }
 }
 
