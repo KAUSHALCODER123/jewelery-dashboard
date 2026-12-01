@@ -1,0 +1,54 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+══ A write that fails leaves nothing behind ══════════════
+  PASS  a bill with a bad line is refused with a clear message — Line 2 (Ghost) points at a tag that does not exist. Re-scan the piece.
+  PASS  no sale was written = 0
+  PASS  no ledger rows leaked = 0
+  PASS  no orphan line items = 0
+  PASS  and the good tag is still in stock = true
+  PASS  the customer owes nothing from a failed bill = 0
+
+══ The books foot after a fault, not just before it ══════
+  PASS  another bad bill is refused — Line 2 (Ghost) points at a tag that does not exist. Re-scan the piece.
+  PASS  the trial balance is untouched by the failure = 61800
+  PASS  and it still foots = 61800
+
+══ The database survives being reopened, as after a power cut 
+  PASS  the sale is still there after reopening = 1
+  PASS  the customer balance survived = 61800
+  PASS  the books still foot after a reopen = 61800
+  PASS  the integrity check passes = ok
+
+══ A good backup can be taken and read back ══════════════
+  PASS  the backup inspects clean = Demo
+  PASS  and knows how many bills it holds = 1
+
+══ A corrupt backup is refused, not restored ═════════════
+  PASS  a truncated file is refused — That file is not a database. Choose a .db backup created by this app.
+  PASS  a garbage file is refused — That file is not a database. Choose a .db backup created by this app.
+  PASS  a database that is not ours is refused — That file is not a Parivar backup — it is missing the shop's tables.
+  PASS  a missing file is refused — That backup file could not be found.
+
+══ None of those refusals touched the live books ═════════
+  PASS  the live database still foots = 61800
+  PASS  and still holds every bill = 1
+
+══ A real restore round-trips every figure ═══════════════
+  PASS  the extra bill is there before the restore = 2
+  PASS  sales are back to the backup point = 1
+  PASS  the later bill is gone = false
+  PASS  the customer balance is restored = 61800
+  PASS  stock is restored = 1
+  PASS  and the trial balance is exactly the backup’s = 61800
+  PASS  the restored books foot = 61800
+
+══ The safety copy taken before a restore is itself restorable 
+  PASS  a safety copy was written = true
+  PASS  the safety copy inspects clean = Demo
+  PASS  and it holds the state that was replaced = 2
+
+════════════════════════════════════════════════════════════
+31 passed, 0 failed
+════════════════════════════════════════════════════════════

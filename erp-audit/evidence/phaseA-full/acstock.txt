@@ -1,0 +1,73 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. A customer with both kinds of opening balance 
+  PASS  opening money = 9500
+  PASS  opening metal = 10
+  PASS  no documents yet = 0
+  PASS  closing money = opening = 9500
+  PASS  closing metal = opening = 10
+
+── 2. One weightwise bill = ONE row, moving both ─
+  PASS  the bill is a single row = 1
+  PASS  document number = COM1
+  PASS  amount billed = 25750
+  PASS  nothing received yet = 0
+  PASS  metal moved (4 g still owed) = 4
+  PASS  metal went out to the customer = OUT
+  PASS  running money balance = 35250
+  PASS  running metal balance = 14
+
+── 3. The two balances stay independent ──────────
+  PASS  closing money = 35250
+  PASS  closing metal = 14
+  PASS  agrees with the money khata = 35250
+  PASS  agrees with the gold khata = 14
+
+── 4. A receipt pays money without touching metal 
+  PASS  a second row = 2
+  PASS  receipt shows in the received column = 20000
+  PASS  receipt bills nothing = 0
+  PASS  receipt moves no metal = 0
+  PASS  money balance falls = 15250
+  PASS  metal balance unchanged = 14
+
+── 5. Rows are ordered by date, balances run down the page 
+  PASS  in date order = 2026-07-21,2026-07-21
+  PASS  last row balance is the closing balance = 15250
+
+── 6. A date range moves the opening balance forward 
+  PASS  everything before the range is folded into opening = 15250
+  PASS  opening metal too = 14
+  PASS  no rows inside the range = 0
+
+── 7. Stock Cash Settlement turns metal into money 
+  PASS  supplier is owed 100 g = -100
+  PASS  and no money yet = 0
+  PASS  settlement number = SO1
+  PASS  amount (100 x 5000) = 500000
+  PASS  bill amount = 500000
+  PASS  metal balance cleared = 0
+  PASS  now owed in rupees instead = -500000
+
+── 8. It shows on the combined statement as one row 
+  PASS  one settlement row = 1
+  PASS  row is the settlement = Stock Cash Settlement
+  PASS  fine weight on the row = 100
+  PASS  metal went out = OUT
+  PASS  closing money = -500000
+  PASS  closing metal = 0
+
+── 9. Paying it down, and reversing the settlement 
+  PASS  money owed falls by the payment = -470000
+  PASS  metal debt comes back = -100
+  PASS  money side reversed too = 30000
+
+── 10. Deleting the bill reverses both sides ─────
+  PASS  money back to opening less the receipt = -10500
+  PASS  metal back to opening = 10
+
+══════════════════════════════════════════════════
+46 passed, 0 failed
+══════════════════════════════════════════════════

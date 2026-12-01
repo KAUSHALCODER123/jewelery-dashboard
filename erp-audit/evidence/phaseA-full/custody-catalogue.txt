@@ -1,0 +1,72 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── Reservation holds the piece
+  PASS  reservation active = ACTIVE
+  PASS  reserved tag not saleable = false
+  PASS  cannot bill a reserved piece — Tag BAN00001 cannot be sold (ON_HOLD)
+  PASS  cannot reserve it twice — Tag BAN00001 is already on hold (RESERVATION)
+  PASS  cannot send it out on memo — Tag BAN00001 is already on hold (RESERVATION)
+  PASS  expiry in the past refused — Expiry must be in the future
+  PASS  search finds it by customer = BAN00001
+  PASS  list carries the item name = true
+
+── Fulfil → can be billed
+  PASS  fulfilled tag saleable = true
+  PASS  hold consumed = CONSUMED
+  PASS  bill saves = true
+  PASS  cannot fulfil twice — Reservation is already FULFILLED
+
+── Release and expiry
+  PASS  customer name filled from party = true
+  PASS  released tag saleable = true
+  PASS  date expiry held to end of day = 2026-12-01 23:59:59
+  PASS  overdue reservation expired on read = EXPIRED
+  PASS  expired tag saleable again = true
+
+── Approval memos
+  PASS  outbound memo issued = ISSUED
+  PASS  memo tag not saleable = false
+  PASS  outbound memo cannot be ACQUIRED — An outbound memo closes as RETURNED or SOLD
+  PASS  returned memo frees the tag = true
+  PASS  closed memo cannot close again — Memo is already RETURNED
+  PASS  sold memo: hold consumed = CONSUMED
+  PASS  sold memo: piece can be billed = true
+  PASS  inbound memo cannot be SOLD — An inbound memo closes as RETURNED or ACQUIRED
+  PASS  memo list filters by direction = 1
+  PASS  custody events logged = true
+
+── Categories and CSV import
+  PASS  preview: 3 valid = 3
+  PASS  quoted comma kept in one cell = Temple, Antique
+  PASS  preview: bad rows reported (blank row skipped) = 2
+  PASS  commit refuses a file with errors — 1 row(s) have errors — fix them before importing
+  PASS  commit adds 3 = 3
+  PASS  same key again is a no-op = true
+  PASS  no duplicate categories = 3
+  PASS  parent linked from the file = Bridal
+  PASS  duplicate category name refused — A category named "bridal" already exists
+  PASS  category cycle refused — That parent is inside this category — it would make a loop
+  PASS  search narrows the list = 1
+
+── Aliases
+  PASS  duplicate alias not added twice = 1
+  PASS  alias for a missing item refused — No item with id 99999
+  PASS  alias search resolves the name = Ring
+  PASS  alias import skips existing alias = 1
+  PASS  alias removed = 0
+
+── Merge duplicate items
+  PASS  different metal refused — These items cannot be merged: metal type or stock mode differs
+  PASS  purchase line re-pointed = 1
+  PASS  merge reports purchase_item = 1
+  PASS  duplicate deleted = 0
+  PASS  old name kept as alias = 1
+  PASS  foreign keys intact = 0
+
+── Clear all entries still commits with holds present
+  PASS  holds cleared with stock = true
+  PASS  categories kept = 3
+
+51 passed, 0 failed

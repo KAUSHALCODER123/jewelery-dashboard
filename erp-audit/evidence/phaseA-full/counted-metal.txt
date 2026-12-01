@@ -1,0 +1,17 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+App threw an error during load
+Error: Line 1: the return value is more than the discounted bill.
+    at C:\Users\Kaushal Rajput\Downloads\jewelery-dashboard-main (1)\jewelery-dashboard-main\electron\api.cjs:4636:280
+    at Array.forEach (<anonymous>)
+    at C:\Users\Kaushal Rajput\Downloads\jewelery-dashboard-main (1)\jewelery-dashboard-main\electron\api.cjs:4590:15
+    at sqliteTransaction (C:\Users\Kaushal Rajput\Downloads\jewelery-dashboard-main (1)\jewelery-dashboard-main\node_modules\better-sqlite3\lib\methods\transaction.js:65:24)
+    at save (C:\Users\Kaushal Rajput\Downloads\jewelery-dashboard-main (1)\jewelery-dashboard-main\electron\api.cjs:4821:12)
+    at wrapped.<computed> [as save] (C:\Users\Kaushal Rajput\Downloads\jewelery-dashboard-main (1)\jewelery-dashboard-main\electron\doclock.cjs:138:16)
+    at Object.<anonymous> (C:\Users\Kaushal Rajput\Downloads\jewelery-dashboard-main (1)\jewelery-dashboard-main\test\counted-metal.cjs:34:18)
+    at Module._compile (node:internal/modules/cjs/loader:1484:14)
+    at Module._extensions..js (node:internal/modules/cjs/loader:1564:10)
+    at Module.load (node:internal/modules/cjs/loader:1295:32)
+[11944:1130/212730.842:ERROR:network_service_instance_impl.cc(613)] Network service crashed, restarting service.
+[11944:1130/212731.031:ERROR:gpu_process_host.cc(982)] GPU process exited unexpectedly: exit_code=143

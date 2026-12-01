@@ -1,0 +1,47 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Bag weight is not metal, so it is not priced as metal 
+  PASS  gross includes the bag = 10
+  PASS  net excludes it = 9.5
+  PASS  and so does fine = 9.5
+  PASS  every non-metal deduction applies = 16
+  PASS  a plain piece nets as before = 10
+  PASS  an edited bag weight re-derives net = 8
+
+── 2. The Day Book reports one opening balance, not two 
+  PASS  the account carries its opening balance = 5000
+  PASS  and the legacy pair agrees = 5000
+  PASS  as does the closing = 6000
+  PASS  which is opening plus the day = 6000
+
+── 3. Deleting a tag that is on a transfer says why 
+  PASS  the refusal names the document — This piece is on transfer TR1 — delete that transfer first.
+  PASS  and the piece is still there = true
+  PASS  the tag deletes once the document is gone = true
+
+── 4. A piece scanned twice still moves once ─────
+  PASS  counted once, not three times = 1
+  PASS  and the document lists it once = 1
+  PASS  the branch position agrees = 1
+
+── 5. Undoing an old transfer cannot teleport a piece backwards 
+  PASS  the piece is at Camp now = Camp
+  PASS  the older transfer is held — RIN00004 has since been moved by TR3 — undo that one first.
+  PASS  so it stays at Camp = Camp
+  PASS  undoing the later one first works = Locker
+  PASS  then the earlier one = Shop
+
+── 6. No swipe, no swipe fee ─────────────────────
+  PASS  customer is not charged a fee = 0
+  PASS  nor does the shop book one = 0
+  PASS  so the bill is just the goods and GST = 51500
+  PASS  fee is on what was actually swiped = 400
+  PASS  and the shop share too = 200
+  PASS  a counter sale is charged in full = 1030
+
+── 7. The books still balance after all of it ────
+  PASS  trial balance foots = 160930
+
+28 passed, 0 failed

@@ -1,0 +1,84 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. First run creates the owner ────────────────────────
+   ok   only one account exists  =  1
+   ok   it is the owner  =  owner
+   ok   default password is flagged  =  true
+
+── 2. Signing in ─────────────────────────────────────────
+   ok   signed out  =  null
+   ok   wrong password refused  =  blocked
+   ok   unknown user refused  =  blocked
+   ok   username is case-insensitive  =  admin
+   ok   session now holds the user  =  owner
+   ok   last login recorded  =  true
+
+── 3. Passwords are stored safely ────────────────────────
+   ok   raw password is never stored  =  false
+   ok   salt is present  =  32
+   ok   hash is scrypt-length  =  128
+   ok   salt makes hashes unique  =  false
+
+── 4. Creating staff ─────────────────────────────────────
+   ok   staff created  =  ramesh
+   ok   role assigned  =  staff
+   ok   manager created  =  manager
+   ok   duplicate username refused  =  blocked
+   ok   short password refused  =  blocked
+   ok   invalid role refused  =  blocked
+
+── 5. What each role may do ──────────────────────────────
+   ok   staff · daily  =  true
+   ok   staff · irreversible_stock  =  false
+   ok   staff · permanent_delete  =  false
+   ok   staff · manage_users  =  false
+   ok   manager · daily  =  true
+   ok   manager · irreversible_stock  =  true
+   ok   manager · permanent_delete  =  false
+   ok   manager · manage_users  =  false
+   ok   owner · daily  =  true
+   ok   owner · irreversible_stock  =  true
+   ok   owner · permanent_delete  =  true
+   ok   owner · manage_users  =  true
+   ok   legacy "cashier" maps to staff  =  false
+
+── 6. Staff cannot do owner work ─────────────────────────
+   ok   signed in as staff  =  staff
+   ok   staff cannot create logins  =  blocked
+   ok   staff cannot disable anyone  =  blocked
+   ok   staff cannot reset a password  =  blocked
+   ok   staff cannot delete a login  =  blocked
+   ok   staff can read the day book  =  number
+
+── 7. Changing your own password ─────────────────────────
+   ok   wrong current password refused  =  blocked
+   ok   old password no longer works  =  blocked
+   ok   new password works  =  ramesh
+
+── 8. Owner managing staff ───────────────────────────────
+   ok   a disabled login cannot sign in  =  blocked
+   ok   reset password works  =  ramesh
+
+── 9. Protecting the built-in admin ──────────────────────
+   ok   admin cannot be disabled  =  blocked
+   ok   admin cannot be deleted  =  blocked
+   ok   cannot remove your own owner access  =  blocked
+
+── 10. Nothing works when signed out ─────────────────────
+   ok   listing users needs a session  =  blocked
+   ok   session.require blocks everything  =  blocked
+   ok   status is still readable  =  number
+
+── 11. Default-password warning clears ───────────────────
+   ok   warning gone once changed  =  false
+
+── 12. Clearing a hand-typed stock figure is owner work ──
+   ok   looseItem:clearMovement is registered  =  true
+   ok   and is an owner-only delete  =  permanent_delete
+   ok   reading the blockers needs only a daily login  =  undefined
+
+==============================================================
+  53 passed, 0 failed
+==============================================================

@@ -1,0 +1,107 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS registered channels enumerated
+[ipc] audit:list This action is restricted to an authorised role
+PASS staff audit:list cost policy
+PASS staff purchase:list cost policy
+PASS staff purchase:page cost policy
+PASS staff purchase:read cost policy
+PASS staff receiving item and weight
+[ipc] purchase:forPrint This action is restricted to an authorised role
+PASS staff purchase:forPrint cost policy
+PASS manager audit:list cost policy
+PASS manager purchase:list cost policy
+PASS manager purchase:page cost policy
+PASS manager purchase:read cost policy
+PASS manager purchase:forPrint cost policy
+PASS owner audit:list cost policy
+PASS owner purchase:list cost policy
+PASS owner purchase:page cost policy
+PASS owner purchase:read cost policy
+PASS owner purchase:forPrint cost policy
+[ipc] approvals:list This action is restricted to an authorised role
+PASS staff denied approvals:list
+[ipc] purchaseReturn:list This action is restricted to an authorised role
+PASS staff denied purchaseReturn:list
+[ipc] purchaseReturn:page This action is restricted to an authorised role
+PASS staff denied purchaseReturn:page
+[ipc] purchaseReturn:read This action is restricted to an authorised role
+PASS staff denied purchaseReturn:read
+[ipc] reports:ledger This action is restricted to an authorised role
+PASS staff denied reports:ledger
+[ipc] reports:accountCumStock This action is restricted to an authorised role
+PASS staff denied reports:accountCumStock
+[ipc] reports:gstReturn This action is restricted to an authorised role
+PASS staff denied reports:gstReturn
+[ipc] reports:gstRegister This action is restricted to an authorised role
+PASS staff denied reports:gstRegister
+[ipc] reports:gstSummary This action is restricted to an authorised role
+PASS staff denied reports:gstSummary
+[ipc] reports:hsnSummary This action is restricted to an authorised role
+PASS staff denied reports:hsnSummary
+[ipc] reports:mis This action is restricted to an authorised role
+PASS staff denied reports:mis
+[ipc] reports:dashboard This action is restricted to an authorised role
+PASS staff denied reports:dashboard
+[ipc] reports:dashboardV2 This action is restricted to an authorised role
+PASS staff denied reports:dashboardV2
+PASS staff registered read branch:list hides rates
+PASS staff registered read branch:stock hides rates
+PASS staff registered read tagStock:page hides rates
+PASS staff registered read tagStock:list hides rates
+PASS staff registered read tagStock:findByTag hides rates
+PASS staff registered read tagStock:searchPaged hides rates
+[ipc] tagStock:exact Provide a tag or HUID for exact lookup
+PASS staff registered read tagStock:exact hides rates
+PASS staff registered read party:list hides rates
+PASS staff registered read party:read hides rates
+[ipc] party:balance This action is restricted to an authorised role
+PASS staff registered read party:balance hides rates
+PASS staff registered read purchase:list hides rates
+PASS staff registered read purchase:tally hides rates
+PASS staff registered read purchase:openForTagging hides rates
+PASS staff registered read purchase:read hides rates
+[ipc] purchase:forPrint This action is restricted to an authorised role
+PASS staff registered read purchase:forPrint hides rates
+PASS staff registered read purchase:page hides rates
+[ipc] purchaseReturn:list This action is restricted to an authorised role
+PASS staff registered read purchaseReturn:list hides rates
+[ipc] purchaseReturn:read This action is restricted to an authorised role
+PASS staff registered read purchaseReturn:read hides rates
+[ipc] purchaseReturn:page This action is restricted to an authorised role
+PASS staff registered read purchaseReturn:page hides rates
+PASS staff registered read reports:stock hides rates
+[ipc] reports:mis This action is restricted to an authorised role
+PASS staff registered read reports:mis hides rates
+[ipc] reports:ledger This action is restricted to an authorised role
+PASS staff registered read reports:ledger hides rates
+[ipc] reports:accountCumStock This action is restricted to an authorised role
+PASS staff registered read reports:accountCumStock hides rates
+[ipc] reports:outstandingList This action is restricted to an authorised role
+PASS staff registered read reports:outstandingList hides rates
+[ipc] reports:register This action is restricted to an authorised role
+PASS staff registered read reports:register hides rates
+PASS staff registered read reports:dayBook hides rates
+[ipc] reports:outstanding This action is restricted to an authorised role
+PASS staff registered read reports:outstanding hides rates
+[ipc] reports:gstReturn This action is restricted to an authorised role
+PASS staff registered read reports:gstReturn hides rates
+[ipc] reports:gstSummary This action is restricted to an authorised role
+PASS staff registered read reports:gstSummary hides rates
+[ipc] reports:dashboard This action is restricted to an authorised role
+PASS staff registered read reports:dashboard hides rates
+[ipc] reports:dashboardV2 This action is restricted to an authorised role
+PASS staff registered read reports:dashboardV2 hides rates
+[ipc] audit:list This action is restricted to an authorised role
+PASS staff registered read audit:list hides rates
+[ipc] approvals:list This action is restricted to an authorised role
+PASS staff registered read approvals:list hides rates
+[ipc] customer:summary This action is restricted to an authorised role
+PASS staff registered read customer:summary hides rates
+[ipc] customer:summary This action is restricted to an authorised role
+PASS supplier customer summary denied
+[ipc] party:balance This action is restricted to an authorised role
+PASS supplier balance denied
+PASS supplier list omits balance
+67 passed, 0 failed

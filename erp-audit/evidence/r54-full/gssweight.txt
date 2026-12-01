@@ -1,0 +1,119 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Scheme types are the four from the spec ────
+  PASS  four types offered = 4
+  PASS  types listed = On Amount|On Making|On Weight|Weight Wise
+  PASS  an unknown type is refused — Unknown scheme type
+
+── 2. On Amount — rupees in, rupees out ──────────
+  PASS  12 scheduled rows = 12
+  PASS  11 payable, 1 shop benefit = 1
+  PASS  maturity a year out = 2026-01-10
+  PASS  nothing accrued yet = 0
+  PASS  rupees accrued = 11000
+  PASS  no grams on an amount scheme = 0
+  PASS  matured = true
+  PASS  benefit added at maturity = 12000
+  PASS  redeem value is the rupees = 12000
+
+── 3. The benefit is only earned once, at maturity 
+  PASS  complete but not matured = false
+  PASS  benefit withheld before maturity = 11000
+
+── 4. On Weight — fixed rupees, grams follow the day rate 
+  PASS  a weight scheme will not take a receipt without a rate — Enter the Gold rate per gram for this instalment
+  PASS  rupees paid = 12000
+  PASS  grams accrued at each day rate = 2.2
+  PASS  benefit is grams, not rupees = 0.5
+  PASS  gram balance = 2.7
+  PASS  worth today rate = 18900
+
+── 5. Weight Wise — fixed grams, rupees follow the day rate 
+  PASS  schedule carries grams, not rupees = 1
+  PASS  rupees unknown until paid = 0
+  PASS  grams fixed at 1 a month = 2
+  PASS  rupees varied with the rate = 13000
+  PASS  gram balance with benefit = 3
+  PASS  worth today rate = 24000
+  PASS  Weight Wise needs grams per instalment — A Weight Wise scheme needs grams per instalment
+
+── 6. On Making — rupees, with a making waiver at maturity 
+  PASS  accrues rupees like On Amount = 4000
+  PASS  making waiver available at maturity = 100
+  PASS  waiver withheld before maturity = 0
+
+── 7. Day and Year schedules ─────────────────────
+  PASS  due dates step one day = 2025-01-29
+  PASS  and roll over the month end = 2025-02-01
+  PASS  maturity is ten days out = 2025-02-07
+  PASS  due dates step one year = 2026-06-15
+
+── 8. The account keeps the terms it was sold ────
+  PASS  member stays on a weight scheme = On Weight
+  PASS  and keeps the grams accrued = 2.7
+
+── 9. Undoing a receipt self-corrects the balance 
+  PASS  grams drop back = 1
+  PASS  rupees drop back = 6000
+  PASS  no longer complete, so no benefit = 1
+  PASS  row goes back to owing grams = 1
+  PASS  and owing no rupees = 0
+  PASS  rate cleared = 0
+
+── 10. Deposits still reach the liability ledger ─
+  PASS  GSS liability is the money actually taken = 33000
+
+── 11. Scheme money settles the bill AFTER tax ───
+  PASS  goods = 52000
+  PASS  GST on the full bill = 1560
+  PASS  bill plus GST = 53560
+  PASS  scheme applied = 6000
+  PASS  net payable = 47560
+  PASS  scheme balance falls = 6000
+
+── 12. The customer is credited, and the liability released 
+  PASS  customer credited for the redemption = 6000
+  PASS  liability released = 27000
+
+── 13. Redemption is capped at the balance and at the bill 
+  PASS  capped at the balance = 6000
+  PASS  account now empty = 0
+  PASS  deleting the bill puts it back = 6000
+
+── 14. A weight scheme redeems grams at the day rate 
+  PASS  grams valued at the day rate = 18900
+  PASS  all the grams consumed = 2.7
+  PASS  rate recorded on the bill = 7000
+  PASS  account emptied = 0
+  PASS  the rest is still payable = 34660
+  PASS  deleting restores the grams = 2.7
+
+── 14b. Redeeming part of a gram balance leaves the rest as grams 
+  PASS  only what was asked for = 7000
+  PASS  one gram spent = 1
+  PASS  two grams left = 2
+  PASS  worth more if the rate rises = 18000
+
+── 15. On Making waives the making charges before tax 
+  PASS  making charged = 3000
+  PASS  and waived in full = 3000
+  PASS  GST on the reduced value = 1560
+  PASS  total after the waiver = 53560
+  PASS  no rupees taken from the account = 0
+
+── 16. Leftover balance can be handed back in cash 
+  PASS  applied to the bill = 1000
+  PASS  returned in cash, capped at what was left = 3000
+  PASS  account emptied = 0
+  PASS  cash paid out = 3000
+
+── 17. Re-saving a bill does not double-count its own redemption 
+  PASS  still 6,000 applied = 6000
+  PASS  and the balance is unchanged = 6000
+
+── 18. A scheme belonging to someone else is refused 
+  PASS  wrong customer refused — That scheme belongs to a different customer
+
+76 passed, 0 failed
