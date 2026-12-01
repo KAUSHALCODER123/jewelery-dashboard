@@ -41,6 +41,7 @@ function recoverRestore(dir, live) {
   } else {
     throw new Error('Could not recover the interrupted restore. Please recover the shop database before starting.')
   }
+  if (message.startsWith('An interrupted restore was completed')) message += ' Re-check WhatsApp offer permissions \u2014 the backup may not include recent opt-outs.'
   fs.writeFileSync(path.join(dir, 'restore-recovery-notice.txt'), message)
   console.warn('[restore recovery]', message)
   for (const file of [state.staged, state.aside, state.aside + '-wal', state.aside + '-shm']) {
@@ -290,7 +291,10 @@ function migrate() {
       UNIQUE(broadcast_id, party_id)
     )`)
   }
-  db.prepare("UPDATE wa_broadcast_recipient SET status='UNKNOWN',error='May have been sent — check WhatsApp before sending again' WHERE status='SENDING' AND (claimed_at IS NULL OR claimed_at < ?)").run(new Date(Date.now() - 330000).toISOString())
+  addCol('wa_broadcast_recipient', 'claim_run_id', 'TEXT')
+  for (const row of db.prepare('SELECT DISTINCT broadcast_id,phone FROM wa_broadcast_recipient').all()) {
+    if (!/^\+[1-9]\d{9,14}$/.test(row.phone)) db.prepare("UPDATE wa_broadcast SET status='ARCHIVED' WHERE id=?").run(row.broadcast_id)
+  }
   addCol('sale', 'client_key', 'TEXT')
   // Which original bill line a sales-return row came from (stable line number;
   // sale_item ids change when a bill is re-saved). NULL on older returns.

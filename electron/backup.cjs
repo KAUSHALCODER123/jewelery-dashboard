@@ -153,6 +153,9 @@ async function restoreUnlocked({ filePath, dataDir, db, stamp, afterCopy, afterM
       checkDb?.close()
       fs.rmSync(temp, { recursive: true, force: true })
     }
+    // Archive the staged copy before installation, including if the app exits mid-restore.
+    const stagedDb = new Database(staged)
+    try { if (stagedDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='wa_broadcast'").get()) stagedDb.prepare("UPDATE wa_broadcast SET status='ARCHIVED'").run() } finally { stagedDb.close() }
     await snapshot(db.get(), safety)
     mark('prepared')
     db.close(); closed = true
@@ -168,6 +171,8 @@ async function restoreUnlocked({ filePath, dataDir, db, stamp, afterCopy, afterM
     await rename(staged, livePath); installed = true
     inspect(livePath)
     db.open(path.dirname(dataDir), { skipRestoreRecovery: true })
+    db.get().prepare("UPDATE wa_broadcast SET status='ARCHIVED'").run()
+    fs.writeFileSync(path.join(dataDir, 'restore-recovery-notice.txt'), 'Re-check WhatsApp offer permissions — the backup may not include recent opt-outs.')
     mark('install-complete')
     closed = false
     try { fs.unlinkSync(journal) } catch (e) { console.error('[restore] Could not remove recovery journal:', e.message) }
@@ -274,6 +279,7 @@ async function clearEntriesUnlocked({ dataDir, db, stamp }) {
       for (const t of tables) del.run(t)
     }
   })()
+  fs.rmSync(path.join(path.dirname(dataDir), 'broadcasts'), { recursive: true, force: true })
   return { safety, removed }
 }
 

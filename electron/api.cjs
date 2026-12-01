@@ -4,6 +4,7 @@
  */
 const { get, nextDocNo, peekDocNo, oldestOpenPurchase } = require('./db.cjs')
 const calc = require('./calc.cjs')
+const { validPhone } = require('./wa-phone.cjs')
 const inventory = require('./inventory.cjs')
 const erp = require('./erp.cjs')
 const doclock = require('./doclock.cjs')
@@ -1415,8 +1416,10 @@ const party = {
     }
     const tx = db.transaction(() => {
       let id = p.id
-      const existingConsent = id ? db.prepare('SELECT whatsapp_offers FROM party WHERE id=?').get(id)?.whatsapp_offers : 0
+      const existing = id ? db.prepare('SELECT whatsapp_offers,whatsapp,mobile FROM party WHERE id=?').get(id) : null
+      const existingConsent = existing?.whatsapp_offers || 0
       const row = { ...DEFAULTS, ...p, whatsapp_offers: p.whatsapp_offers === undefined ? existingConsent : (p.whatsapp_offers ? 1 : 0), id: p.id ?? null }
+      if (existing && p.whatsapp_offers === undefined && (validPhone(existing.whatsapp) || validPhone(existing.mobile)) !== (validPhone(row.whatsapp) || validPhone(row.mobile))) row.whatsapp_offers = 0
       row.opening_balance = num(row.opening_balance)
       row.loyalty_enabled = row.loyalty_enabled ? 1 : 0
       row.show_in_purchase = row.show_in_purchase ? 1 : 0

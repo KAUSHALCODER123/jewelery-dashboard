@@ -21,7 +21,7 @@ app.whenReady().then(async () => {
   const { createBroadcast, normalizeMessage } = require('../electron/wa-broadcast.cjs')
   let now = Date.parse('2026-12-01T00:00:00Z'), calls = [], sleeps = [], responses = []
   const crypto = { isEncryptionAvailable: () => true, encryptString: s => Buffer.from('sealed:' + s), decryptString: b => b.toString().slice(7) }
-  const http = async (url, options) => { calls.push({url, options, body: typeof options.body === 'string' ? JSON.parse(options.body) : options.body}); const next = responses.shift() || {}; return { ok: !next.status, status: next.status || 200, headers: {get: () => '2'}, json: async () => next.json || (url.endsWith('/media') ? {id:'media1'} : {messages:[{id:'msg'}]}) } }
+  const http = async (url, options) => { calls.push({url, options, body: typeof options.body === 'string' ? JSON.parse(options.body) : options.body}); const next = responses.shift() || {}; return { ok: !next.status, status: next.status || 200, headers: {get: () => '2'}, json: async () => next.json || (url.endsWith('/media') ? {id:'media1'} : {messages:[{id:'wamid.test'}]}) } }
   const wa = createBroadcast({online:()=>true,get:db.get, userData:() => dir, crypto, http, clock:() => now, sleep:async ms => { sleeps.push(ms); now += ms }})
   const saved = wa.saveSettings({phoneNumberId:'123',templateName:'offer',lang:'en',apiVersion:'v21.0',token:'secret'})
   assert.equal(saved.tokenSaved,true); assert.equal(JSON.stringify(saved).includes('secret'),false)
@@ -40,12 +40,12 @@ app.whenReady().then(async () => {
   const image = path.join(dir,'test.png'); fs.writeFileSync(image,Buffer.from([137,80,78,71,13,10,26,10,0]))
   const wait = async id => { for (let n=0;n<100;n++) { await new Promise(r => setImmediate(r)); if (wa.status({broadcastId:id}).status !== 'SENDING') return } throw Error('run timed out') }
   let nextKey = 0
-  const start = p => wa.start({...p, clientKey: 'test-' + (++nextKey)})
+  const start = p => wa.start({...p, recipients: wa.preview({audience:'PICK',partyIds:p.partyIds}).customers, clientKey: 'test-' + (++nextKey)})
   responses = [{}, {status:400}, {}]
   const {broadcastId} = start({imagePath:image,message:' Hello\nworld ',audience:'PICK',partyIds:[a,b]})
   await wait(broadcastId)
   assert.equal(calls.filter(x => x.url.endsWith('/media')).length,1)
-  assert.deepEqual(calls[1].body, {messaging_product:'whatsapp',recipient_type:'individual',to:'+919876543210',type:'template',template:{name:'offer',language:{code:'en'},components:[{type:'header',parameters:[{type:'image',image:{id:'media1'}}]},{type:'body',parameters:[{type:'text',text:'Alice'},{type:'text',text:'Hello \u00b7 world'}]}]}})
+  assert.deepEqual(calls[1].body, {messaging_product:'whatsapp',recipient_type:'individual',product_policy:'STRICT',to:'+919876543210',type:'template',template:{name:'offer',language:{code:'en'},components:[{type:'header',parameters:[{type:'image',image:{id:'media1'}}]},{type:'body',parameters:[{type:'text',text:'Alice'},{type:'text',text:'Hello \u00b7 world'}]}]}})
   assert.deepEqual(sleeps,[1000]); assert.equal(wa.status({broadcastId}).failed,1); assert.equal(wa.status({broadcastId}).sent,1)
   calls=[]; wa.retryFailed({broadcastId}); await wait(broadcastId); assert.equal(calls.filter(x => x.url.endsWith('/marketing_messages')).length,1)
   calls=[]; wa.resume({broadcastId}); await wait(broadcastId); assert.equal(calls.length,0)
@@ -61,7 +61,7 @@ app.whenReady().then(async () => {
   save({name:'Malformed',mobile:'1234567890',whatsapp_offers:1})
   assert.equal(wa.preview({audience:'PICK',partyIds:[a,duplicate]}).skippedDuplicate,1)
   assert.equal(wa.preview({audience:'PICK',partyIds:[a]}).customers[0].phone,'+919876543210')
-  const same = {imagePath:image,message:'hi',partyIds:[a],clientKey:'stable-key'}
+  const same = {imagePath:image,message:'hi',recipients:wa.preview({audience:'PICK',partyIds:[a]}).customers,clientKey:'stable-key'}
   calls=[]; const stable=wa.start(same).broadcastId; assert.equal(wa.start(same).broadcastId,stable); await wait(stable)
   calls=[]; responses=[{}, {status:400,json:{error:{code:130429,type:'OAuthException'}}}, {}]; const rate=start({imagePath:image,message:'hi',partyIds:[a]}).broadcastId; await wait(rate); assert.equal(wa.status({broadcastId:rate}).sent,1)
   calls=[]; responses=[{}, {status:400,json:{error:{code:131056}}}, {}]; const pair=start({imagePath:image,message:'hi',partyIds:[a,b]}).broadcastId; await wait(pair); assert.equal(wa.status({broadcastId:pair}).failed,1); assert.equal(wa.status({broadcastId:pair}).sent,1)
@@ -81,16 +81,16 @@ app.whenReady().then(async () => {
     return {ok:true,json:async()=>({messages:[{id:'wamid.test'}]})}
   }
   const controlled = createBroadcast({online:()=>true,get:db.get,userData:()=>dir,crypto,http:mutatingHttp,interval:0})
-  const mid=controlled.start({imagePath:image,message:'hi',partyIds:[a,b],clientKey:'mid-consent'}).broadcastId; await wait(mid)
+  const mid=controlled.start({imagePath:image,message:'hi',recipients:controlled.preview({audience:'PICK',partyIds:[a,b]}).customers,clientKey:'mid-consent'}).broadcastId; await wait(mid)
   assert.equal(controlled.status({broadcastId:mid}).recipients[1].status,'SKIPPED'); assert.equal(sendCount,1)
   db.get().prepare('UPDATE party SET whatsapp_offers=1,mobile=? WHERE id=?').run('9876543211',b)
   sendCount=0
-  const numberHttp=async url => { if (url.endsWith('/media')) return {ok:true,json:async()=>({id:'media'})}; if (++sendCount===1) db.get().prepare('UPDATE party SET mobile=? WHERE id=?').run('9876543212',b); return {ok:true,json:async()=>({messages:[{id:'wamid'}]})} }
+  const numberHttp=async url => { if (url.endsWith('/media')) return {ok:true,json:async()=>({id:'media'})}; if (++sendCount===1) db.get().prepare('UPDATE party SET mobile=? WHERE id=?').run('9876543212',b); return {ok:true,json:async()=>({messages:[{id:'wamid.test'}]})} }
   const changed=createBroadcast({online:()=>true,get:db.get,userData:()=>dir,crypto,http:numberHttp,interval:0})
-  const num=changed.start({imagePath:image,message:'hi',partyIds:[a,b],clientKey:'mid-number'}).broadcastId; await wait(num); assert.equal(changed.status({broadcastId:num}).recipients[1].status,'SKIPPED')
+  const num=changed.start({imagePath:image,message:'hi',recipients:controlled.preview({audience:'PICK',partyIds:[a,b]}).customers,clientKey:'mid-number'}).broadcastId; await wait(num); assert.equal(changed.status({broadcastId:num}).recipients[1].status,'SKIPPED')
   const timeoutHttp=async url => url.endsWith('/media') ? {ok:true,json:async()=>({id:'media'})} : new Promise(()=>{})
   const timed=createBroadcast({online:()=>true,get:db.get,userData:()=>dir,crypto,http:timeoutHttp,timeout:5,interval:0})
-  const uncertain=timed.start({imagePath:image,message:'hi',partyIds:[a],clientKey:'timeout'}).broadcastId
+  const uncertain=timed.start({imagePath:image,message:'hi',recipients:timed.preview({audience:'PICK',partyIds:[a]}).customers,clientKey:'timeout'}).broadcastId
   await new Promise(r=>setTimeout(r,20)); assert.equal(timed.status({broadcastId:uncertain}).recipients[0].status,'UNKNOWN')
   timed.resume({broadcastId:uncertain}); await new Promise(r=>setTimeout(r,10)); timed.retryFailed({broadcastId:uncertain}); await new Promise(r=>setTimeout(r,10)); assert.equal(timed.status({broadcastId:uncertain}).recipients[0].status,'UNKNOWN')
   const { auth, bootstrap, session } = require('../electron/auth.cjs')
@@ -103,7 +103,7 @@ app.whenReady().then(async () => {
   auth.login({username:'admin',password:'admin'}); auth.changePassword({currentPassword:'admin',newPassword:'admin123'})
   session.set({username:'staff',role:'staff'})
   const staffEdit = await handlers.get('party:save')({},{id:a,party_type:'CUSTOMER',name:'Alice edited',metals:[],whatsapp_offers:0})
-  assert.equal(staffEdit.ok,true); assert.equal(get(a),1)
+  assert.equal(staffEdit.ok,true); assert.equal(get(a),0)
   session.set({username:'owner',role:'owner'})
   assert.equal((await handlers.get('settings:set')({},{key:'wa_token',value:'plain'})).ok,false)
 
