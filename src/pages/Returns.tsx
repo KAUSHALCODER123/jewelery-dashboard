@@ -22,6 +22,8 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
   const [editing, setEditing] = useState<any>(() => (saleId ? { kind: 'SALE', saleId } : null))
   const run = useAction()
   const isSale = kind === 'SALE'
+  const perms = useAsync(() => window.api.auth.permissions(), [])
+  const isOwner = perms.data?.role === 'owner'
 
   const list = useAsync(
     () => (isSale
@@ -37,6 +39,11 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
       ? window.api.saleReturn.remove({ id })
       : window.api.purchaseReturn.remove({ id })), 'Return deleted')
     list.reload()
+  }
+
+  const reconcile = async (id: number) => {
+    const res = await run(() => window.api.purchaseReturn.reconcile({ id }), 'Purchase return reconciled')
+    if (res !== undefined) list.reload()
   }
 
   const exportCsv = async () => {
@@ -97,7 +104,15 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
                 <tbody>
                   {rows.map((r: any) => (
                     <tr key={r.id}>
-                      <td className="mono strong">{r.return_no}</td>
+                      <td className="mono strong">
+                        {r.return_no}
+                        {!isSale && !!r.needs_reconcile && (
+                          <span className="badge badge-warn" style={{ marginLeft: 6 }}
+                            title="Historical counted return weight or stock posting needs owner reconciliation">
+                            Needs reconcile
+                          </span>
+                        )}
+                      </td>
                       <td>{dmy(r.return_date)}</td>
                       <td>{r.party_name || <span className="muted">—</span>}</td>
                       <td className="mono small">
@@ -108,6 +123,12 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
                       <td className="r num">{money(r.gst_amount)}</td>
                       <td className="r num strong">₹{money(r.total_amount)}</td>
                       <td className="r">
+                        {!isSale && !!r.needs_reconcile && isOwner && (
+                          <button className="btn btn-sm" style={{ marginRight: 6 }}
+                            onClick={() => reconcile(r.id)}>
+                            Reconcile
+                          </button>
+                        )}
                         <button className="btn btn-ghost btn-icon btn-sm" aria-label="Delete"
                           onClick={() => remove(r.id)}><Icon.trash /></button>
                       </td>
@@ -133,7 +154,7 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
 
 const blankLine = () => ({
   tag: '', tag_stock_id: null as number | null, item_id: null as number | null,
-  item_name: '', qty: '', gross_wt: '', stone_wt: '', net_wt: '', purity: '',
+  item_name: '', qty: '', gross_wt: '', stone_wt: '', net_wt: '', purity: '', wastage_pct: '',
   rate_per_gm: '', mkg_per_gm: '',
   is_counted_metal: false, orig_qty: 0, orig_gross_wt: 0, orig_stone_wt: 0, orig_net_wt: 0,
 })
@@ -144,7 +165,7 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
 }) {
   const isSale = kind === 'SALE'
   const [f, setF] = useState<any>({
-    return_date: todayISO(), party_id: null, party_name: '',
+    return_date: todayISO(), party_id: null, party_name: '', metal: 'Gold',
     against_sale_id: null, against_bill_no: '', against_purchase_id: null,
     against_invoice_no: '', reason: '', gst_pct: 3,
     refund_cash: '', refund_bank: '', refund_amount: '', received_amount: '',
@@ -176,6 +197,9 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
       ? await window.api.sale.read({ id: bill.id })
       : await window.api.purchase.read({ id: bill.id })
     if (!s) return
+    const srcItems = isSale
+      ? (s.items || [])
+      : (s.items || []).filter((l: any) => l.direction !== 'OUT')
     setF((x: any) => ({
       ...x,
       party_id: s.party_id, party_name: s.party_name,
@@ -183,13 +207,13 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
       refund_cash: '', refund_bank: '', refund_amount: '', received_amount: '',
       ...(isSale
         ? { against_sale_id: s.id, against_bill_no: s.bill_no }
-        : { against_purchase_id: s.id, against_invoice_no: s.invoice_no }),
+        : { against_purchase_id: s.id, against_invoice_no: s.invoice_no, metal: s.metal || x.metal || 'Gold' }),
     }))
     setLines([
-      ...(s.items || []).map((l: any) => ({
+      ...srcItems.map((l: any) => ({
         tag: l.tag || '', tag_stock_id: l.tag_stock_id ?? null, item_id: l.item_id ?? null,
         item_name: l.item_name, qty: l.qty, gross_wt: l.gross_wt, stone_wt: l.stone_wt,
-        net_wt: l.net_wt, purity: l.purity,
+        net_wt: l.net_wt, purity: l.purity, wastage_pct: l.wastage_pct ?? 0,
         rate_per_gm: l.rate_per_gm ?? l.rate ?? 0, mkg_per_gm: l.mkg_per_gm ?? 0,
         is_counted_metal: Boolean(l.is_counted_metal),
         orig_qty: num(l.qty), orig_gross_wt: num(l.gross_wt),
@@ -209,19 +233,26 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
 
   const filled = lines.filter((l) => num(l.gross_wt) > 0 || num(l.qty) > 0)
 
-  // A return against a bill is valued by the server from that bill's own lines
-  // (discounts, GST, weightwise metal) — the screen only shows the quote.
+  // Linked sales returns and all purchase returns are valued by the server
+  // (discounts, GST, weightwise metal, cumulative counted weights, purity & rate basis)
+  // so the screen shows exactly what save will post.
   const linked = isSale && !!f.against_sale_id
   const linkedPurchase = !isSale && !!f.against_purchase_id
+  const serverQuoted = linked || !isSale
   const [quote, setQuote] = useState<any>(null)
   const [quoteErr, setQuoteErr] = useState('')
-  const quoteKey = linked ? JSON.stringify([f.against_sale_id, f.party_id, f.id ?? null, filled]) : ''
+  const quoteKey = serverQuoted
+    ? JSON.stringify([kind, f.against_sale_id, f.against_purchase_id, f.party_id, f.metal, f.gst_pct, f.id ?? null, filled])
+    : ''
   useEffect(() => {
     setQuote(null); setQuoteErr('')
-    if (!linked || !filled.length) return
+    if (!serverQuoted || !filled.length) return
     let live = true
     const t = setTimeout(() => {
-      window.api.saleReturn.quote({ head: f, items: filled })
+      const req = isSale
+        ? window.api.saleReturn.quote({ head: f, items: filled })
+        : window.api.purchaseReturn.quote({ head: f, items: filled })
+      req
         .then((q: any) => { if (live) { setQuote(q); setQuoteErr('') } })
         .catch((e: any) => { if (live) { setQuote(null); setQuoteErr(e?.message || String(e)) } })
     }, 250)
@@ -234,11 +265,11 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   const localMaking = isSale
     ? filled.reduce((s, l) => s + num(l.net_wt || l.gross_wt) * num(l.mkg_per_gm), 0)
     : 0
-  const goods = linked ? num(quote?.goods_amount) : localGoods
-  const making = linked ? num(quote?.making_amount) : localMaking
+  const goods = serverQuoted ? num(quote?.goods_amount) : localGoods
+  const making = serverQuoted ? num(quote?.making_amount) : localMaking
   const billAmt = goods + making
-  const gst = linked ? num(quote?.gst_amount) : billAmt * (num(f.gst_pct) / 100)
-  const totalAmt = linked ? num(quote?.total_amount) : billAmt + gst
+  const gst = serverQuoted ? num(quote?.gst_amount) : billAmt * (num(f.gst_pct) / 100)
+  const totalAmt = serverQuoted ? num(quote?.total_amount) : billAmt + gst
 
   const save = async () => {
     if (!f.party_id && !(isSale && f.against_sale_id)) return run(async () => { throw new Error('Select a party') })
@@ -254,8 +285,8 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
     <Modal wide title={isSale ? 'New Sales Return' : 'New Purchase Return'} onClose={onClose}
       footer={<><span className="spacer" /><button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" onClick={save}
-          disabled={linked && filled.length > 0 && (!quote || !!quoteErr)}
-          title={linked && !quote ? 'Waiting for the return value from the original bill' : undefined}>
+          disabled={serverQuoted && filled.length > 0 && (!quote || !!quoteErr)}
+          title={serverQuoted && filled.length > 0 && !quote ? (quoteErr || 'Waiting for the return value from the server') : undefined}>
           <Icon.save /> Save Return</button></>}>
       <p className="small muted" style={{ marginBottom: 12 }}>
         The original bill is not changed. This creates a separate document dated when the
@@ -318,7 +349,7 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
             {lines.map((l, i) => {
               const net = num(l.net_wt) || Math.max(0, num(l.gross_wt) - num(l.stone_wt))
               const q = quoteFor.get(l)
-              const amt = linked
+              const amt = serverQuoted
                 ? (q ? num(q.goods) + num(q.making) : 0)
                 : net * num(l.rate_per_gm) + (isSale ? net * num(l.mkg_per_gm) : 0)
               const tagLocked = !!l.tag_stock_id
@@ -339,15 +370,17 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
                     title={tagLocked ? 'Tagged piece comes back whole' : 'Pieces coming back (coins and other counted items)'}
                     onChange={(e) => setLine(i, { qty: e.target.value })} /></td>
                   <td><input className="right" readOnly={wtReadOnly} title={wtTitle}
-                    value={linked && q && l.is_counted_metal ? q.gross_wt : l.gross_wt}
+                    value={(linked || linkedPurchase) && q && l.is_counted_metal ? q.gross_wt : l.gross_wt}
                     onChange={(e) => setLine(i, { gross_wt: e.target.value, net_wt: e.target.value })} /></td>
                   <td><input className="right" readOnly={wtReadOnly} title={wtTitle}
-                    value={linked && q && l.is_counted_metal ? (q.stone_wt ?? l.stone_wt) : l.stone_wt}
+                    value={(linked || linkedPurchase) && q && l.is_counted_metal ? (q.stone_wt ?? l.stone_wt) : l.stone_wt}
                     onChange={(e) => setLine(i, { stone_wt: e.target.value })} /></td>
                   <td><input className="right" readOnly={wtReadOnly} title={wtTitle}
-                    value={linked && q && l.is_counted_metal ? q.net_wt : l.net_wt}
+                    value={(linked || linkedPurchase) && q && l.is_counted_metal ? q.net_wt : l.net_wt}
                     onChange={(e) => setLine(i, { net_wt: e.target.value })} /></td>
-                  <td><input className="right" value={l.purity}
+                  <td><input className="right" readOnly={countedLocked}
+                    title={countedLocked ? 'Taken from the original bill' : undefined}
+                    value={(linked || linkedPurchase) && q && l.is_counted_metal ? q.purity : l.purity}
                     onChange={(e) => setLine(i, { purity: e.target.value })} /></td>
                   <td><input className="right" value={l.rate_per_gm} readOnly={linked}
                     title={linked ? 'Taken from the original bill' : undefined}
@@ -405,6 +438,9 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
           {linked && quote && quote.fine_back > 0 && goods === 0 && (
             <div className="small muted">Metal back to khata {wt(quote.fine_back)} g fine</div>
           )}
+          {!isSale && quote && quote.fine_out > 0 && (
+            <div className="small muted">Metal out {wt(quote.fine_out)} g fine ({quote.metal})</div>
+          )}
           {isSale && (
             <div className="small muted">
               {f.party_id
@@ -412,7 +448,7 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
                 : 'Walk-in return: refund in full across cash and/or bank.'}
             </div>
           )}
-          {linked && quoteErr && <div className="small" style={{ color: 'var(--danger, #b42318)' }}>{quoteErr}</div>}
+          {serverQuoted && quoteErr && <div className="small" style={{ color: 'var(--danger, #b42318)' }}>{quoteErr}</div>}
           <div className="strong" style={{ fontSize: 16 }}>
             {isSale ? 'Credit to customer' : 'Debit to supplier'} ₹{money(totalAmt)}
           </div>

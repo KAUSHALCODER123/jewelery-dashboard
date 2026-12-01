@@ -5131,16 +5131,83 @@ const saleReturn = {
   },
 }
 
+function purchaseReturnNeedsReconcile(db, pr) {
+  if (!pr || !pr.id) return false
+  const items = db.prepare(`SELECT * FROM purchase_return_item WHERE return_id = ? ORDER BY line_no`).all(pr.id)
+  const counted = items.filter((r) => isCountedMetalItem(db, r.item_id))
+  if (!counted.length) return false
+
+  // Pre-R5.6 builds also subtracted counted fine from the untagged pool.
+  const expectedUntagged = calc.r3(items
+    .filter((r) => !isNonMetalLooseItem(db, r.item_id) && !isCountedMetalItem(db, r.item_id))
+    .reduce((s, r) => s + num(r.final_wt), 0))
+  const actualUntagged = calc.r3(num(db.prepare(
+    `SELECT COALESCE(SUM(fine_wt), 0) f FROM loose_stock
+     WHERE doc_type = 'PURRET' AND doc_id = ? AND direction = 'OUT' AND is_tagged = 0`
+  ).get(pr.id)?.f))
+  if (Math.abs(actualUntagged - expectedUntagged) > 0.0005) return true
+
+  if (!pr.against_purchase_id) return false
+  const origLines = db.prepare(`SELECT * FROM purchase_item WHERE purchase_id = ? ORDER BY line_no`).all(pr.against_purchase_id)
+  const allRets = db.prepare(
+    `SELECT r.id AS ret_id, ri.* FROM purchase_return_item ri
+     JOIN purchase_return r ON r.id = ri.return_id
+     WHERE r.against_purchase_id = ? ORDER BY r.id, ri.line_no`
+  ).all(pr.against_purchase_id)
+  const byIdentity = (r, s) => (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)
+  const origFor = (r) => num(r.purchase_line_no) > 0
+    ? origLines.filter((s) => s.line_no === num(r.purchase_line_no) && s.direction !== 'OUT')
+    : origLines.filter((s) => s.direction !== 'OUT' && byIdentity(r, s))
+
+  for (const ri of counted) {
+    const candidates = origFor(ri)
+    if (candidates.length !== 1) continue
+    const orig = candidates[0]
+    const origQty = num(orig.qty), origNet = num(orig.net_wt)
+    if (!(origQty > 0 && origNet > 0)) continue
+    let prevQty = 0, prevExpGross = 0, prevExpNet = 0, prevExpFine = 0
+    const origFine = calc.fineWeight(origNet, orig.purity)
+    for (const other of allRets) {
+      const f = origFor(other)
+      if (f.length !== 1 || f[0].id !== orig.id) continue
+      if (other.ret_id === pr.id && other.line_no === ri.line_no) {
+        const cumQty = prevQty + num(ri.qty)
+        const k = Math.min(1, cumQty / origQty)
+        const expGross = calc.r3(Math.max(0, calc.r3(num(orig.gross_wt) * k) - prevExpGross))
+        const expNet = calc.r3(Math.max(0, calc.r3(origNet * k) - prevExpNet))
+        const expFine = calc.r3(Math.max(0, calc.r3(origFine * k) - prevExpFine))
+        if (Math.abs(num(ri.gross_wt) - expGross) > 0.0005 ||
+            Math.abs(num(ri.net_wt) - expNet) > 0.0005 ||
+            Math.abs(num(ri.final_wt) - expFine) > 0.0005) {
+          return true
+        }
+        break
+      }
+      prevQty += num(other.qty)
+      const kPrev = Math.min(1, prevQty / origQty)
+      const nextGross = calc.r3(num(orig.gross_wt) * kPrev)
+      const nextNet = calc.r3(origNet * kPrev)
+      const nextFine = calc.r3(origFine * kPrev)
+      prevExpGross = nextGross
+      prevExpNet = nextNet
+      prevExpFine = nextFine
+    }
+  }
+  return false
+}
+
 const purchaseReturn = {
   list: ({ from, to, search } = {}) => {
+    const db = get()
     const clauses = []
     if (from) clauses.push(`return_date >= @from`)
     if (to) clauses.push(`return_date <= @to`)
     if (search) clauses.push(`(return_no LIKE '%'||@search||'%' OR party_name LIKE '%'||@search||'%')`)
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
-    return get()
+    return db
       .prepare(`SELECT * FROM purchase_return ${where} ORDER BY return_date DESC, id DESC LIMIT 500`)
       .all({ from: from ?? '', to: to ?? '', search: search ?? '' })
+      .map((r) => ({ ...r, needs_reconcile: purchaseReturnNeedsReconcile(db, r) ? 1 : 0 }))
   },
 
   read: ({ id }) => {
@@ -5149,8 +5216,15 @@ const purchaseReturn = {
     if (!head) return null
     head.items = db
       .prepare(`SELECT * FROM purchase_return_item WHERE return_id = ? ORDER BY line_no`).all(id)
+    head.needs_reconcile = purchaseReturnNeedsReconcile(db, head) ? 1 : 0
     return head
   },
+
+  /**
+   * What a purchase return is worth, computed by the same code that saves it, so
+   * the screen displays the normalized weights and debit-note total before save.
+   */
+  quote: (p) => purchaseReturn.save({ ...p, quoteOnly: true }),
 
   save: (p) => {
     const db = get()
@@ -5202,21 +5276,37 @@ const purchaseReturn = {
               }
               const k = cumPieces / origQty
               const origFine = calc.fineWeight(origNet, orig.purity)
+              const gross_wt = calc.r3(Math.max(0, calc.r3(num(orig.gross_wt) * k) - sumPrior('gross_wt')))
+              const stone_wt = calc.r3(Math.max(0, calc.r3(num(orig.stone_wt) * k) - sumPrior('stone_wt')))
+              const net_wt = calc.r3(Math.max(0, calc.r3(origNet * k) - sumPrior('net_wt')))
+              if (gross_wt <= 0 || net_wt <= 0) {
+                throw new Error(
+                  `Line ${i + 1}: previous return(s) on this purchase already used all ${origNet} g of weight. ` +
+                  `Reconcile the earlier purchase return as owner before returning the remaining ${pieces} pc(s).`
+                )
+              }
               l = {
                 ...l,
                 item_id: orig.item_id,
                 item_name: orig.item_name,
                 purchase_line_no: orig.line_no,
                 qty: pieces,
-                gross_wt: calc.r3(Math.max(0, calc.r3(num(orig.gross_wt) * k) - sumPrior('gross_wt'))),
-                stone_wt: calc.r3(Math.max(0, calc.r3(num(orig.stone_wt) * k) - sumPrior('stone_wt'))),
-                net_wt: calc.r3(Math.max(0, calc.r3(origNet * k) - sumPrior('net_wt'))),
+                gross_wt,
+                stone_wt,
+                net_wt,
                 purity: num(orig.purity),
                 wastage_pct: num(orig.wastage_pct),
                 rate_per_gm: num(l.rate_per_gm) > 0 ? num(l.rate_per_gm) : num(orig.rate),
                 counted_fine: calc.r3(Math.max(0, calc.r3(origFine * k) - sumPrior('final_wt'))),
               }
             }
+          } else if (!(num(l.gross_wt) > 0)) {
+            throw new Error(`Line ${i + 1}: enter both pieces and weight for this item.`)
+          }
+        } else if (h.against_purchase_id && l.wastage_pct == null) {
+          const candidates = origFor(l)
+          if (candidates.length === 1) {
+            l = { ...l, wastage_pct: num(candidates[0].wastage_pct) }
           }
         }
         return purchaseReturnLine(l, origMetal || h.metal)
@@ -5227,6 +5317,31 @@ const purchaseReturn = {
       const gst_pct = num(h.gst_pct)
       const gst_amount = calc.r2(bill_amount * (gst_pct / 100))
       const total_amount = calc.r2(bill_amount + gst_amount)
+      if (p.quoteOnly) {
+        return {
+          lines: lines.map((l) => ({
+            item_id: l.item_id ?? null,
+            item_name: l.item_name,
+            purchase_line_no: num(l.purchase_line_no) || null,
+            qty: num(l.qty),
+            gross_wt: calc.r3(num(l.gross_wt)),
+            stone_wt: calc.r3(num(l.stone_wt)),
+            net_wt: calc.r3(num(l.net_wt)),
+            purity: num(l.purity),
+            wastage_pct: num(l.wastage_pct),
+            fine_wt: num(l.final_wt),
+            rate_per_gm: num(l.rate_per_gm),
+            goods: num(l.total_amount),
+          })),
+          metal: origMetal || h.metal || 'Gold',
+          goods_amount,
+          gst_pct,
+          gst_amount,
+          bill_amount,
+          total_amount,
+          fine_out: calc.r3(lines.reduce((s, l) => s + num(l.final_wt), 0)),
+        }
+      }
       const received_amount = Math.max(0, num(h.received_amount))
       // Same rule as the purchase: a debit note needs a supplier's khata to sit on.
       if (!h.party_id && Math.abs(total_amount - received_amount) >= 0.005) {
@@ -5361,6 +5476,39 @@ const purchaseReturn = {
 
       lotsOk()
       return { id, return_no }
+    })
+    return tx()
+  },
+
+  reconcile: ({ id }) => {
+    const actor = require('./auth.cjs').session.require('manage_settings')
+    const db = get()
+    const tx = db.transaction(() => {
+      const before = purchaseReturn.read({ id })
+      if (!before) throw new Error('Purchase return not found.')
+      require('./doclock.cjs').assertOpen(before.return_date)
+      purchaseReturn.save({
+        head: before,
+        items: (before.items || []).map((l) => ({ ...l })),
+      })
+      const after = purchaseReturn.read({ id })
+      require('./audit.cjs').recordStrict(db, {
+        actor: actor.username,
+        operation: 'reconcile',
+        entity: 'purchase_return',
+        entity_id: id,
+        business_date: before.return_date,
+        reason: 'Reconcile historical counted purchase return',
+        before,
+        after,
+      })
+      return {
+        id,
+        return_no: before.return_no,
+        before,
+        after,
+        needs_reconcile: after.needs_reconcile,
+      }
     })
     return tx()
   },
