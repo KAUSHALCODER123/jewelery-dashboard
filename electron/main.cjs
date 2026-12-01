@@ -93,8 +93,12 @@ function sweepSharedBills() {
   for (const p of stale) { try { fs.unlinkSync(p) } catch { /* leave it to Windows */ } }
 }
 
+const singleInstance = app.requestSingleInstanceLock()
+if (!singleInstance) app.quit()
 app.whenReady().then(() => {
+  if (!singleInstance) return
   db.open(app.getPath('userData'))
+  waBroadcast.recover()
   bootstrap()          // creates the default owner on a fresh database
   initDrive(app.getPath('userData'))
   backupScheduler = createBackupScheduler({ userData: app.getPath('userData'), db, gdrive })
