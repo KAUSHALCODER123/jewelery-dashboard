@@ -227,6 +227,7 @@ const KEEP_TABLES = [
   'audit_event',
 ]
 const CLEAR_TABLES = [
+  'wa_broadcast_recipient', 'wa_broadcast',
   'sale', 'sale_item', 'sale_urd', 'sale_payment', 'sale_metal',
   'sale_return', 'sale_return_item',
   'purchase', 'purchase_item', 'purchase_item_allocation', 'purchase_return', 'purchase_return_item',
