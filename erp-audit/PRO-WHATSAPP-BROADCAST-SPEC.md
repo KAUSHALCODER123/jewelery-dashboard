@@ -70,3 +70,10 @@ Webhooks / delivery receipts / STOP auto-handling, two-way chat, scheduling, mul
 
 ## Sending route (Dec 2026)
 Offers are sent through Meta's **Marketing Messages API** (`POST /{phone-number-id}/marketing_messages`, same body and response as `/messages`). Meta ends marketing templates on the plain Cloud API route on **13 Oct 2027** (sends will error). Vendor setup gains one step: complete Marketing Messages API onboarding for the business in Meta Business Manager. Errors 131062/131063 stop the run with the setup message. Default Graph API version v27.0 (Meta announcement 4 Nov 2026).
+
+## Contract v3 (after Sol re-review 2 — supersedes conflicting parts above)
+- `waBroadcast:start({ imagePath, message, recipients: [{ id, phone }] /* the exact confirmed preview rows, phone = canonical +E.164 shown */, clientKey })` → `{ broadcastId }`. A recipient whose current canonical number differs from the confirmed `phone`, or who lost permission, is queued as SKIPPED with the reason. Same clientKey → the SAME broadcast (the UI retries start with the same key after a lost/failed IPC response; no new key until the owner starts a different offer).
+- New statuses: `ARCHIVED` broadcast status = history only (restored from a backup, or a legacy queue that could not be reconciled); no Continue/Retry/Resend. Recipient status `OPTED_OUT` = Meta reported a marketing opt-out (131050); never retried, consent turned off.
+- `waBroadcast:status` totals add `unknown` and `skipped`.
+- `waBroadcast:test` returns `{ ok: true, messageId }` only for a real `wamid.` id; sends with `product_policy: "STRICT"` like broadcasts.
+- `app:edition` is also shown on the Login screen (sign-in and first-run password change).
