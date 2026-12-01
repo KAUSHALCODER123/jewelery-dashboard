@@ -5235,261 +5235,9 @@ const purchaseReturn = {
    * What a purchase return is worth, computed by the same code that saves it, so
    * the screen displays the normalized weights and debit-note total before save.
    */
-  quote: (p) => purchaseReturn.save({ ...p, quoteOnly: true }),
+  quote: (p) => savePurchaseReturn({ ...p, quoteOnly: true }),
 
-  save: (p) => {
-    const db = get()
-    const tx = db.transaction(() => {
-      const h = p.head || {}
-      if ((p.items || []).some(r => num(r.qty) < 0 || num(r.net_wt) < 0 || num(r.gross_wt) < 0 || num(r.stone_wt) < 0)) {
-        throw new Error('Quantities and weights on a return cannot be negative.')
-      }
-      const origPur = h.against_purchase_id
-        ? db.prepare(`SELECT * FROM purchase WHERE id = ?`).get(h.against_purchase_id)
-        : null
-      const origMetal = origPur?.metal || null
-      const origLines = h.against_purchase_id
-        ? db.prepare(`SELECT * FROM purchase_item WHERE purchase_id = ? ORDER BY line_no`).all(h.against_purchase_id)
-        : []
-      const previous = h.against_purchase_id
-        ? db.prepare(`SELECT ri.* FROM purchase_return_item ri JOIN purchase_return r ON r.id = ri.return_id
-            WHERE r.against_purchase_id = ? AND r.id != ?`).all(h.against_purchase_id, h.id || 0)
-        : []
-      const byIdentity = (r, s) => (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)
-      const origFor = (r) => num(r.purchase_line_no) > 0
-        ? origLines.filter(s => s.line_no === num(r.purchase_line_no) && s.direction !== 'OUT')
-        : origLines.filter(s => s.direction !== 'OUT' && byIdentity(r, s))
-      const usedOrig = new Set()
-
-      const lines = (p.items || []).map((raw, i) => {
-        const is_loose = isNonMetalLooseItem(db, raw.item_id) ? 1 : 0
-        const is_counted_metal = isCountedMetalItem(db, raw.item_id) ? 1 : 0
-        let l = { ...raw, is_loose, is_counted_metal }
-        if (is_counted_metal) {
-          const pieces = num(l.qty)
-          if (!(pieces > 0) || Math.abs(pieces - Math.round(pieces)) > 1e-9) {
-            throw new Error(`Line ${i + 1}: enter how many pieces are going back (whole pieces).`)
-          }
-          if (h.against_purchase_id) {
-            const candidates = origFor(l)
-            if (candidates.length !== 1 || usedOrig.has(candidates[0]?.id)) {
-              throw new Error(`Line ${i + 1}: cannot match this item to one line on the original purchase — pick the line from the purchase.`)
-            }
-            const orig = candidates[0]
-            usedOrig.add(orig.id)
-            const prior = previous.filter(r => { const f = origFor(r); return f.length === 1 && f[0].id === orig.id })
-            const sumPrior = (f) => prior.reduce((n, r) => n + num(r[f]), 0)
-            const origQty = num(orig.qty), origNet = num(orig.net_wt)
-            if (origQty > 0 && origNet > 0) {
-              const cumPieces = pieces + sumPrior('qty')
-              if (cumPieces > origQty + 0.000001) {
-                throw new Error(`Line ${i + 1}: the quantity exceeds what remains from the purchase.`)
-              }
-              const k = cumPieces / origQty
-              const origFine = calc.fineWeight(origNet, orig.purity)
-              const gross_wt = calc.r3(Math.max(0, calc.r3(num(orig.gross_wt) * k) - sumPrior('gross_wt')))
-              const stone_wt = calc.r3(Math.max(0, calc.r3(num(orig.stone_wt) * k) - sumPrior('stone_wt')))
-              const net_wt = calc.r3(Math.max(0, calc.r3(origNet * k) - sumPrior('net_wt')))
-              if (gross_wt <= 0 || net_wt <= 0) {
-                throw new Error(
-                  `Line ${i + 1}: previous return(s) on this purchase already used all ${origNet} g of weight. ` +
-                  `Reconcile the earlier purchase return as owner before returning the remaining ${pieces} pc(s).`
-                )
-              }
-              l = {
-                ...l,
-                item_id: orig.item_id,
-                item_name: orig.item_name,
-                purchase_line_no: orig.line_no,
-                qty: pieces,
-                gross_wt,
-                stone_wt,
-                net_wt,
-                purity: num(orig.purity),
-                wastage_pct: num(orig.wastage_pct),
-                rate_per_gm: num(l.rate_per_gm) > 0 ? num(l.rate_per_gm) : num(orig.rate),
-                counted_fine: calc.r3(Math.max(0, calc.r3(origFine * k) - sumPrior('final_wt'))),
-              }
-            }
-          } else if (!(num(l.gross_wt) > 0)) {
-            throw new Error(`Line ${i + 1}: enter both pieces and weight for this item.`)
-          }
-        } else if (h.against_purchase_id && l.wastage_pct == null) {
-          const candidates = origFor(l)
-          if (candidates.length === 1) {
-            l = { ...l, wastage_pct: num(candidates[0].wastage_pct) }
-          }
-        }
-        return purchaseReturnLine(l, origMetal || h.metal)
-      })
-
-      const goods_amount = calc.r2(lines.reduce((s, l) => s + num(l.total_amount), 0))
-      const bill_amount = goods_amount
-      const gst_pct = num(h.gst_pct)
-      const gst_amount = calc.r2(bill_amount * (gst_pct / 100))
-      const total_amount = calc.r2(bill_amount + gst_amount)
-      if (p.quoteOnly) {
-        return {
-          lines: lines.map((l) => ({
-            item_id: l.item_id ?? null,
-            item_name: l.item_name,
-            purchase_line_no: num(l.purchase_line_no) || null,
-            qty: num(l.qty),
-            gross_wt: calc.r3(num(l.gross_wt)),
-            stone_wt: calc.r3(num(l.stone_wt)),
-            net_wt: calc.r3(num(l.net_wt)),
-            purity: num(l.purity),
-            wastage_pct: num(l.wastage_pct),
-            fine_wt: num(l.final_wt),
-            rate_per_gm: num(l.rate_per_gm),
-            goods: num(l.total_amount),
-          })),
-          metal: origMetal || h.metal || 'Gold',
-          goods_amount,
-          gst_pct,
-          gst_amount,
-          bill_amount,
-          total_amount,
-          fine_out: calc.r3(lines.reduce((s, l) => s + num(l.final_wt), 0)),
-        }
-      }
-      const received_amount = Math.max(0, num(h.received_amount))
-      // Same rule as the purchase: a debit note needs a supplier's khata to sit on.
-      if (!h.party_id && Math.abs(total_amount - received_amount) >= 0.005) {
-        throw new Error(
-          `This return is worth ₹${total_amount.toFixed(2)}. Select the supplier to put it on ` +
-          'their khata, or take the full amount back now.'
-        )
-      }
-
-      let id = h.id
-      let return_no = h.return_no
-      const lotsOk = id ? guardLooseLots(db, 'PURRET', id) : () => {}
-      if (id) {
-        clearPostings(db, 'PURRET', id)
-        db.prepare(`DELETE FROM purchase_return_item WHERE return_id = ?`).run(id)
-      } else {
-        return_no = nextDocNo('PURRET', h.prefix || 'PR')
-      }
-
-      // The returned metal follows the original purchase's metal; failing that,
-      // whatever the caller passed, else Gold.
-      const row = {
-        manual_no: '', party_name: '', against_purchase_id: null, against_invoice_no: '',
-        reason: '', ...h, metal: origMetal || h.metal || 'Gold',
-        prefix: h.prefix || 'PR', return_no,
-        return_date: h.return_date || today(),
-        goods_amount, gst_pct, gst_amount, bill_amount, total_amount, received_amount,
-      }
-
-      if (id) {
-        db.prepare(
-          `UPDATE purchase_return SET manual_no=@manual_no, return_date=@return_date,
-           party_id=@party_id, party_name=@party_name, metal=@metal,
-           against_purchase_id=@against_purchase_id,
-           against_invoice_no=@against_invoice_no, reason=@reason, goods_amount=@goods_amount,
-           gst_pct=@gst_pct, gst_amount=@gst_amount, bill_amount=@bill_amount,
-           total_amount=@total_amount, received_amount=@received_amount WHERE id=@id`
-        ).run(row)
-      } else {
-        id = db.prepare(
-          `INSERT INTO purchase_return (prefix, return_no, manual_no, return_date, party_id,
-           party_name, metal, against_purchase_id, against_invoice_no, reason, goods_amount,
-           gst_pct, gst_amount, bill_amount, total_amount, received_amount)
-           VALUES (@prefix,@return_no,@manual_no,@return_date,@party_id,@party_name,@metal,
-           @against_purchase_id,@against_invoice_no,@reason,@goods_amount,@gst_pct,
-           @gst_amount,@bill_amount,@total_amount,@received_amount)`
-        ).run(row).lastInsertRowid
-      }
-
-      const insItem = db.prepare(
-        `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt,
-         stone_wt, net_wt, purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
-         VALUES (@return_id,@line_no,@item_id,@item_name,@qty,@gross_wt,@stone_wt,@net_wt,@purity,
-         @final_wt,@rate_per_gm,@total_amount,@purchase_line_no)`
-      )
-      let fineOut = 0
-      lines.forEach((l, i) => {
-        insItem.run({
-          item_id: null, item_name: '', qty: 0, gross_wt: 0, stone_wt: 0, purity: 0,
-          rate_per_gm: 0, ...l, return_id: id, line_no: i + 1,
-          purchase_line_no: num(l.purchase_line_no) || null,
-        })
-        // Beads going back to the supplier leave the lot by weight. There is no
-        // tag to retire, so this row IS the stock movement — and the shop cannot
-        // send back more than it is holding.
-        if (isLooseItem(db, l.item_id)) {
-          const onHand = looseOnHand(db, l.item_id)
-          if (num(l.gross_wt) > onHand) {
-            throw new Error(
-              `Line ${i + 1}: only ${onHand} g of ${l.item_name || 'this item'} is in stock — ` +
-              `the return sends back ${num(l.gross_wt)} g.`
-            )
-          }
-          postItemStock(db, {
-            item_id: l.item_id, gross_wt: num(l.gross_wt), qty: num(l.qty),
-            rate: num(l.rate_per_gm), amount: num(l.total_amount),
-            doc_type: 'PURRET', doc_id: id, doc_no: return_no, direction: 'OUT',
-            entry_date: row.return_date,
-          })
-          postCountedMetalStock(db, { ...l, counted_fine: l.final_wt, doc_type: 'PURRET', doc_id: id, doc_no: return_no,
-            direction: 'OUT', entry_date: row.return_date })
-        }
-        fineOut += num(l.final_wt)
-      })
-
-      // Stock: untagged metal leaves the untagged pool. Loose beads have no metal
-      // and counted-metal lots are already posted to the tagged bucket above.
-      const metalLines = lines.filter((l) => !l.is_loose && !l.is_counted_metal)
-      const untaggedFineOut = calc.r3(metalLines.reduce((s, l) => s + num(l.final_wt), 0))
-      if (untaggedFineOut > 0) {
-        db.prepare(
-          `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no,
-           direction, entry_date) VALUES (?,?,?,?,'PURRET',?,?,'OUT',?)`
-        ).run(
-          row.metal,
-          calc.r3(metalLines.reduce((s, l) => s + num(l.gross_wt), 0)),
-          calc.r3(metalLines.reduce((s, l) => s + num(l.net_wt), 0)),
-          untaggedFineOut, id, return_no, row.return_date
-        )
-      }
-
-      if (row.party_id) {
-        // Money: we owe the supplier less.
-        if (total_amount !== 0) {
-          postLedger(db, {
-            entry_date: row.return_date, party_id: row.party_id, doc_type: 'PURRET',
-            doc_id: id, doc_no: return_no, manual_no: row.manual_no,
-            particulars: 'Purchase Return', debit: total_amount,
-          })
-        }
-        if (received_amount > 0) {
-          postLedger(db, {
-            entry_date: row.return_date, party_id: row.party_id, doc_type: 'PURRET',
-            doc_id: id, doc_no: return_no, particulars: 'Cash Account', credit: received_amount,
-          })
-        }
-        // Metal: it went back to them.
-        if (fineOut > 0) {
-          db.prepare(
-            `INSERT INTO metal_entry (entry_date, party_id, metal, doc_type, doc_id, doc_no,
-             particulars, fine_in, fine_out) VALUES (?,?,?,'PURRET',?,?,?,0,?)`
-          ).run(row.return_date, row.party_id, row.metal, id, return_no, 'Purchase Return', calc.r3(fineOut))
-        }
-      }
-      if (received_amount > 0) {
-        postLedger(db, {
-          entry_date: row.return_date, account_id: accountIdByName(db, 'Cash Account'),
-          doc_type: 'PURRET', doc_id: id, doc_no: return_no,
-          particulars: row.party_name || 'Purchase Return', debit: received_amount,
-        })
-      }
-
-      lotsOk()
-      return { id, return_no }
-    })
-    return tx()
-  },
+  save: (p) => savePurchaseReturn(p),
 
   reconcile: ({ id }) => {
     const actor = require('./auth.cjs').session.require('manage_settings')
@@ -5497,22 +5245,39 @@ const purchaseReturn = {
     const tx = db.transaction(() => {
       const target = purchaseReturn.read({ id })
       if (!target) throw new Error('Purchase return not found.')
-      const seqIds = target.against_purchase_id
-        ? db.prepare(
-            `SELECT r.id
-             FROM purchase_return r
-             WHERE r.against_purchase_id = ?
-               AND (
-                 r.id = ?
-                 OR EXISTS (
-                   SELECT 1 FROM purchase_return_item ri
-                   JOIN item it ON it.id = ri.item_id
-                   WHERE ri.return_id = r.id AND it.stock_mode = 'LOOSE_QTY_WT'
-                 )
-               )
-             ORDER BY r.id`
-          ).all(target.against_purchase_id, id).map((r) => r.id)
-        : [id]
+      const targetCountedIds = new Set(
+        (target.items || []).filter((l) => isCountedMetalItem(db, l.item_id)).map((l) => l.item_id)
+      )
+      let seqIds = [id]
+      if (target.against_purchase_id && targetCountedIds.size > 0) {
+        const allOnPur = db.prepare(
+          `SELECT id FROM purchase_return WHERE against_purchase_id = ? ORDER BY id`
+        ).all(target.against_purchase_id).map((r) => r.id)
+        const retItems = new Map(allOnPur.map((rid) => [
+          rid,
+          new Set(
+            db.prepare(`SELECT item_id FROM purchase_return_item WHERE return_id = ?`).all(rid)
+              .map((r) => r.item_id)
+              .filter((itemId) => isCountedMetalItem(db, itemId))
+          ),
+        ]))
+        const coupledItems = new Set(targetCountedIds)
+        let added = true
+        while (added) {
+          added = false
+          for (const rid of allOnPur) {
+            const items = retItems.get(rid)
+            if ([...items].some((itemId) => coupledItems.has(itemId))) {
+              for (const itemId of items) {
+                if (!coupledItems.has(itemId)) { coupledItems.add(itemId); added = true }
+              }
+            }
+          }
+        }
+        seqIds = allOnPur.filter(
+          (rid) => rid === id || [...retItems.get(rid)].some((itemId) => coupledItems.has(itemId))
+        )
+      }
       const beforeList = seqIds.map((rid) => purchaseReturn.read({ id: rid })).filter(Boolean)
       for (const b of beforeList) {
         require('./doclock.cjs').assertOpen(b.return_date)
@@ -5525,10 +5290,10 @@ const purchaseReturn = {
         db.prepare(`DELETE FROM purchase_return_item WHERE return_id = ?`).run(b.id)
       }
       for (const b of beforeList) {
-        purchaseReturn.save({
+        savePurchaseReturn({
           head: b,
           items: (b.items || []).map((l) => ({ ...l })),
-        })
+        }, { reconciling: true })
       }
       const afterById = new Map()
       for (const b of beforeList) {
@@ -5575,6 +5340,272 @@ const purchaseReturn = {
     })
     return tx()
   },
+}
+
+function savePurchaseReturn(p, { reconciling = false } = {}) {
+  const db = get()
+  const tx = db.transaction(() => {
+    const h = p.head || {}
+    if ((p.items || []).some(r => num(r.qty) < 0 || num(r.net_wt) < 0 || num(r.gross_wt) < 0 || num(r.stone_wt) < 0)) {
+      throw new Error('Quantities and weights on a return cannot be negative.')
+    }
+    const origPur = h.against_purchase_id
+      ? db.prepare(`SELECT * FROM purchase WHERE id = ?`).get(h.against_purchase_id)
+      : null
+    const origMetal = origPur?.metal || null
+    const origLines = h.against_purchase_id
+      ? db.prepare(`SELECT * FROM purchase_item WHERE purchase_id = ? ORDER BY line_no`).all(h.against_purchase_id)
+      : []
+    const previous = h.against_purchase_id
+      ? db.prepare(`SELECT ri.* FROM purchase_return_item ri JOIN purchase_return r ON r.id = ri.return_id
+          WHERE r.against_purchase_id = ? AND r.id != ?`).all(h.against_purchase_id, h.id || 0)
+      : []
+    const byIdentity = (r, s) => (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)
+    const origFor = (r) => num(r.purchase_line_no) > 0
+      ? origLines.filter(s => s.line_no === num(r.purchase_line_no) && s.direction !== 'OUT')
+      : origLines.filter(s => s.direction !== 'OUT' && byIdentity(r, s))
+    const usedOrig = new Set()
+
+    const lines = (p.items || []).map((raw, i) => {
+      const is_loose = isNonMetalLooseItem(db, raw.item_id) ? 1 : 0
+      const is_counted_metal = isCountedMetalItem(db, raw.item_id) ? 1 : 0
+      let l = { ...raw, is_loose, is_counted_metal }
+      if (is_counted_metal) {
+        const pieces = num(l.qty)
+        if (!(pieces > 0) || Math.abs(pieces - Math.round(pieces)) > 1e-9) {
+          throw new Error(`Line ${i + 1}: enter how many pieces are going back (whole pieces).`)
+        }
+        if (h.against_purchase_id) {
+          const candidates = origFor(l)
+          if (candidates.length !== 1 || usedOrig.has(candidates[0]?.id)) {
+            throw new Error(`Line ${i + 1}: cannot match this item to one line on the original purchase — pick the line from the purchase.`)
+          }
+          const orig = candidates[0]
+          usedOrig.add(orig.id)
+          const prior = previous.filter(r => { const f = origFor(r); return f.length === 1 && f[0].id === orig.id })
+          if (!reconciling) {
+            const priorRetIds = [...new Set(prior.map((r) => r.return_id).filter(Boolean))]
+            const blockedNo = priorRetIds
+              .map((rid) => purchaseReturn.read({ id: rid }))
+              .find((pr) => pr && pr.needs_reconcile)?.return_no
+            if (blockedNo) {
+              throw new Error(
+                `Line ${i + 1}: earlier return ${blockedNo} on this purchase needs reconciliation first. ` +
+                `Reconcile the earlier purchase return as owner before returning any more pieces.`
+              )
+            }
+          }
+          const sumPrior = (f) => prior.reduce((n, r) => n + num(r[f]), 0)
+          const origQty = num(orig.qty), origNet = num(orig.net_wt)
+          if (origQty > 0 && origNet > 0) {
+            const cumPieces = pieces + sumPrior('qty')
+            if (cumPieces > origQty + 0.000001) {
+              throw new Error(`Line ${i + 1}: the quantity exceeds what remains from the purchase.`)
+            }
+            const k = cumPieces / origQty
+            const origFine = calc.fineWeight(origNet, orig.purity)
+            const gross_wt = calc.r3(Math.max(0, calc.r3(num(orig.gross_wt) * k) - sumPrior('gross_wt')))
+            const stone_wt = calc.r3(Math.max(0, calc.r3(num(orig.stone_wt) * k) - sumPrior('stone_wt')))
+            const net_wt = calc.r3(Math.max(0, calc.r3(origNet * k) - sumPrior('net_wt')))
+            if (gross_wt <= 0 || net_wt <= 0) {
+              throw new Error(
+                `Line ${i + 1}: previous return(s) on this purchase already used all ${origNet} g of weight. ` +
+                `Reconcile the earlier purchase return as owner before returning the remaining ${pieces} pc(s).`
+              )
+            }
+            l = {
+              ...l,
+              item_id: orig.item_id,
+              item_name: orig.item_name,
+              purchase_line_no: orig.line_no,
+              qty: pieces,
+              gross_wt,
+              stone_wt,
+              net_wt,
+              purity: num(orig.purity),
+              wastage_pct: num(orig.wastage_pct),
+              rate_per_gm: num(l.rate_per_gm) > 0 ? num(l.rate_per_gm) : num(orig.rate),
+              counted_fine: calc.r3(Math.max(0, calc.r3(origFine * k) - sumPrior('final_wt'))),
+            }
+          }
+        } else if (!(num(l.gross_wt) > 0)) {
+          throw new Error(`Line ${i + 1}: enter both pieces and weight for this item.`)
+        }
+      } else if (h.against_purchase_id && l.wastage_pct == null) {
+        const candidates = origFor(l)
+        if (candidates.length === 1) {
+          l = { ...l, wastage_pct: num(candidates[0].wastage_pct) }
+        }
+      }
+      return purchaseReturnLine(l, origMetal || h.metal)
+    })
+
+    const goods_amount = calc.r2(lines.reduce((s, l) => s + num(l.total_amount), 0))
+    const bill_amount = goods_amount
+    const gst_pct = num(h.gst_pct)
+    const gst_amount = calc.r2(bill_amount * (gst_pct / 100))
+    const total_amount = calc.r2(bill_amount + gst_amount)
+    if (p.quoteOnly) {
+      return {
+        lines: lines.map((l) => ({
+          item_id: l.item_id ?? null,
+          item_name: l.item_name,
+          purchase_line_no: num(l.purchase_line_no) || null,
+          qty: num(l.qty),
+          gross_wt: calc.r3(num(l.gross_wt)),
+          stone_wt: calc.r3(num(l.stone_wt)),
+          net_wt: calc.r3(num(l.net_wt)),
+          purity: num(l.purity),
+          wastage_pct: num(l.wastage_pct),
+          fine_wt: num(l.final_wt),
+          rate_per_gm: num(l.rate_per_gm),
+          goods: num(l.total_amount),
+        })),
+        metal: origMetal || h.metal || 'Gold',
+        goods_amount,
+        gst_pct,
+        gst_amount,
+        bill_amount,
+        total_amount,
+        fine_out: calc.r3(lines.reduce((s, l) => s + num(l.final_wt), 0)),
+      }
+    }
+    const received_amount = Math.max(0, num(h.received_amount))
+    // Same rule as the purchase: a debit note needs a supplier's khata to sit on.
+    if (!h.party_id && Math.abs(total_amount - received_amount) >= 0.005) {
+      throw new Error(
+        `This return is worth ₹${total_amount.toFixed(2)}. Select the supplier to put it on ` +
+        'their khata, or take the full amount back now.'
+      )
+    }
+
+    let id = h.id
+    let return_no = h.return_no
+    const lotsOk = id ? guardLooseLots(db, 'PURRET', id) : () => {}
+    if (id) {
+      clearPostings(db, 'PURRET', id)
+      db.prepare(`DELETE FROM purchase_return_item WHERE return_id = ?`).run(id)
+    } else {
+      return_no = nextDocNo('PURRET', h.prefix || 'PR')
+    }
+
+    // The returned metal follows the original purchase's metal; failing that,
+    // whatever the caller passed, else Gold.
+    const row = {
+      manual_no: '', party_name: '', against_purchase_id: null, against_invoice_no: '',
+      reason: '', ...h, metal: origMetal || h.metal || 'Gold',
+      prefix: h.prefix || 'PR', return_no,
+      return_date: h.return_date || today(),
+      goods_amount, gst_pct, gst_amount, bill_amount, total_amount, received_amount,
+    }
+
+    if (id) {
+      db.prepare(
+        `UPDATE purchase_return SET manual_no=@manual_no, return_date=@return_date,
+         party_id=@party_id, party_name=@party_name, metal=@metal,
+         against_purchase_id=@against_purchase_id,
+         against_invoice_no=@against_invoice_no, reason=@reason, goods_amount=@goods_amount,
+         gst_pct=@gst_pct, gst_amount=@gst_amount, bill_amount=@bill_amount,
+         total_amount=@total_amount, received_amount=@received_amount WHERE id=@id`
+      ).run(row)
+    } else {
+      id = db.prepare(
+        `INSERT INTO purchase_return (prefix, return_no, manual_no, return_date, party_id,
+         party_name, metal, against_purchase_id, against_invoice_no, reason, goods_amount,
+         gst_pct, gst_amount, bill_amount, total_amount, received_amount)
+         VALUES (@prefix,@return_no,@manual_no,@return_date,@party_id,@party_name,@metal,
+         @against_purchase_id,@against_invoice_no,@reason,@goods_amount,@gst_pct,
+         @gst_amount,@bill_amount,@total_amount,@received_amount)`
+      ).run(row).lastInsertRowid
+    }
+
+    const insItem = db.prepare(
+      `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt,
+       stone_wt, net_wt, purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
+       VALUES (@return_id,@line_no,@item_id,@item_name,@qty,@gross_wt,@stone_wt,@net_wt,@purity,
+       @final_wt,@rate_per_gm,@total_amount,@purchase_line_no)`
+    )
+    let fineOut = 0
+    lines.forEach((l, i) => {
+      insItem.run({
+        item_id: null, item_name: '', qty: 0, gross_wt: 0, stone_wt: 0, purity: 0,
+        rate_per_gm: 0, ...l, return_id: id, line_no: i + 1,
+        purchase_line_no: num(l.purchase_line_no) || null,
+      })
+      // Beads going back to the supplier leave the lot by weight. There is no
+      // tag to retire, so this row IS the stock movement — and the shop cannot
+      // send back more than it is holding.
+      if (isLooseItem(db, l.item_id)) {
+        const onHand = looseOnHand(db, l.item_id)
+        if (num(l.gross_wt) > onHand) {
+          throw new Error(
+            `Line ${i + 1}: only ${onHand} g of ${l.item_name || 'this item'} is in stock — ` +
+            `the return sends back ${num(l.gross_wt)} g.`
+          )
+        }
+        postItemStock(db, {
+          item_id: l.item_id, gross_wt: num(l.gross_wt), qty: num(l.qty),
+          rate: num(l.rate_per_gm), amount: num(l.total_amount),
+          doc_type: 'PURRET', doc_id: id, doc_no: return_no, direction: 'OUT',
+          entry_date: row.return_date,
+        })
+        postCountedMetalStock(db, { ...l, counted_fine: l.final_wt, doc_type: 'PURRET', doc_id: id, doc_no: return_no,
+          direction: 'OUT', entry_date: row.return_date })
+      }
+      fineOut += num(l.final_wt)
+    })
+
+    // Stock: untagged metal leaves the untagged pool. Loose beads have no metal
+    // and counted-metal lots are already posted to the tagged bucket above.
+    const metalLines = lines.filter((l) => !l.is_loose && !l.is_counted_metal)
+    const untaggedFineOut = calc.r3(metalLines.reduce((s, l) => s + num(l.final_wt), 0))
+    if (untaggedFineOut > 0) {
+      db.prepare(
+        `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no,
+         direction, entry_date) VALUES (?,?,?,?,'PURRET',?,?,'OUT',?)`
+      ).run(
+        row.metal,
+        calc.r3(metalLines.reduce((s, l) => s + num(l.gross_wt), 0)),
+        calc.r3(metalLines.reduce((s, l) => s + num(l.net_wt), 0)),
+        untaggedFineOut, id, return_no, row.return_date
+      )
+    }
+
+    if (row.party_id) {
+      // Money: we owe the supplier less.
+      if (total_amount !== 0) {
+        postLedger(db, {
+          entry_date: row.return_date, party_id: row.party_id, doc_type: 'PURRET',
+          doc_id: id, doc_no: return_no, manual_no: row.manual_no,
+          particulars: 'Purchase Return', debit: total_amount,
+        })
+      }
+      if (received_amount > 0) {
+        postLedger(db, {
+          entry_date: row.return_date, party_id: row.party_id, doc_type: 'PURRET',
+          doc_id: id, doc_no: return_no, particulars: 'Cash Account', credit: received_amount,
+        })
+      }
+      // Metal: it went back to them.
+      if (fineOut > 0) {
+        db.prepare(
+          `INSERT INTO metal_entry (entry_date, party_id, metal, doc_type, doc_id, doc_no,
+           particulars, fine_in, fine_out) VALUES (?,?,?,'PURRET',?,?,?,0,?)`
+        ).run(row.return_date, row.party_id, row.metal, id, return_no, 'Purchase Return', calc.r3(fineOut))
+      }
+    }
+    if (received_amount > 0) {
+      postLedger(db, {
+        entry_date: row.return_date, account_id: accountIdByName(db, 'Cash Account'),
+        doc_type: 'PURRET', doc_id: id, doc_no: return_no,
+        particulars: row.party_name || 'Purchase Return', debit: received_amount,
+      })
+    }
+
+    lotsOk()
+    return { id, return_no }
+  })
+  return tx()
 }
 
 /* ─────────────────────── Stock Cash Settlement (SO) ───────────────────────

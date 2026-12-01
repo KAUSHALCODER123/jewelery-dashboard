@@ -531,6 +531,99 @@ app.whenReady().then(() => {
       assert.equal(ls.fine_wt, 7.328)
       api.purchaseReturn.remove({ id: r.id })
     })
+
+    check('MF2-supplier: single flagged 1pc/12g return on 3pc/24g purchase blocks quote/save of 2nd pc until owner reconciles, while independent line stays untouched', () => {
+      const { session } = require('../electron/auth.cjs')
+      const coinOther = api.item.save({
+        name: '22K Coin Other', item_type_id: g.item_type_id, item_group_id: g.id,
+        design_id: null, weight_mode: 'WEIGHT', stock_mode: 'LOOSE_QTY_WT', uom: 'PCS', hsn: '7113', image: '',
+      })
+      const m0 = api.looseStock.summary({ metal: 'Gold' })
+      const purMixed = api.purchase.save({
+        head: { prefix: 'PUR', invoice_date: '2026-08-05', party_id: supplier, party_name: 'Coin supplier', metal: 'Gold', gst_not_required: 1, amount_paid: 0 },
+        items: [
+          { item_id: coin9162, item_name: '22K Coin 9162', qty: 3, gross_wt: 24, net_wt: 24, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' },
+          { item_id: coinOther, item_name: '22K Coin Other', qty: 2, gross_wt: 10, net_wt: 10, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' },
+        ],
+      })
+      const purRow = api.purchase.read({ id: purMixed.id })
+      // Clean return on independent line coinOther (1 pc / 5 g) on a locked date
+      const prOther = api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: '2026-08-08', party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purMixed.id, gst_pct: 0 },
+        items: [{ item_id: coinOther, item_name: '22K Coin Other', qty: 1, gross_wt: 5, net_wt: 5, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      db.get().prepare(`INSERT INTO closing_session (business_date, status, approved_by) VALUES ('2026-08-08', 'LOCKED', 'admin')`).run()
+
+      // Historical 1 pc / 12 g return on coin9162 (non-zero remaining weight, still flagged)
+      const oldGoods = Math.round(12 * 91.6 * 7000 / 99.5 * 100) / 100
+      const oldFine = 10.992
+      const histId = db.get().prepare(
+        `INSERT INTO purchase_return (prefix, return_no, manual_no, return_date, party_id, party_name, metal,
+         against_purchase_id, against_invoice_no, reason, goods_amount, gst_pct, gst_amount, bill_amount, total_amount, received_amount)
+         VALUES ('PR', 'PR-ONE-12G', '', '2026-08-06', ?, 'Coin supplier', 'Gold', ?, ?, 'Pre-R5.6', ?, 0, 0, ?, ?, 0)`
+      ).run(supplier, purMixed.id, purRow.invoice_no, oldGoods, oldGoods, oldGoods).lastInsertRowid
+      db.get().prepare(
+        `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt, stone_wt, net_wt,
+         purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
+         VALUES (?, 1, ?, '22K Coin 9162', 1, 12, 0, 12, 91.6, ?, 7000, ?, NULL)`
+      ).run(histId, coin9162, oldFine, oldGoods)
+      db.get().prepare(
+        `INSERT INTO item_stock (item_id, gross_wt, qty, rate, amount, doc_type, doc_id, doc_no, direction, entry_date)
+         VALUES (?, 12, 1, 7000, ?, 'PURRET', ?, 'PR-ONE-12G', 'OUT', '2026-08-06')`
+      ).run(coin9162, oldGoods, histId)
+      for (const isTagged of [1, 0]) {
+        db.get().prepare(
+          `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no, direction, is_tagged, entry_date)
+           VALUES ('Gold', 12, 12, ?, 'PURRET', ?, 'PR-ONE-12G', 'OUT', ?, '2026-08-06')`
+        ).run(oldFine, histId, isTagged)
+      }
+      db.get().prepare(
+        `INSERT INTO ledger_entry (entry_date, party_id, doc_type, doc_id, doc_no, particulars, debit, credit)
+         VALUES ('2026-08-06', ?, 'PURRET', ?, 'PR-ONE-12G', 'Purchase Return', ?, 0)`
+      ).run(supplier, histId, oldGoods)
+      db.get().prepare(
+        `INSERT INTO metal_entry (entry_date, party_id, metal, doc_type, doc_id, doc_no, particulars, fine_in, fine_out)
+         VALUES ('2026-08-06', ?, 'Gold', 'PURRET', ?, 'PR-ONE-12G', 'Purchase Return', 0, ?)`
+      ).run(supplier, histId, oldFine)
+
+      // Both quote AND save on coin9162 MUST refuse instead of posting 4 g / ₹25,776.88
+      for (const fn of [api.purchaseReturn.quote, api.purchaseReturn.save]) {
+        assert.throws(() => fn({
+          head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purMixed.id, gst_pct: 0 },
+          items: [{ item_id: coin9162, item_name: '22K Coin 9162', qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+        }), /needs reconciliation first/)
+      }
+      // Payload _reconcile flag cannot bypass save guard
+      assert.throws(() => api.purchaseReturn.save({
+        _reconcile: true,
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purMixed.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      }), /needs reconciliation first/)
+
+      // Owner reconcile fixes histId without touching independent prOther (even though 2026-08-08 is locked)
+      session.set({ username: 'admin', role: 'owner' })
+      const rec = api.purchaseReturn.reconcile({ id: histId })
+      assert.deepEqual(rec.reconciled_ids, [histId])
+      assert.equal(rec.after.items[0].net_wt, 8)
+      assert.equal(rec.after.goods_amount, 51553.77)
+      session.clear()
+
+      // Now 2nd piece quotes & saves at 8 g / ₹51,553.77 (not 4 g / ₹25,776.88)
+      const q2 = api.purchaseReturn.quote({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purMixed.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      assert.equal(q2.lines[0].net_wt, 8)
+      assert.equal(q2.goods_amount, 51553.77)
+      const pr2 = api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purMixed.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      assert.equal(api.purchaseReturn.read({ id: pr2.id }).goods_amount, 51553.77)
+      assert.equal(prOther.id > 0, true)
+      assert.ok(m0)
+      db.get().prepare(`DELETE FROM closing_session WHERE business_date = '2026-08-08'`).run()
+    })
   } catch (e) {
     fail++
     console.error(e && e.stack ? e.stack : e)
