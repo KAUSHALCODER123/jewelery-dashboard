@@ -26,10 +26,16 @@ export default function Dashboard({ go }: { go: Go }) {
     return { summary, attention, leakage, ageing, privileged }
   }, [])
 
+  React.useEffect(() => {
+    window.addEventListener('metal-rates-changed', reload)
+    return () => window.removeEventListener('metal-rates-changed', reload)
+  }, [reload])
+
   if (loading) return <Loading rows={6} />
   if (error) return <Empty title={error === 'Dashboard data unavailable' ? error : 'Could not load dashboard'} action={<button className="btn" onClick={reload}>Try again</button>}>{error !== 'Dashboard data unavailable' && error}</Empty>
   if (!data) return <Empty title="Dashboard data unavailable" />
-  const { summary: s, attention, leakage, ageing, privileged } = data
+  const { summary: rawSummary, attention, leakage, ageing, privileged } = data
+  const s = rawSummary as Omit<typeof rawSummary, 'stock'> & { collected: { estimateDeposits: number }; stock: (typeof rawSummary.stock[number] & { countedFineWt: number; bhavBasis?: { group_name: string; purity: number; date: string } | null })[] }
   const modes = [ ['Cash', s.collected.cash], ['UPI', s.collected.upi], ['Card', s.collected.card], ['Cheque', s.collected.cheque], ['NEFT', s.collected.neft], ['Other', s.collected.other] ] as const
   return <div className="content-narrow">
     <RateStrip />
@@ -38,7 +44,7 @@ export default function Dashboard({ go }: { go: Go }) {
         Gross {rupees(s.sales.today.gross)} − returns {rupees(s.sales.today.returns)} · {count(s.sales.today.bills)} bills · {count(s.sales.today.estimates)} estimates
       </Tile>
       <Tile title="Collected today" value={rupees(s.collected.total)} onClick={() => go('receipts')}>
-        {modes.map(([label, value]) => `${label} ${rupees(value)}`).join(' · ')} · Order advance {rupees(s.collected.orderAdvance)}
+        {modes.map(([label, value]) => `${label} ${rupees(value)}`).join(' · ')} · Order advance {rupees(s.collected.orderAdvance)} ? Estimate deposits {rupees(s.collected.estimateDeposits)}
       </Tile>
       <Tile title="Old gold in today" value={`${wt(s.oldGold.fineToday)} g fine`} onClick={() => go('oldgold')}>
         {rupees(s.oldGold.amountToday)}
@@ -55,8 +61,8 @@ export default function Dashboard({ go }: { go: Go }) {
     </div>
     <div className="card" style={{ marginBottom: 18 }}><div className="card-head"><span className="card-title">Stock by metal</span></div><div className="card-body">
       {s.stock.length === 0 ? <Empty title="No stock to show" /> : <div className="stat-grid">{s.stock.map(stock => <Tile key={stock.metal} title={stock.metal} value={`${wt(stock.fineWt)} g fine`} onClick={() => go('stock')}>
-        Shelf: {count(stock.pieces)} pieces · {wt(stock.grossWt)} g gross<br />Held: {count(stock.heldPieces)} pieces · {wt(stock.heldFineWt)} g fine<br />Loose: {wt(stock.looseFineWt)} g fine
-        {privileged && <><br />Cost: {stock.costValue == null ? 'Unavailable' : rupees(stock.costValue)} · Bhav: {stock.bhavValue == null ? 'Unavailable' : rupees(stock.bhavValue)}</>}
+        Shelf: {count(stock.pieces)} pieces · {wt(stock.grossWt)} g gross<br />Held: {count(stock.heldPieces)} pieces · {wt(stock.heldFineWt)} g fine<br />Loose: {wt(stock.looseFineWt)} g fine<br />Counted metal: {wt(stock.countedFineWt)} g fine
+        {privileged && <><br />Cost: {stock.costValue == null ? 'Unavailable' : rupees(stock.costValue)} · Shelf bhav: {stock.bhavValue == null ? 'Unavailable' : rupees(stock.bhavValue)} {stock.bhavBasis && `(${stock.bhavBasis.group_name}, ${stock.bhavBasis.purity}%, ${stock.bhavBasis.date})`}</>}
       </Tile>)}</div>}
     </div></div>
     <div className="card" style={{ marginBottom: 18 }}><div className="card-head"><span className="card-title">Needs attention</span></div><div className="card-body">
