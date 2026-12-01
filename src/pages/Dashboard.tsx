@@ -52,7 +52,6 @@ export default function Dashboard({ go }: { go: Go }) {
       <button className="btn" onClick={() => go('receipts')}>Receipt (F4)</button>
       <button className="btn" onClick={() => go('orders')}>Order (F5)</button>
       <button className="btn" onClick={() => go('closing')}>Daily closing</button>
-      {privileged && <button className="btn" disabled title="Rate editing will be available when the rate strip is integrated">Update rates</button>}
     </div>
     <div className="card" style={{ marginBottom: 18 }}><div className="card-head"><span className="card-title">Stock by metal</span></div><div className="card-body">
       {s.stock.length === 0 ? <Empty title="No stock to show" /> : <div className="stat-grid">{s.stock.map(stock => <Tile key={stock.metal} title={stock.metal} value={`${wt(stock.fineWt)} g fine`} onClick={() => go('stock')}>
