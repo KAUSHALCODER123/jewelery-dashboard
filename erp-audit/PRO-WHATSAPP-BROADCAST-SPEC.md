@@ -45,3 +45,16 @@ Consent filter; audience filters; message normalisation; media uploaded once; ex
 
 ## Non-goals
 Webhooks / delivery receipts / STOP auto-handling, two-way chat, scheduling, multiple templates, video/PDF, BSP adapters.
+
+## IPC contract (fixed — backend and UI build against this)
+- `waBroadcast:settings()` → `{ configured: boolean, phoneNumberId: string, templateName: string, lang: string, apiVersion: string, tokenSaved: boolean }` (never the token)
+- `waBroadcast:saveSettings({ phoneNumberId, templateName, lang, apiVersion, token? })` → same shape as settings(); `token` omitted = keep the saved one
+- `waBroadcast:test({ mobile, imagePath, message })` → `{ ok: true } | throws Error(plain English)`
+- `waBroadcast:preview({ audience: 'ALL'|'AREA'|'BIRTHDAY_MONTH'|'ANNIV_MONTH'|'PICK', area?, partyIds? })` → `{ count, customers: [{ id, name, phone }] , skippedNoConsent, skippedNoPhone }`
+- `waBroadcast:setConsent({ partyIds, value: 0|1 })` → `{ updated }`
+- `waBroadcast:start({ imagePath, message, audience, area?, partyIds? })` → `{ broadcastId }` (sending continues in the background in the main process)
+- `waBroadcast:status({ broadcastId })` → `{ id, status: 'SENDING'|'DONE'|'STOPPED'|'PAUSED', total, sent, failed, pending, error?, recipients: [{ name, phone, status, error }] }`
+- `waBroadcast:retryFailed({ broadcastId })` / `waBroadcast:resume({ broadcastId })` → `{ broadcastId }`
+- `waBroadcast:list()` → `[{ id, created_at, message, image_name, total, sent, failed, status }]`
+- `waBroadcast:pickImage()` → `{ path, name, dataUrl } | null` (native file dialog, jpg/png ≤ 5 MB; dataUrl for preview)
+- `edition` for the UI: `window.api.app.info()` gains `edition: 'pro' | 'free'`.
