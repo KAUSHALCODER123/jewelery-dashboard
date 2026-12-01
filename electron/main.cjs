@@ -348,6 +348,7 @@ function registerIpc() {
               return result
             })()
           } else data = await fn(stamped)
+          if (session.get()?.role === 'staff' && ['looseItem:ledger', 'looseStock:ledger'].includes(channel)) data = require('./movement-redaction.cjs')(data)
           if (session.get()?.role === 'staff' && ['purchase:list', 'purchase:page', 'purchase:read'].includes(channel)) data = require('./purchase-redaction.cjs')(data)
           if (session.get()?.role === 'staff' && channel === 'reports:dayBook') data = { range: data.range, sales: data.sales, sales_return: data.sales_return, stock: data.stock, metals: data.metals, urdMetals: data.urdMetals, looseItems: data.looseItems }
           if (session.get()?.role === 'staff' && ['party:list', 'party:read'].includes(channel)) {
