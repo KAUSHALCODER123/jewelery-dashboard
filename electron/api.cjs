@@ -1700,7 +1700,7 @@ function itemMetal(db, itemId) {
  * literal word "Bank" as cash, which put card takings in the drawer while the
  * swipe fee they generated came out of the bank.
  */
-const CASH_MODES = new Set(['Cash', ''])
+const { CASH_MODES, advanceOffLegs } = calc
 const moneyAccountFor = (db, mode) =>
   accountIdByName(db, CASH_MODES.has(mode ?? '') ? 'Cash Account' : 'Bank Account')
 
@@ -1711,20 +1711,6 @@ const moneyAccountFor = (db, mode) =>
  * then off the others. Used by the bill's postings and by the Day Book, so the
  * two can never disagree about what reached the till on the bill date.
  */
-function advanceOffLegs(legs, advance) {
-  let left = calc.r2(Math.max(0, num(advance)))
-  const cashFirst = legs
-    .map((l, i) => ({ ...l, i }))
-    .sort((a, b) => Number(!CASH_MODES.has(a.mode ?? '')) - Number(!CASH_MODES.has(b.mode ?? '')) || a.i - b.i)
-  for (const l of cashFirst) {
-    const take = Math.min(left, num(l.amount))
-    l.amount = calc.r2(num(l.amount) - take)
-    left = calc.r2(left - take)
-  }
-  return cashFirst.sort((a, b) => a.i - b.i)
-    .filter((l) => l.amount > 0.005)
-    .map(({ i, ...l }) => l)
-}
 
 /**
  * The accounting books — Trial Balance, Trading & P&L, Balance Sheet — derived

@@ -44,13 +44,11 @@ function summary(options = {}) {
   }
   for (const s of db.prepare('SELECT * FROM sale WHERE bill_date=?').all(date)) {
     const payments = db.prepare('SELECT mode, amount FROM sale_payment WHERE sale_id=? ORDER BY line_no').all(s.id)
-    let advance = Math.max(0, one(db, 'SELECT COALESCE(SUM(advance_amount),0) n FROM order_booking WHERE sale_id=?', s.id).n)
-    // Match posting and Day Book: the cash advance offsets cash legs first.
-    const legs = (payments.length ? payments : [{ mode: s.payment_mode, amount: s.amount_received }])
-      .map((p, i) => ({ ...p, i })).sort((a,b) => Number(!['Cash',''].includes(a.mode ?? '')) - Number(!['Cash',''].includes(b.mode ?? '')) || a.i-b.i)
+    const advance = Math.max(0, one(db, 'SELECT COALESCE(SUM(advance_amount),0) n FROM order_booking WHERE sale_id=?', s.id).n)
+    // Same rule as posting and the Day Book: the advance offsets cash legs first.
+    const legs = calc.advanceOffLegs(payments.length ? payments : [{ mode: s.payment_mode, amount: s.amount_received }], advance)
     for (const p of legs) {
-      const deduction = Math.min(advance, Math.max(Number(p.amount || 0), 0)); advance = r2(advance-deduction)
-      const amount = r2(Number(p.amount || 0)-deduction)
+      const amount = r2(Number(p.amount || 0))
       if (s.gst_not_required || (/^ESM/i.test(s.prefix || '') || /^ESM/i.test(s.bill_no || ''))) collected.estimateDeposits += amount
       else add(p.mode, amount)
     }
