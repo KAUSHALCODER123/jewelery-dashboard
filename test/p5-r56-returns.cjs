@@ -417,6 +417,120 @@ app.whenReady().then(() => {
       assert.equal(mAfter.total_fine, m0.total_fine)
       assert.equal(api.party.metalBalance({ id: supplier }).balance, k0)
     })
+
+    check('MF2-supplier: coupled 2x (1pc/12g) historical returns on 3pc/24g purchase reconcile together to 8g/8g, respect closing lock on later date, and 3rd pc returns cleanly', () => {
+      const { session } = require('../electron/auth.cjs')
+      const m0 = api.looseStock.summary({ metal: 'Gold' })
+      const k0 = api.party.metalBalance({ id: supplier }).balance
+      const pur3x = api.purchase.save({
+        head: { prefix: 'PUR', invoice_date: '2026-08-05', party_id: supplier, party_name: 'Coin supplier', metal: 'Gold', gst_not_required: 1, amount_paid: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', qty: 3, gross_wt: 24, net_wt: 24, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' }],
+      })
+      const pur3Row = api.purchase.read({ id: pur3x.id })
+      const insertHist = (no, dt) => {
+        const goods = Math.round(12 * 91.6 * 7000 / 99.5 * 100) / 100
+        const fine = 10.992
+        const rid = db.get().prepare(
+          `INSERT INTO purchase_return (prefix, return_no, manual_no, return_date, party_id, party_name, metal,
+           against_purchase_id, against_invoice_no, reason, goods_amount, gst_pct, gst_amount, bill_amount, total_amount, received_amount)
+           VALUES ('PR', ?, '', ?, ?, 'Coin supplier', 'Gold', ?, ?, 'Pre-R5.6', ?, 0, 0, ?, ?, 0)`
+        ).run(no, dt, supplier, pur3x.id, pur3Row.invoice_no, goods, goods, goods).lastInsertRowid
+        db.get().prepare(
+          `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt, stone_wt, net_wt,
+           purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
+           VALUES (?, 1, ?, '22K Coin 9162', 1, 12, 0, 12, 91.6, ?, 7000, ?, NULL)`
+        ).run(rid, coin9162, fine, goods)
+        db.get().prepare(
+          `INSERT INTO item_stock (item_id, gross_wt, qty, rate, amount, doc_type, doc_id, doc_no, direction, entry_date)
+           VALUES (?, 12, 1, 7000, ?, 'PURRET', ?, ?, 'OUT', ?)`
+        ).run(coin9162, goods, rid, no, dt)
+        for (const isTagged of [1, 0]) {
+          db.get().prepare(
+            `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no, direction, is_tagged, entry_date)
+             VALUES ('Gold', 12, 12, ?, 'PURRET', ?, ?, 'OUT', ?, ?)`
+          ).run(fine, rid, no, isTagged, dt)
+        }
+        db.get().prepare(
+          `INSERT INTO ledger_entry (entry_date, party_id, doc_type, doc_id, doc_no, particulars, debit, credit)
+           VALUES (?, ?, 'PURRET', ?, ?, 'Purchase Return', ?, 0)`
+        ).run(dt, supplier, rid, no, goods)
+        db.get().prepare(
+          `INSERT INTO metal_entry (entry_date, party_id, metal, doc_type, doc_id, doc_no, particulars, fine_in, fine_out)
+           VALUES (?, ?, 'Gold', 'PURRET', ?, ?, 'Purchase Return', 0, ?)`
+        ).run(dt, supplier, rid, no, fine)
+        return rid
+      }
+      const histA = insertHist('PR-COUPLE-1', '2026-08-06')
+      const histB = insertHist('PR-COUPLE-2', '2026-08-07')
+      assert.equal(api.purchaseReturn.read({ id: histA }).needs_reconcile, 1)
+      assert.equal(api.purchaseReturn.read({ id: histB }).needs_reconcile, 1)
+      assert.throws(() => api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: pur3x.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      }), /Reconcile the earlier purchase return as owner/)
+
+      // Closing lock on histB's date blocks reconciling histA atomically
+      session.set({ username: 'admin', role: 'owner' })
+      db.get().prepare(`INSERT INTO closing_session (business_date, status, approved_by) VALUES ('2026-08-07', 'LOCKED', 'admin')`).run()
+      assert.throws(() => api.purchaseReturn.reconcile({ id: histA }), /closed in Daily Closing/)
+      assert.equal(api.purchaseReturn.read({ id: histA }).items[0].net_wt, 12)
+      db.get().prepare(`DELETE FROM closing_session WHERE business_date = '2026-08-07'`).run()
+
+      // Owner reconcile fixes BOTH histA and histB to 8 g / ₹51,553.77 in one transaction
+      const rec = api.purchaseReturn.reconcile({ id: histA })
+      assert.equal(rec.needs_reconcile, 0)
+      assert.deepEqual(rec.reconciled_ids, [histA, histB])
+      for (const hid of [histA, histB]) {
+        const rd = api.purchaseReturn.read({ id: hid })
+        assert.equal(rd.needs_reconcile, 0)
+        assert.equal(rd.items[0].gross_wt, 8)
+        assert.equal(rd.items[0].net_wt, 8)
+        assert.equal(rd.items[0].final_wt, 7.328)
+        assert.equal(rd.goods_amount, 51553.77)
+        assert.equal(db.get().prepare(`SELECT COUNT(*) c FROM loose_stock WHERE doc_type='PURRET' AND doc_id=? AND is_tagged=0`).get(hid).c, 0)
+        assert.ok(db.get().prepare(`SELECT id FROM audit_event WHERE operation='reconcile' AND entity='purchase_return' AND entity_id=?`).get(hid))
+      }
+      session.clear()
+
+      const pr3 = api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: pur3x.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      const rd3 = api.purchaseReturn.read({ id: pr3.id })
+      assert.equal(rd3.items[0].net_wt, 8)
+      assert.equal(rd3.goods_amount, 51553.77)
+      assert.equal(api.looseStock.summary({ metal: 'Gold' }).tagged_fine, m0.tagged_fine)
+      assert.equal(api.looseStock.summary({ metal: 'Gold' }).loose_fine, m0.loose_fine)
+      assert.equal(api.looseStock.summary({ metal: 'Gold' }).total_fine, m0.total_fine)
+      assert.equal(api.party.metalBalance({ id: supplier }).balance, k0)
+    })
+
+    check('MF2-supplier: unlinked 4-decimal weights (8.0014 / 0.0013 / 8.0001) quote, save, and post identically at 3 decimals', () => {
+      const line4 = { item_id: ring, item_name: 'Ring', qty: 0, gross_wt: 8.0014, stone_wt: 0.0013, net_wt: 8.0001, purity: 91.6, rate_per_gm: 7000 }
+      const q = api.purchaseReturn.quote({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', metal: 'Gold', gst_pct: 3 },
+        items: [line4],
+      })
+      assert.equal(q.lines[0].gross_wt, 8.001)
+      assert.equal(q.lines[0].stone_wt, 0.001)
+      assert.equal(q.lines[0].net_wt, 8)
+      assert.equal(q.goods_amount, 51553.77)
+      const r = api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', metal: 'Gold', gst_pct: 3 },
+        items: [line4],
+      })
+      const saved = api.purchaseReturn.read({ id: r.id })
+      assert.equal(saved.items[0].gross_wt, 8.001)
+      assert.equal(saved.items[0].stone_wt, 0.001)
+      assert.equal(saved.items[0].net_wt, 8)
+      assert.equal(saved.goods_amount, q.goods_amount)
+      assert.equal(saved.total_amount, q.total_amount)
+      const ls = db.get().prepare(`SELECT gross_wt, net_wt, fine_wt FROM loose_stock WHERE doc_type = 'PURRET' AND doc_id = ?`).get(r.id)
+      assert.equal(ls.gross_wt, 8.001)
+      assert.equal(ls.net_wt, 8)
+      assert.equal(ls.fine_wt, 7.328)
+      api.purchaseReturn.remove({ id: r.id })
+    })
   } catch (e) {
     fail++
     console.error(e && e.stack ? e.stack : e)

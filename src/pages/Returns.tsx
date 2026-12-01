@@ -183,6 +183,14 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
           updated.gross_wt = r3(r.orig_gross_wt * k)
           updated.stone_wt = r3(r.orig_stone_wt * k)
           updated.net_wt = r3(r.orig_net_wt * k)
+        } else if (
+          !r.is_counted_metal && !r.tag_stock_id &&
+          patch.net_wt === undefined &&
+          (patch.gross_wt !== undefined || patch.stone_wt !== undefined)
+        ) {
+          updated.net_wt = updated.gross_wt === '' && updated.stone_wt === ''
+            ? ''
+            : r3(Math.max(0, num(updated.gross_wt) - num(updated.stone_wt)))
         }
         return updated
       })
@@ -239,26 +247,34 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   const linked = isSale && !!f.against_sale_id
   const linkedPurchase = !isSale && !!f.against_purchase_id
   const serverQuoted = linked || !isSale
-  const [quote, setQuote] = useState<any>(null)
-  const [quoteErr, setQuoteErr] = useState('')
+  const [quoteState, setQuoteState] = useState<{ key: string; data: any; err: string }>({
+    key: '', data: null, err: '',
+  })
   const quoteKey = serverQuoted
     ? JSON.stringify([kind, f.against_sale_id, f.against_purchase_id, f.party_id, f.metal, f.gst_pct, f.id ?? null, filled])
     : ''
   useEffect(() => {
-    setQuote(null); setQuoteErr('')
-    if (!serverQuoted || !filled.length) return
+    if (!serverQuoted || !filled.length) {
+      setQuoteState({ key: '', data: null, err: '' })
+      return
+    }
+    const targetKey = quoteKey
     let live = true
     const t = setTimeout(() => {
       const req = isSale
         ? window.api.saleReturn.quote({ head: f, items: filled })
         : window.api.purchaseReturn.quote({ head: f, items: filled })
       req
-        .then((q: any) => { if (live) { setQuote(q); setQuoteErr('') } })
-        .catch((e: any) => { if (live) { setQuote(null); setQuoteErr(e?.message || String(e)) } })
+        .then((q: any) => { if (live) setQuoteState({ key: targetKey, data: q, err: '' }) })
+        .catch((e: any) => { if (live) setQuoteState({ key: targetKey, data: null, err: e?.message || String(e) }) })
     }, 250)
     return () => { live = false; clearTimeout(t) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteKey])
+  const quoteFresh = serverQuoted && filled.length > 0 && quoteState.key === quoteKey
+  const quote = quoteFresh ? quoteState.data : null
+  const quoteErr = quoteFresh ? quoteState.err : ''
+  const canSave = !serverQuoted || !filled.length || (quoteFresh && !!quote && !quoteErr)
   const quoteFor = new Map<any, any>(quote ? filled.map((l, k) => [l, quote.lines[k]]) : [])
 
   const localGoods = filled.reduce((s, l) => s + num(l.net_wt || l.gross_wt) * num(l.rate_per_gm), 0)
@@ -274,6 +290,7 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   const save = async () => {
     if (!f.party_id && !(isSale && f.against_sale_id)) return run(async () => { throw new Error('Select a party') })
     if (!filled.length) return run(async () => { throw new Error('Add at least one line') })
+    if (!canSave) return run(async () => { throw new Error(quoteErr || 'Waiting for the return value from the server') })
     const payload = { head: f, items: filled }
     const ok = await run(() => (isSale
       ? window.api.saleReturn.save(payload)
@@ -285,8 +302,8 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
     <Modal wide title={isSale ? 'New Sales Return' : 'New Purchase Return'} onClose={onClose}
       footer={<><span className="spacer" /><button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" onClick={save}
-          disabled={serverQuoted && filled.length > 0 && (!quote || !!quoteErr)}
-          title={serverQuoted && filled.length > 0 && !quote ? (quoteErr || 'Waiting for the return value from the server') : undefined}>
+          disabled={filled.length > 0 && !canSave}
+          title={filled.length > 0 && !canSave ? (quoteErr || 'Waiting for the return value from the server') : undefined}>
           <Icon.save /> Save Return</button></>}>
       <p className="small muted" style={{ marginBottom: 12 }}>
         The original bill is not changed. This creates a separate document dated when the
@@ -358,6 +375,10 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
               const wtTitle = countedLocked
                 ? 'Calculated from piece count'
                 : tagLocked ? 'Tagged piece comes back whole' : undefined
+              const normWt = (field: 'gross_wt' | 'stone_wt' | 'net_wt') => {
+                if (wtReadOnly || l[field] === '' || l[field] == null) return
+                setLine(i, { [field]: r3(Math.max(0, num(l[field]))) })
+              }
               return (
                 <tr key={i}>
                   <td className="cell-del"
@@ -371,12 +392,15 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
                     onChange={(e) => setLine(i, { qty: e.target.value })} /></td>
                   <td><input className="right" readOnly={wtReadOnly} title={wtTitle}
                     value={(linked || linkedPurchase) && q && l.is_counted_metal ? q.gross_wt : l.gross_wt}
-                    onChange={(e) => setLine(i, { gross_wt: e.target.value, net_wt: e.target.value })} /></td>
+                    onBlur={() => normWt('gross_wt')}
+                    onChange={(e) => setLine(i, { gross_wt: e.target.value })} /></td>
                   <td><input className="right" readOnly={wtReadOnly} title={wtTitle}
                     value={(linked || linkedPurchase) && q && l.is_counted_metal ? (q.stone_wt ?? l.stone_wt) : l.stone_wt}
+                    onBlur={() => normWt('stone_wt')}
                     onChange={(e) => setLine(i, { stone_wt: e.target.value })} /></td>
                   <td><input className="right" readOnly={wtReadOnly} title={wtTitle}
                     value={(linked || linkedPurchase) && q && l.is_counted_metal ? q.net_wt : l.net_wt}
+                    onBlur={() => normWt('net_wt')}
                     onChange={(e) => setLine(i, { net_wt: e.target.value })} /></td>
                   <td><input className="right" readOnly={countedLocked}
                     title={countedLocked ? 'Taken from the original bill' : undefined}

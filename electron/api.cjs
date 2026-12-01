@@ -4508,13 +4508,18 @@ const karagir = {
  * sale prices the net weight, so its return does too.
  */
 function purchaseReturnLine(l, metal) {
-  const net = l.net_wt != null && l.net_wt !== '' ? Math.max(0, num(l.net_wt)) : calc.netWeight(l)
+  const gross = calc.r3(Math.max(0, num(l.gross_wt)))
+  const stone = calc.r3(Math.max(0, num(l.stone_wt)))
+  const net = calc.r3(l.net_wt != null && l.net_wt !== ''
+    ? Math.max(0, num(l.net_wt))
+    : Math.max(0, gross - stone))
   // Beads go back priced by the gram, exactly as they came in, and carry no fine
   // weight — see purchaseLine.
   if (l.is_loose) {
     return {
       ...l,
-      net_wt: calc.r3(net), final_wt: 0, fine_plus_wastage: 0, purity: 0,
+      gross_wt: gross, stone_wt: stone, net_wt: net,
+      final_wt: 0, fine_plus_wastage: 0, purity: 0,
       total_amount: calc.r2(
         num(l.qty) > 0 && net === 0
           ? num(l.qty) * Math.max(0, num(l.rate_per_gm))
@@ -4529,7 +4534,9 @@ function purchaseReturnLine(l, metal) {
   const rate = Math.max(0, num(l.rate_per_gm))
   return {
     ...l,
-    net_wt: calc.r3(net),
+    gross_wt: gross,
+    stone_wt: stone,
+    net_wt: net,
     final_wt: fine,
     fine_plus_wastage,
     // Weight-wise rows carry the same 995 rate basis the purchase was priced on;
@@ -4542,7 +4549,11 @@ function purchaseReturnLine(l, metal) {
 }
 
 function returnLine(l) {
-  const net = l.net_wt != null && l.net_wt !== '' ? Math.max(0, num(l.net_wt)) : calc.netWeight(l)
+  const gross = calc.r3(Math.max(0, num(l.gross_wt)))
+  const stone = calc.r3(Math.max(0, num(l.stone_wt)))
+  const net = calc.r3(l.net_wt != null && l.net_wt !== ''
+    ? Math.max(0, num(l.net_wt))
+    : calc.netWeight({ ...l, gross_wt: gross, stone_wt: stone }))
   const final_wt = calc.fineWeight(net, l.purity)
   const basis = num(l.qty) > 0 && net === 0 ? num(l.qty) : net
   const mkg_amount = l.mkg_amount != null && l.mkg_amount !== ''
@@ -4550,7 +4561,7 @@ function returnLine(l) {
     : calc.r2(basis * Math.max(0, num(l.mkg_per_gm)))
   return {
     ...l,
-    net_wt: calc.r3(net), final_wt,
+    gross_wt: gross, stone_wt: stone, net_wt: net, final_wt,
     total_amount: calc.r2(basis * Math.max(0, num(l.rate_per_gm))),
     mkg_amount,
   }
@@ -5484,30 +5495,72 @@ const purchaseReturn = {
     const actor = require('./auth.cjs').session.require('manage_settings')
     const db = get()
     const tx = db.transaction(() => {
-      const before = purchaseReturn.read({ id })
-      if (!before) throw new Error('Purchase return not found.')
-      require('./doclock.cjs').assertOpen(before.return_date)
-      purchaseReturn.save({
-        head: before,
-        items: (before.items || []).map((l) => ({ ...l })),
-      })
-      const after = purchaseReturn.read({ id })
-      require('./audit.cjs').recordStrict(db, {
-        actor: actor.username,
-        operation: 'reconcile',
-        entity: 'purchase_return',
-        entity_id: id,
-        business_date: before.return_date,
-        reason: 'Reconcile historical counted purchase return',
-        before,
-        after,
-      })
+      const target = purchaseReturn.read({ id })
+      if (!target) throw new Error('Purchase return not found.')
+      const seqIds = target.against_purchase_id
+        ? db.prepare(
+            `SELECT r.id
+             FROM purchase_return r
+             WHERE r.against_purchase_id = ?
+               AND (
+                 r.id = ?
+                 OR EXISTS (
+                   SELECT 1 FROM purchase_return_item ri
+                   JOIN item it ON it.id = ri.item_id
+                   WHERE ri.return_id = r.id AND it.stock_mode = 'LOOSE_QTY_WT'
+                 )
+               )
+             ORDER BY r.id`
+          ).all(target.against_purchase_id, id).map((r) => r.id)
+        : [id]
+      const beforeList = seqIds.map((rid) => purchaseReturn.read({ id: rid })).filter(Boolean)
+      for (const b of beforeList) {
+        require('./doclock.cjs').assertOpen(b.return_date)
+      }
+      // Clear every return in the coupled sequence before re-saving in return-ID
+      // order so earlier returns do not subtract stale weights from later ones
+      // and intermediate stock levels cannot dip artificially.
+      for (const b of beforeList) {
+        clearPostings(db, 'PURRET', b.id)
+        db.prepare(`DELETE FROM purchase_return_item WHERE return_id = ?`).run(b.id)
+      }
+      for (const b of beforeList) {
+        purchaseReturn.save({
+          head: b,
+          items: (b.items || []).map((l) => ({ ...l })),
+        })
+      }
+      const afterById = new Map()
+      for (const b of beforeList) {
+        const after = purchaseReturn.read({ id: b.id })
+        if (after.needs_reconcile) {
+          throw new Error(`Could not reconcile ${after.return_no} cleanly — check the original purchase lines.`)
+        }
+        afterById.set(b.id, after)
+        const changed = b.id === id || b.needs_reconcile || JSON.stringify(b) !== JSON.stringify(after)
+        if (changed) {
+          require('./audit.cjs').recordStrict(db, {
+            actor: actor.username,
+            operation: 'reconcile',
+            entity: 'purchase_return',
+            entity_id: b.id,
+            business_date: b.return_date,
+            reason: b.id === id
+              ? 'Reconcile historical counted purchase return'
+              : `Reconcile historical counted purchase return (with ${target.return_no})`,
+            before: b,
+            after,
+          })
+        }
+      }
+      const targetAfter = afterById.get(id)
       return {
         id,
-        return_no: before.return_no,
-        before,
-        after,
-        needs_reconcile: after.needs_reconcile,
+        return_no: target.return_no,
+        before: target,
+        after: targetAfter,
+        needs_reconcile: targetAfter.needs_reconcile,
+        reconciled_ids: seqIds,
       }
     })
     return tx()
