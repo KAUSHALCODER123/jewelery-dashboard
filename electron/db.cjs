@@ -262,15 +262,35 @@ function migrate() {
     id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, actor TEXT NOT NULL,
     message TEXT NOT NULL, image_name TEXT NOT NULL, template TEXT NOT NULL,
     lang TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
-    failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS wa_broadcast_recipient (
-    id INTEGER PRIMARY KEY, broadcast_id INTEGER NOT NULL REFERENCES wa_broadcast(id),
-    party_id INTEGER NOT NULL REFERENCES party(id), phone TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('PENDING','SENDING','SENT','FAILED')),
-    wa_message_id TEXT, error TEXT, sent_at TEXT,
-    UNIQUE(broadcast_id, party_id)
+    failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, client_key TEXT
   );`)
+  addCol('wa_broadcast', 'client_key', 'TEXT')
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS wa_broadcast_client_key ON wa_broadcast(client_key) WHERE client_key IS NOT NULL')
+  const recipientSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='wa_broadcast_recipient'").get()?.sql || ''
+  if (recipientSql && !recipientSql.includes('claimed_at')) {
+    db.transaction(() => {
+      db.exec(`ALTER TABLE wa_broadcast_recipient RENAME TO wa_broadcast_recipient_old;
+      CREATE TABLE wa_broadcast_recipient (
+        id INTEGER PRIMARY KEY, broadcast_id INTEGER NOT NULL REFERENCES wa_broadcast(id),
+        party_id INTEGER, name TEXT NOT NULL, phone TEXT NOT NULL, status TEXT NOT NULL,
+        wa_message_id TEXT, error TEXT, sent_at TEXT, claimed_at TEXT,
+        UNIQUE(broadcast_id, party_id)
+      );
+      INSERT INTO wa_broadcast_recipient(id,broadcast_id,party_id,name,phone,status,wa_message_id,error,sent_at)
+        SELECT r.id,r.broadcast_id,r.party_id,COALESCE(p.name,''),r.phone,
+          CASE r.status WHEN 'SENT' THEN 'ACCEPTED' WHEN 'SENDING' THEN 'UNKNOWN' ELSE r.status END,
+          r.wa_message_id,r.error,r.sent_at FROM wa_broadcast_recipient_old r LEFT JOIN party p ON p.id=r.party_id;
+      DROP TABLE wa_broadcast_recipient_old;`)
+    })()
+  } else if (!recipientSql) {
+    db.exec(`CREATE TABLE wa_broadcast_recipient (
+      id INTEGER PRIMARY KEY, broadcast_id INTEGER NOT NULL REFERENCES wa_broadcast(id),
+      party_id INTEGER, name TEXT NOT NULL, phone TEXT NOT NULL, status TEXT NOT NULL,
+      wa_message_id TEXT, error TEXT, sent_at TEXT, claimed_at TEXT,
+      UNIQUE(broadcast_id, party_id)
+    )`)
+  }
+  db.prepare("UPDATE wa_broadcast_recipient SET status='UNKNOWN',error='May have been sent — check WhatsApp before sending again' WHERE status='SENDING' AND (claimed_at IS NULL OR claimed_at < ?)").run(new Date(Date.now() - 330000).toISOString())
   addCol('sale', 'client_key', 'TEXT')
   // Which original bill line a sales-return row came from (stable line number;
   // sale_item ids change when a bill is re-saved). NULL on older returns.

@@ -121,8 +121,8 @@ app.on('window-all-closed', () => {
  * enforced only in the renderer can be bypassed from developer tools.
  */
 const CHANNEL_PERMISSION = {
-  ...Object.fromEntries(['saveSettings','test'].map(name => [`waBroadcast:${name}`, 'manage_settings'])),
-  ...Object.fromEntries(['settings','preview','setConsent','start','status','retryFailed','resume','list','pickImage'].map(name => [`waBroadcast:${name}`, 'irreversible_stock'])),
+  ...Object.fromEntries(['settings','saveSettings','test'].map(name => [`waBroadcast:${name}`, 'manage_settings'])),
+  ...Object.fromEntries(['ready','preview','setConsent','start','status','retryFailed','resendUnknown','resume','list','pickImage'].map(name => [`waBroadcast:${name}`, 'irreversible_stock'])),
   'dashboard:summary': 'daily',
   'dashboard:attention': 'daily',
   'dashboard:leakage': 'view_financials',
@@ -274,7 +274,7 @@ function stampIdentity(channel, payload) {
 }
 
 /** Channels usable before signing in. */
-const PUBLIC_CHANNELS = new Set(['auth:login', 'auth:status', 'auth:logout', 'auth:permissions'])
+const PUBLIC_CHANNELS = new Set(['auth:login', 'auth:status', 'auth:logout', 'auth:permissions', 'app:edition'])
 
 /**
  * Settings a signed-in user may change for themselves. Every other key is shop
@@ -285,7 +285,7 @@ const PUBLIC_CHANNELS = new Set(['auth:login', 'auth:status', 'auth:logout', 'au
 const PERSONAL_SETTINGS = new Set(['theme'])
 
 function guard(channel, payload) {
-  if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword'].includes(channel) && auth.status().defaultPassword) {
+  if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword', 'app:edition'].includes(channel) && auth.status().defaultPassword) {
     throw new Error('Please sign in as admin and change the default password before continuing')
   }
   if (PUBLIC_CHANNELS.has(channel)) return
@@ -298,6 +298,7 @@ function guard(channel, payload) {
   if (['sale:save', 'purchase:save', 'urd:save', 'saleReturn:save', 'purchaseReturn:save'].includes(channel) && payload?.head?.id || channel === 'voucher:save' && payload?.id) {
     session.require('edit_saved'); return
   }
+  if (channel === 'settings:set' && String(payload?.key || '').startsWith('wa_')) throw new Error('WhatsApp settings are reserved')
   if (channel === 'settings:set' && !PERSONAL_SETTINGS.has(payload?.key)) {
     session.require('manage_settings')
     return
@@ -313,7 +314,7 @@ function registerIpc() {
   const handle = (channel, fn) => ipcMain.handle(channel, async (event, payload) => {
     const maintenanceReads = new Set(['auth:status', 'auth:permissions', 'backup:status', 'gdrive:status', 'mobile:status'])
     if (backups.maintenanceActive() && !maintenanceReads.has(channel)) throw new Error('Restore in progress — try again in a minute')
-    if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword'].includes(channel) && auth.status().defaultPassword) {
+    if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword', 'app:edition'].includes(channel) && auth.status().defaultPassword) {
       throw new Error('Please sign in as admin and change the default password before continuing')
     }
     return fn(event, payload)
@@ -326,6 +327,7 @@ function registerIpc() {
           // Some groups (Google Drive) are async; await covers both cases.
           const channel = `${group}:${name}`
           const stamped = stampIdentity(channel, payload ?? {})
+          if (channel === 'party:save' && !['owner','manager'].includes(session.get()?.role)) delete stamped.whatsapp_offers
           let data
           const editIds = { 'sale:save': payload?.head?.id, 'purchase:save': payload?.head?.id,
             'urd:save': payload?.head?.id, 'saleReturn:save': payload?.head?.id,
@@ -356,14 +358,14 @@ function registerIpc() {
             })()
           } else data = await fn(stamped)
           if (channel === 'settings:all') delete data.wa_token
-          if (session.get()?.role === 'staff' && ['looseItem:ledger', 'looseStock:ledger'].includes(channel)) data = require('./movement-redaction.cjs')(data)
-          if (session.get()?.role === 'staff' && ['purchase:list', 'purchase:page', 'purchase:read'].includes(channel)) data = require('./purchase-redaction.cjs')(data)
-          if (session.get()?.role === 'staff' && channel === 'reports:dayBook') data = { range: data.range, sales: data.sales, sales_return: data.sales_return, stock: data.stock, metals: data.metals, urdMetals: data.urdMetals, looseItems: data.looseItems }
-          if (session.get()?.role === 'staff' && ['party:list', 'party:read'].includes(channel)) {
+          if (!['owner','manager'].includes(session.get()?.role) && ['looseItem:ledger', 'looseStock:ledger'].includes(channel)) data = require('./movement-redaction.cjs')(data)
+          if (!['owner','manager'].includes(session.get()?.role) && ['purchase:list', 'purchase:page', 'purchase:read'].includes(channel)) data = require('./purchase-redaction.cjs')(data)
+          if (!['owner','manager'].includes(session.get()?.role) && channel === 'reports:dayBook') data = { range: data.range, sales: data.sales, sales_return: data.sales_return, stock: data.stock, metals: data.metals, urdMetals: data.urdMetals, looseItems: data.looseItems }
+          if (!['owner','manager'].includes(session.get()?.role) && ['party:list', 'party:read'].includes(channel)) {
             const clean = p => p?.party_type === 'SUPPLIER' ? Object.fromEntries(Object.entries(p).filter(([k]) => !['balance', 'opening_balance', 'opening_dr_cr'].includes(k))) : p
             data = Array.isArray(data) ? data.map(clean) : clean(data)
           }
-          if (session.get()?.role === 'staff' && ['reports:stock', 'branch:stock', 'tagStock:page', 'tagStock:list', 'tagStock:findByTag', 'tagStock:exact', 'tagStock:searchPaged', 'inventory:stock', 'inventory:exactLookup'].includes(channel)) data = require('./stock-redaction.cjs')(data)
+          if (!['owner','manager'].includes(session.get()?.role) && ['reports:stock', 'branch:stock', 'tagStock:page', 'tagStock:list', 'tagStock:findByTag', 'tagStock:exact', 'tagStock:searchPaged', 'inventory:stock', 'inventory:exactLookup'].includes(channel)) data = require('./stock-redaction.cjs')(data)
           return { ok: true, data }
         } catch (err) {
           console.error(`[ipc] ${group}:${name}`, err.message)
@@ -645,6 +647,7 @@ function registerIpc() {
     return { ok: true }
   })
 
+  handle('app:edition', () => ({ edition: require('../package.json').edition === 'pro' ? 'pro' : 'free' }))
   handle('app:info', () => ({
     version: app.getVersion(),
     edition: require('../package.json').edition === 'pro' ? 'pro' : 'free',

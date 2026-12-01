@@ -22,7 +22,7 @@ contextBridge.exposeInMainWorld('api', {
     'changePassword', 'resetPassword', 'removeUser', 'permissions',
   ]),
 
-  waBroadcast: group('waBroadcast', ['settings', 'saveSettings', 'test', 'preview', 'setConsent', 'start', 'status', 'retryFailed', 'resume', 'list', 'pickImage']),
+  waBroadcast: group('waBroadcast', ['ready', 'settings', 'saveSettings', 'test', 'preview', 'setConsent', 'start', 'status', 'retryFailed', 'resendUnknown', 'resume', 'list', 'pickImage']),
   dashboard: group('dashboard', ['summary', 'attention', 'leakage', 'ageing']),
   company: group('company', ['read', 'save']),
   settings: group('settings', ['all', 'set']),
@@ -130,5 +130,6 @@ contextBridge.exposeInMainWorld('api', {
   },
   app: {
     info: () => ipcRenderer.invoke('app:info'),
+    edition: () => ipcRenderer.invoke('app:edition'),
   },
 })
