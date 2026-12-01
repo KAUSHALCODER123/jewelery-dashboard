@@ -482,13 +482,22 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   )
 }
 
+type SettlementDraft = {
+  mode: '' | 'SUPPLIER' | 'CASH' | 'BANK'
+  party_id: number | null
+  party_name: string
+  settlement_date: string
+}
+
 function ReconcileModal({ id, onClose, onReconciled }: {
   id: number; onClose: () => void; onReconciled: () => void
 }) {
   const [picks, setPicks] = useState<Record<string, number>>({})
   const [ambiguousCatalog, setAmbiguousCatalog] = useState<Record<string, any>>({})
-  const [plan, setPlan] = useState<any>(null)
-  const [err, setErr] = useState('')
+  const [settlements, setSettlements] = useState<Record<number, SettlementDraft>>({})
+  const [planState, setPlanState] = useState<{ key: string; data: any; err: string }>({
+    key: '', data: null, err: '',
+  })
   const run = useAction()
 
   const attributions = Object.entries(picks)
@@ -498,14 +507,23 @@ function ReconcileModal({ id, onClose, onReconciled }: {
       return { return_id: Number(rid), line_no: Number(lno), purchase_line_no: pLineNo }
     })
 
-  const picksKey = JSON.stringify(attributions)
+  const settlementPayload = Object.entries(settlements)
+    .filter(([, s]) => s.mode !== '')
+    .map(([rid, s]) => ({
+      return_id: Number(rid),
+      mode: s.mode,
+      party_id: s.mode === 'SUPPLIER' ? s.party_id : null,
+      settlement_date: s.mode === 'CASH' || s.mode === 'BANK' ? s.settlement_date : '',
+    }))
+
+  const planKey = JSON.stringify({ id, attributions, settlementPayload })
   useEffect(() => {
+    const targetKey = planKey
     let live = true
-    setErr('')
-    window.api.purchaseReturn.reconcilePlan({ id, attributions })
+    window.api.purchaseReturn.reconcilePlan({ id, attributions, settlements: settlementPayload })
       .then((res: any) => {
         if (!live) return
-        setPlan(res)
+        setPlanState({ key: targetKey, data: res, err: '' })
         setAmbiguousCatalog((prev) => {
           const next = { ...prev }
           for (const a of (res.ambiguous_lines || [])) {
@@ -513,20 +531,67 @@ function ReconcileModal({ id, onClose, onReconciled }: {
           }
           return next
         })
+        if ((res.settlement_needed || []).length > 0) {
+          setSettlements((prev) => {
+            let changed = false
+            const next = { ...prev }
+            for (const s of res.settlement_needed) {
+              if (!next[s.return_id]) {
+                changed = true
+                next[s.return_id] = {
+                  mode: s.existing_settlement?.mode || '',
+                  party_id: s.suggested_party_id || null,
+                  party_name: s.suggested_party_name || '',
+                  settlement_date: s.existing_settlement?.settlement_date || todayISO(),
+                }
+              }
+            }
+            return changed ? next : prev
+          })
+        }
       })
-      .catch((e: any) => { if (live) setErr(e?.message || String(e)) })
+      .catch((e: any) => {
+        if (live) setPlanState((prev) => ({ key: targetKey, data: prev.data, err: e?.message || String(e) }))
+      })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, picksKey])
+  }, [planKey])
 
+  const planFresh = planState.key === planKey
+  const plan = planState.data
+  const err = planState.err
   const allAmbiguous = Object.values(ambiguousCatalog)
   const unresolvedCount = (plan?.ambiguous_lines || []).length
   const lockedAffected = (plan?.affected || []).filter((a: any) => !!a.is_locked)
-  const canConfirm = !!plan && !err && unresolvedCount === 0 && lockedAffected.length === 0
+  const neededSettlements = plan?.settlement_needed || []
+  const lockedSettlements = neededSettlements.filter((s: any) => !!s.settlement_date_locked)
+  const allSettled = neededSettlements.every((s: any) => {
+    const c = settlements[s.return_id]
+    if (!c || !c.mode) return false
+    if (c.mode === 'SUPPLIER') return Number(c.party_id) > 0
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(c.settlement_date || ''))
+  })
+  const canConfirm = planFresh && !!plan && !err && !plan.validation_error &&
+    unresolvedCount === 0 && lockedAffected.length === 0 && lockedSettlements.length === 0 && allSettled
+
+  const patchSettlement = (returnId: number, patch: Partial<SettlementDraft>) => {
+    setSettlements((prev) => ({
+      ...prev,
+      [returnId]: {
+        mode: '',
+        party_id: null,
+        party_name: '',
+        settlement_date: todayISO(),
+        ...prev[returnId],
+        ...patch,
+      },
+    }))
+  }
 
   const confirm = async () => {
+    if (!canConfirm) return
     const res = await run(
-      () => window.api.purchaseReturn.reconcile({ id, attributions }),
+      () => window.api.purchaseReturn.reconcile({ id, attributions, settlements: settlementPayload }),
       'Purchase return reconciled'
     )
     if (res !== undefined) onReconciled()
@@ -538,7 +603,7 @@ function ReconcileModal({ id, onClose, onReconciled }: {
         <button className="btn btn-primary" disabled={!canConfirm} onClick={confirm}>
           Reconcile &amp; Rebuild
         </button></>}>
-      {!plan && !err ? <Loading rows={3} /> : err ? (
+      {!plan && !err ? <Loading rows={3} /> : !plan && err ? (
         <div className="small" style={{ color: 'var(--danger, #b42318)' }}>{err}</div>
       ) : (
         <div style={{ display: 'grid', gap: 14 }}>
@@ -546,6 +611,10 @@ function ReconcileModal({ id, onClose, onReconciled }: {
             This rebuilds the affected historical return sequence in return order and removes any duplicate
             untagged pool deduction without touching unrelated purchase lines.
           </p>
+
+          {!planFresh && (
+            <div className="small muted">Updating preview for current selection…</div>
+          )}
 
           {allAmbiguous.length > 0 && (
             <div style={{ display: 'grid', gap: 10 }}>
@@ -597,6 +666,62 @@ function ReconcileModal({ id, onClose, onReconciled }: {
             </div>
           </div>
 
+          {neededSettlements.length > 0 && (
+            <div style={{ display: 'grid', gap: 10 }}>
+              <div className="strong small">Settle cash difference on return without supplier account</div>
+              {neededSettlements.map((s: any) => {
+                const draft = settlements[s.return_id] || {
+                  mode: '', party_id: s.suggested_party_id || null,
+                  party_name: s.suggested_party_name || '', settlement_date: todayISO(),
+                }
+                const excess = s.difference > 0
+                return (
+                  <div key={s.return_id} style={{ border: '1px solid var(--border, #e2e2e2)', borderRadius: 8, padding: 10, display: 'grid', gap: 10 }}>
+                    <div className="small">
+                      <span className="mono strong">{s.return_no}</span>: original cash taken back{' '}
+                      <b>₹{money(s.received_amount)}</b> vs corrected total <b>₹{money(s.corrected_total)}</b>.{' '}
+                      Record how the <b>₹{money(Math.abs(s.difference))}</b> {excess ? 'excess cash taken' : 'shortfall'} is settled
+                      (the ₹{money(s.received_amount)} cash taken back stays preserved on the note):
+                    </div>
+                    <Segmented
+                      value={draft.mode}
+                      onChange={(v) => patchSettlement(s.return_id, { mode: v as SettlementDraft['mode'] })}
+                      options={[
+                        { value: 'SUPPLIER', label: 'Supplier Khata' },
+                        { value: 'CASH', label: excess ? 'Cash Refund' : 'Cash Receipt' },
+                        { value: 'BANK', label: excess ? 'Bank / UPI Refund' : 'Bank / UPI Receipt' },
+                      ]}
+                    />
+                    {draft.mode === 'SUPPLIER' && (
+                      <Field label="Supplier account" required>
+                        <Autocomplete value={draft.party_name} placeholder="Select supplier…"
+                          onText={(t) => patchSettlement(s.return_id, { party_name: t, party_id: null })}
+                          onPick={(p: any) => patchSettlement(s.return_id, { party_id: p.id, party_name: p.name })}
+                          fetch={(q) => window.api.party.list({ type: 'SUPPLIER', search: q })}
+                          render={(p: any) => <span><b>{p.name}</b><span className="muted"> · {p.mobile || p.area || ''}</span></span>} />
+                      </Field>
+                    )}
+                    {(draft.mode === 'CASH' || draft.mode === 'BANK') && (
+                      <Field label="Settlement date"
+                        hint={excess ? 'Date the difference is paid back to the supplier.' : 'Date the balance is received.'}>
+                        <Input type="date" value={draft.settlement_date} style={{ width: 170 }}
+                          onChange={(e) => patchSettlement(s.return_id, { settlement_date: e.target.value })} />
+                      </Field>
+                    )}
+                    {!!s.settlement_date_locked && (
+                      <div className="small" style={{ color: 'var(--danger, #b42318)' }}>
+                        Settlement date is closed in Daily Closing. Pick an open date or reopen it first.
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          {(err || plan.validation_error) && (
+            <div className="small" style={{ color: 'var(--danger, #b42318)' }}>{err || plan.validation_error}</div>
+          )}
           {lockedAffected.length > 0 && (
             <div className="small" style={{ color: 'var(--danger, #b42318)' }}>
               Reopen the closed Daily Closing date(s) first before reconciling.

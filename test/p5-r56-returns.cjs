@@ -750,6 +750,271 @@ app.whenReady().then(() => {
 
       db.get().prepare(`DELETE FROM closing_session WHERE business_date = '2026-08-12'`).run()
     })
+
+    check('MF2-supplier: two NULL-line rows on same legacy debit note attributed to same purchase line #1 rebuild cumulatively (8 g + 8 g), leave locked sibling untouched, and allow 3rd pc', () => {
+      const { session } = require('../electron/auth.cjs')
+      const m0 = api.looseStock.summary({ metal: 'Gold' })
+      const k0 = api.party.metalBalance({ id: supplier }).balance
+      const purDup2 = api.purchase.save({
+        head: { prefix: 'PUR', invoice_date: '2026-08-05', party_id: supplier, party_name: 'Coin supplier', metal: 'Gold', gst_not_required: 1, amount_paid: 0 },
+        items: [
+          { item_id: coin9162, item_name: '22K Coin 9162', qty: 3, gross_wt: 24, net_wt: 24, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' },
+          { item_id: coin9162, item_name: '22K Coin 9162', qty: 2, gross_wt: 10, net_wt: 10, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' },
+        ],
+      })
+      const purRow = api.purchase.read({ id: purDup2.id })
+
+      // Clean explicit return on line 2 (1 pc / 5 g) locked in Daily Closing
+      const prSib = api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: '2026-08-13', party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup2.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 2, qty: 1, gross_wt: 5, net_wt: 5, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      db.get().prepare(`INSERT INTO closing_session (business_date, status, approved_by) VALUES ('2026-08-13', 'LOCKED', 'admin')`).run()
+
+      // Historical debit note with TWO 1 pc / 12 g rows intended for line #1, both with purchase_line_no = NULL
+      const rowGoods = Math.round(12 * 91.6 * 7000 / 99.5 * 100) / 100
+      const totalOldGoods = Math.round(rowGoods * 2 * 100) / 100
+      const rowFine = 10.992
+      const sameHistId = db.get().prepare(
+        `INSERT INTO purchase_return (prefix, return_no, manual_no, return_date, party_id, party_name, metal,
+         against_purchase_id, against_invoice_no, reason, goods_amount, gst_pct, gst_amount, bill_amount, total_amount, received_amount)
+         VALUES ('PR', 'PR-SAME-LINE', '', '2026-08-10', ?, 'Coin supplier', 'Gold', ?, ?, 'Pre-R5.6', ?, 0, 0, ?, ?, 0)`
+      ).run(supplier, purDup2.id, purRow.invoice_no, totalOldGoods, totalOldGoods, totalOldGoods).lastInsertRowid
+      for (const lno of [1, 2]) {
+        db.get().prepare(
+          `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt, stone_wt, net_wt,
+           purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
+           VALUES (?, ?, ?, '22K Coin 9162', 1, 12, 0, 12, 91.6, ?, 7000, ?, NULL)`
+        ).run(sameHistId, lno, coin9162, rowFine, rowGoods)
+        db.get().prepare(
+          `INSERT INTO item_stock (item_id, gross_wt, qty, rate, amount, doc_type, doc_id, doc_no, direction, entry_date)
+           VALUES (?, 12, 1, 7000, ?, 'PURRET', ?, 'PR-SAME-LINE', 'OUT', '2026-08-10')`
+        ).run(coin9162, rowGoods, sameHistId)
+        db.get().prepare(
+          `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no, direction, is_tagged, entry_date)
+           VALUES ('Gold', 12, 12, ?, 'PURRET', ?, 'PR-SAME-LINE', 'OUT', 1, '2026-08-10')`
+        ).run(rowFine, sameHistId)
+      }
+      db.get().prepare(
+        `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no, direction, is_tagged, entry_date)
+         VALUES ('Gold', 24, 24, ?, 'PURRET', ?, 'PR-SAME-LINE', 'OUT', 0, '2026-08-10')`
+      ).run(rowFine * 2, sameHistId)
+      db.get().prepare(
+        `INSERT INTO ledger_entry (entry_date, party_id, doc_type, doc_id, doc_no, particulars, debit, credit)
+         VALUES ('2026-08-10', ?, 'PURRET', ?, 'PR-SAME-LINE', 'Purchase Return', ?, 0)`
+      ).run(supplier, sameHistId, totalOldGoods)
+      db.get().prepare(
+        `INSERT INTO metal_entry (entry_date, party_id, metal, doc_type, doc_id, doc_no, particulars, fine_in, fine_out)
+         VALUES ('2026-08-10', ?, 'Gold', 'PURRET', ?, 'PR-SAME-LINE', 'Purchase Return', 0, ?)`
+      ).run(supplier, sameHistId, rowFine * 2)
+
+      assert.equal(api.purchaseReturn.read({ id: sameHistId }).needs_reconcile, 1)
+      session.set({ username: 'admin', role: 'owner' })
+      const planAmb = api.purchaseReturn.reconcilePlan({ id: sameHistId })
+      assert.equal(planAmb.ambiguous_lines.length, 2)
+
+      const attrs = [
+        { return_id: sameHistId, line_no: 1, purchase_line_no: 1 },
+        { return_id: sameHistId, line_no: 2, purchase_line_no: 1 },
+      ]
+      const planReady = api.purchaseReturn.reconcilePlan({ id: sameHistId, attributions: attrs })
+      assert.equal(planReady.ambiguous_lines.length, 0)
+      assert.equal(planReady.validation_error, '')
+      assert.deepEqual(planReady.affected.map((a) => a.id), [sameHistId])
+      assert.equal(planReady.affected[0].is_locked, 0)
+
+      const rec = api.purchaseReturn.reconcile({ id: sameHistId, attributions: attrs })
+      assert.equal(rec.needs_reconcile, 0)
+      assert.deepEqual(rec.reconciled_ids, [sameHistId])
+      assert.equal(rec.after.items.length, 2)
+      for (const it of rec.after.items) {
+        assert.equal(it.purchase_line_no, 1)
+        assert.equal(it.gross_wt, 8)
+        assert.equal(it.net_wt, 8)
+        assert.equal(it.final_wt, 7.328)
+        assert.equal(it.total_amount, 51553.77)
+      }
+      assert.equal(rec.after.goods_amount, 103107.54)
+      assert.equal(db.get().prepare(`SELECT COUNT(*) c FROM loose_stock WHERE doc_type='PURRET' AND doc_id=? AND is_tagged=0`).get(sameHistId).c, 0)
+      assert.equal(api.purchaseReturn.read({ id: prSib.id }).items[0].net_wt, 5)
+      session.clear()
+
+      // 3rd piece on #1 and 2nd piece on #2 both quote & save at exact residual weights (8 g and 5 g); excess refused
+      const q3 = api.purchaseReturn.quote({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup2.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 1, qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      assert.equal(q3.lines[0].net_wt, 8)
+      assert.equal(q3.goods_amount, 51553.77)
+      api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup2.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 1, qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup2.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 2, qty: 1, gross_wt: 5, net_wt: 5, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      assert.throws(() => api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup2.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 1, qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      }), /exceeds what remains/)
+      assert.equal(api.looseStock.summary({ metal: 'Gold' }).total_fine, m0.total_fine)
+      assert.equal(api.party.metalBalance({ id: supplier }).balance, k0)
+      db.get().prepare(`DELETE FROM closing_session WHERE business_date = '2026-08-13'`).run()
+    })
+
+    check('MF2-supplier: anonymous cash-settled legacy debit note (received ₹77,330.65 vs ₹51,553.77) surfaces settlement workflow, respects closing lock, preserves received_amount, balances Trial Balance & Cash/Bank Book, and supports SUPPLIER attribution', () => {
+      const { session } = require('../electron/auth.cjs')
+      const cashAccId = db.get().prepare(`SELECT id FROM account WHERE name = 'Cash Account'`).get().id
+      const bankAccId = db.get().prepare(`SELECT id FROM account WHERE name = 'Bank Account'`).get().id
+      const purAnon = api.purchase.save({
+        head: { prefix: 'PUR', invoice_date: '2026-08-05', party_id: supplier, party_name: 'Coin supplier', metal: 'Gold', gst_not_required: 1, amount_paid: 0 },
+        items: [
+          { item_id: coin9162, item_name: '22K Coin 9162', qty: 3, gross_wt: 24, net_wt: 24, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' },
+          { item_id: coin9162, item_name: '22K Coin 9162', qty: 2, gross_wt: 10, net_wt: 10, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' },
+        ],
+      })
+      const purRow = api.purchase.read({ id: purAnon.id })
+      const tbBaselineDiff = api.reports.trialBalance({ to: '2026-08-31' }).difference
+
+      const insertAnonHist = (no, dt) => {
+        const oldGoods = Math.round(12 * 91.6 * 7000 / 99.5 * 100) / 100 // 77330.65
+        const oldFine = 10.992
+        const rid = db.get().prepare(
+          `INSERT INTO purchase_return (prefix, return_no, manual_no, return_date, party_id, party_name, metal,
+           against_purchase_id, against_invoice_no, reason, goods_amount, gst_pct, gst_amount, bill_amount, total_amount, received_amount)
+           VALUES ('PR', ?, '', ?, NULL, '', 'Gold', ?, ?, 'Pre-R5.6 cash return', ?, 0, 0, ?, ?, ?)`
+        ).run(no, dt, purAnon.id, purRow.invoice_no, oldGoods, oldGoods, oldGoods, oldGoods).lastInsertRowid
+        db.get().prepare(
+          `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt, stone_wt, net_wt,
+           purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
+           VALUES (?, 1, ?, '22K Coin 9162', 1, 12, 0, 12, 91.6, ?, 7000, ?, NULL)`
+        ).run(rid, coin9162, oldFine, oldGoods)
+        db.get().prepare(
+          `INSERT INTO item_stock (item_id, gross_wt, qty, rate, amount, doc_type, doc_id, doc_no, direction, entry_date)
+           VALUES (?, 12, 1, 7000, ?, 'PURRET', ?, ?, 'OUT', ?)`
+        ).run(coin9162, oldGoods, rid, no, dt)
+        for (const isTagged of [1, 0]) {
+          db.get().prepare(
+            `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no, direction, is_tagged, entry_date)
+             VALUES ('Gold', 12, 12, ?, 'PURRET', ?, ?, 'OUT', ?, ?)`
+          ).run(oldFine, rid, no, isTagged, dt)
+        }
+        db.get().prepare(
+          `INSERT INTO ledger_entry (entry_date, account_id, doc_type, doc_id, doc_no, particulars, debit, credit)
+           VALUES (?, ?, 'PURRET', ?, ?, 'Purchase Return', ?, 0)`
+        ).run(dt, cashAccId, rid, no, oldGoods)
+        return rid
+      }
+
+      const anonBankId = insertAnonHist('PR-ANON-BANK', '2026-08-10')
+      const attrsBank = [{ return_id: anonBankId, line_no: 1, purchase_line_no: 1 }]
+
+      session.set({ username: 'admin', role: 'owner' })
+      const planBank = api.purchaseReturn.reconcilePlan({ id: anonBankId, attributions: attrsBank })
+      assert.equal(planBank.ambiguous_lines.length, 0)
+      assert.equal(planBank.settlement_needed.length, 1)
+      assert.equal(planBank.settlement_needed[0].received_amount, 77330.65)
+      assert.equal(planBank.settlement_needed[0].corrected_total, 51553.77)
+      assert.equal(planBank.settlement_needed[0].difference, 25776.88)
+      assert.equal(planBank.settlement_needed[0].suggested_party_id, supplier)
+
+      // Un-settled reconcile refuses atomically and preserves original note, cash ledger and stock
+      assert.throws(() => api.purchaseReturn.reconcile({ id: anonBankId, attributions: attrsBank }), /Choose how to settle/)
+      assert.equal(api.purchaseReturn.read({ id: anonBankId }).total_amount, 77330.65)
+      assert.equal(api.purchaseReturn.read({ id: anonBankId }).received_amount, 77330.65)
+
+      // Locked settlement_date refuses upfront and preserves everything
+      db.get().prepare(`INSERT INTO closing_session (business_date, status, approved_by) VALUES ('2026-08-14', 'LOCKED', 'admin')`).run()
+      const planLockedSettle = api.purchaseReturn.reconcilePlan({
+        id: anonBankId, attributions: attrsBank,
+        settlements: { return_id: anonBankId, mode: 'BANK', settlement_date: '2026-08-14' },
+      })
+      assert.equal(planLockedSettle.settlement_needed[0].settlement_date_locked, 1)
+      assert.throws(() => api.purchaseReturn.reconcile({
+        id: anonBankId, attributions: attrsBank,
+        settlements: { return_id: anonBankId, mode: 'BANK', settlement_date: '2026-08-14' },
+      }), /closed in Daily Closing/)
+      assert.equal(api.purchaseReturn.read({ id: anonBankId }).total_amount, 77330.65)
+      db.get().prepare(`DELETE FROM closing_session WHERE business_date = '2026-08-14'`).run()
+
+      // Reopen settlement_date -> BANK refund succeeds, preserves received_amount = 77330.65, posts ₹25,776.88 Credit on Bank Account
+      const recBank = api.purchaseReturn.reconcile({
+        id: anonBankId, attributions: attrsBank,
+        settlements: { return_id: anonBankId, mode: 'BANK', settlement_date: '2026-08-14' },
+      })
+      assert.equal(recBank.needs_reconcile, 0)
+      assert.equal(recBank.after.party_id, null)
+      assert.equal(recBank.after.received_amount, 77330.65)
+      assert.equal(recBank.after.total_amount, 51553.77)
+      assert.equal(recBank.after.items[0].net_wt, 8)
+      assert.equal(recBank.after.items[0].purchase_line_no, 1)
+
+      const bankEntries = db.get().prepare(
+        `SELECT entry_date, account_id, particulars, debit, credit FROM ledger_entry WHERE doc_type = 'PURRET' AND doc_id = ? ORDER BY id`
+      ).all(anonBankId)
+      assert.equal(bankEntries.length, 2)
+      assert.equal(bankEntries[0].account_id, cashAccId)
+      assert.equal(bankEntries[0].debit, 77330.65)
+      assert.equal(bankEntries[1].account_id, bankAccId)
+      assert.equal(bankEntries[1].entry_date, '2026-08-14')
+      assert.equal(bankEntries[1].credit, 25776.88)
+
+      const auditBank = db.get().prepare(
+        `SELECT * FROM audit_event WHERE entity = 'purchase_return' AND entity_id = ? AND operation = 'reconcile' ORDER BY id DESC LIMIT 1`
+      ).get(anonBankId)
+      assert.ok(auditBank)
+      assert.equal(JSON.parse(auditBank.after_json).received_amount, 77330.65)
+      assert.equal(JSON.parse(auditBank.after_json).settlement.mode, 'BANK')
+      assert.equal(JSON.parse(auditBank.after_json).ledger_entries.length, 2)
+      assert.equal(api.reports.trialBalance({ to: '2026-08-31' }).difference, tbBaselineDiff)
+
+      const cashBk = api.reports.cashBook({ from: '2026-08-01', to: '2026-08-31', account: 'Cash Account' })
+      const bankBk = api.reports.cashBook({ from: '2026-08-01', to: '2026-08-31', account: 'Bank Account' })
+      assert.ok(cashBk.rows.some((r) => r.doc_no === 'PR-ANON-BANK' && r.debit === 77330.65))
+      assert.ok(bankBk.rows.some((r) => r.doc_no === 'PR-ANON-BANK' && r.credit === 25776.88 && r.entry_date === '2026-08-14'))
+
+      // Second anonymous return on #1 settled onto Supplier Khata -> preserves received_amount = 77330.65 and leaves ₹25,776.88 Cr on supplier
+      const supBalBefore = api.party.balance({ id: supplier }).balance
+      const anonSupId = insertAnonHist('PR-ANON-SUP', '2026-08-11')
+      const attrsSup = [{ return_id: anonSupId, line_no: 1, purchase_line_no: 1 }]
+      const recSup = api.purchaseReturn.reconcile({
+        id: anonSupId, attributions: attrsSup,
+        settlements: { return_id: anonSupId, mode: 'SUPPLIER', party_id: supplier },
+      })
+      assert.equal(recSup.needs_reconcile, 0)
+      assert.equal(recSup.after.party_id, supplier)
+      assert.equal(recSup.after.received_amount, 77330.65)
+      assert.equal(recSup.after.total_amount, 51553.77)
+      assert.equal(Math.round((api.party.balance({ id: supplier }).balance - supBalBefore) * 100) / 100, -25776.88)
+      assert.equal(api.reports.trialBalance({ to: '2026-08-31' }).difference, tbBaselineDiff)
+      session.clear()
+
+      // 3rd piece on #1 now quotes & saves cleanly at 8 g / ₹51,553.77; 4th refused
+      const prRem = api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purAnon.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 1, qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      assert.equal(api.purchaseReturn.read({ id: prRem.id }).items[0].net_wt, 8)
+      assert.equal(api.purchaseReturn.read({ id: prRem.id }).goods_amount, 51553.77)
+      assert.throws(() => api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purAnon.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 1, qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      }), /exceeds what remains/)
+
+      // CASH mode settlement on another anonymous legacy return: Cash Book shows both +77330.65 & -25776.88 and Trial Balance foots
+      session.set({ username: 'admin', role: 'owner' })
+      const recCash = api.purchaseReturn.reconcile({
+        id: anonBankId, attributions: attrsBank,
+        settlements: { return_id: anonBankId, mode: 'CASH', settlement_date: '2026-08-15' },
+      })
+      assert.equal(recCash.after.received_amount, 77330.65)
+      const cashBk2 = api.reports.cashBook({ from: '2026-08-01', to: '2026-08-31', account: 'Cash Account' })
+      assert.ok(cashBk2.rows.some((r) => r.doc_no === 'PR-ANON-BANK' && r.debit === 77330.65))
+      assert.ok(cashBk2.rows.some((r) => r.doc_no === 'PR-ANON-BANK' && r.credit === 25776.88 && r.entry_date === '2026-08-15'))
+      assert.equal(api.reports.trialBalance({ to: '2026-08-31' }).difference, tbBaselineDiff)
+      session.clear()
+    })
   } catch (e) {
     fail++
     console.error(e && e.stack ? e.stack : e)
