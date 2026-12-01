@@ -67,3 +67,6 @@ Webhooks / delivery receipts / STOP auto-handling, two-way chat, scheduling, mul
 - `waBroadcast:status` recipients: `{ name, phone, status, error, next }` where `next` is a plain-English next step.
 - `waBroadcast:resendUnknown({ broadcastId, recipientIds })` → owner/manager, explicit manual resend after the owner checked WhatsApp.
 - `app:edition()` → `{ edition: 'pro' | 'free' }` — allowed BEFORE sign-in / before the default-password change (no data).
+
+## Sending route (Dec 2026)
+Offers are sent through Meta's **Marketing Messages API** (`POST /{phone-number-id}/marketing_messages`, same body and response as `/messages`). Meta ends marketing templates on the plain Cloud API route on **13 Oct 2027** (sends will error). Vendor setup gains one step: complete Marketing Messages API onboarding for the business in Meta Business Manager. Errors 131062/131063 stop the run with the setup message. Default Graph API version v27.0 (Meta announcement 4 Nov 2026).

@@ -72,6 +72,9 @@ function createBroadcast({ get = db.get, userData = () => app.getPath('userData'
     if (!response.ok) {
       const code = Number(json.error?.code), e = new Error('WhatsApp could not send this message')
       if ([130429,80007].includes(code) || (response.status === 429 && !code)) { e.rate = true; const raw = response.headers?.get?.('retry-after'), seconds = Number(raw), date = Date.parse(raw); e.retryAfter = Math.min(60,Math.max(1,seconds > 0 ? seconds : Number.isFinite(date) ? (date-clock())/1000 : 5)) }
+      // 131062 BSUID recipient not supported / 131063 marketing disabled on the
+      // Cloud API: both mean the account's marketing setup needs the vendor.
+      else if ([131062,131063].includes(code)) { e.auth = true; e.message = SETUP_ERROR }
       else if (code === 131056) { e.pair = true; e.message = 'Too many messages to this customer — try later' }
       else if ([131049,131050,131048,130497].includes(code)) { e.restricted = true; e.message = 'WhatsApp has restricted offers — check your account before continuing' }
       else if ([190,3,10].includes(code) || (code >= 200 && code <= 299) || [401,403].includes(response.status)) { e.auth = true; e.message = SETUP_ERROR }
@@ -80,7 +83,11 @@ function createBroadcast({ get = db.get, userData = () => app.getPath('userData'
     return json
   }
   const upload = async file => { const {data,type} = imageInfo(file); const form = new FormData(); form.append('messaging_product','whatsapp'); form.append('file',new Blob([data],{type}),path.basename(file)); const result = await request('media',form,true); if (!result.id) throw new Error('Photo upload failed'); return result.id }
-  const send = async (phone,name,message,media,template,lang) => request('messages',{ messaging_product:'whatsapp', recipient_type:'individual', to:phone, type:'template', template:{ name:template, language:{code:lang}, components:[{type:'header',parameters:[{type:'image',image:{id:media}}]},{type:'body',parameters:[{type:'text',text:String(name || '').trim().split(/\s+/)[0] || 'ji'},{type:'text',text:message}]}] } })
+  // Marketing templates go through Meta's Marketing Messages API: Meta ends
+  // marketing sends on the Cloud API /messages route on 13 Oct 2027. Same body,
+  // same response (messages[0].id); the business must have finished MM API
+  // onboarding in Meta Business Manager (vendor setup step).
+  const send = async (phone,name,message,media,template,lang) => request('marketing_messages',{ messaging_product:'whatsapp', recipient_type:'individual', to:phone, type:'template', template:{ name:template, language:{code:lang}, components:[{type:'header',parameters:[{type:'image',image:{id:media}}]},{type:'body',parameters:[{type:'text',text:String(name || '').trim().split(/\s+/)[0] || 'ji'},{type:'text',text:message}]}] } })
   const checkedMessage = m => { const value = normalizeMessage(m); if (!value || value.length > 900) throw new Error('Enter a message of up to 900 characters'); return value }
   const refresh = id => get().prepare("UPDATE wa_broadcast SET sent=(SELECT count(*) FROM wa_broadcast_recipient WHERE broadcast_id=? AND status='ACCEPTED'), failed=(SELECT count(*) FROM wa_broadcast_recipient WHERE broadcast_id=? AND status='FAILED') WHERE id=?").run(id,id,id)
   const status = ({broadcastId} = {}) => { const row = get().prepare('SELECT * FROM wa_broadcast WHERE id=?').get(broadcastId); if (!row) throw new Error('Broadcast not found'); const recipients = get().prepare('SELECT r.id,r.name,r.phone,r.status,r.error FROM wa_broadcast_recipient r WHERE r.broadcast_id=? ORDER BY r.id').all(broadcastId).map(r => ({...r,next:r.status === 'UNKNOWN' ? 'Check WhatsApp before sending again' : r.status === 'FAILED' ? 'Retry failed if appropriate' : r.status === 'SKIPPED' ? 'Check customer details and consent' : ''})); return { id:row.id, status:row.status === 'SENDING' && !running.has(row.id) ? 'PAUSED' : row.status, total:row.total, sent:row.sent, failed:row.failed, pending:recipients.filter(r => r.status === 'PENDING').length, ...(errors.has(row.id) ? {error:errors.get(row.id)} : {}), recipients } }

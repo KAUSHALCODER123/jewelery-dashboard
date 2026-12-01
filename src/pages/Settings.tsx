@@ -1101,7 +1101,7 @@ function WhatsAppSettings() {
     setBusy(false)
   }
   return <div className="card"><div className="card-head"><span className="card-title">WhatsApp Offers (Pro)</span></div><div className="card-body">
-    <p className="small muted">For the vendor: use an approved MARKETING template with an image header and exactly two body variables: {'{{1}}'} customer name and {'{{2}}'} offer message. Keep the Graph API version current. If a customer replies STOP, untick their consent; replies are not handled automatically.</p>
+    <p className="small muted">For the vendor: use an approved MARKETING template with an image header and exactly two body variables: {'{{1}}'} customer name and {'{{2}}'} offer message. Finish Marketing Messages API onboarding for this business in Meta Business Manager (offers are sent through it; Meta stops marketing messages on the plain Cloud API on 13 Oct 2027). Keep the Graph API version current. If a customer replies STOP, untick their consent; replies are not handled automatically.</p>
     <div className="form-grid cols-2">
       <Field label="Phone number ID"><Input aria-label="Phone number ID" value={form.phoneNumberId} onChange={e => setForm({ ...form, phoneNumberId: e.target.value })} /></Field>
       <Field label="Template name"><Input aria-label="Template name" value={form.templateName} onChange={e => setForm({ ...form, templateName: e.target.value })} /></Field>
