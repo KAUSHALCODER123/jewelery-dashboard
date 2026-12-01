@@ -121,8 +121,8 @@ app.on('window-all-closed', () => {
  * enforced only in the renderer can be bypassed from developer tools.
  */
 const CHANNEL_PERMISSION = {
-  ...Object.fromEntries(['settings','saveSettings','test'].map(name => [`waBroadcast:${name}`, 'manage_settings'])),
-  ...Object.fromEntries(['preview','setConsent','start','status','retryFailed','resume','list','pickImage'].map(name => [`waBroadcast:${name}`, 'irreversible_stock'])),
+  ...Object.fromEntries(['saveSettings','test'].map(name => [`waBroadcast:${name}`, 'manage_settings'])),
+  ...Object.fromEntries(['settings','preview','setConsent','start','status','retryFailed','resume','list','pickImage'].map(name => [`waBroadcast:${name}`, 'irreversible_stock'])),
   'dashboard:summary': 'daily',
   'dashboard:attention': 'daily',
   'dashboard:leakage': 'view_financials',

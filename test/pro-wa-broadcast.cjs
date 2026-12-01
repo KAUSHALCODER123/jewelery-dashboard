@@ -49,13 +49,18 @@ app.whenReady().then(async () => {
   calls=[]; wa.resume({broadcastId}); await wait(broadcastId); assert.equal(calls.length,0)
   calls=[]; responses=[{}, {status:401}]; const stopped=wa.start({imagePath:image,message:'hi',audience:'PICK',partyIds:[a,b]}).broadcastId; await wait(stopped); assert.equal(wa.status({broadcastId:stopped}).status,'STOPPED'); assert.equal(wa.status({broadcastId:stopped}).pending,2)
   calls=[]; responses=[]; wa.resume({broadcastId:stopped}); await wait(stopped); assert.equal(wa.status({broadcastId:stopped}).sent,2)
+  // A crash mid-send leaves a row in SENDING: resume must not message that customer again.
+  db.get().prepare("UPDATE wa_broadcast_recipient SET status='SENDING' WHERE id=(SELECT min(id) FROM wa_broadcast_recipient WHERE broadcast_id=?)").run(stopped)
+  calls=[]; wa.resume({broadcastId:stopped}); await wait(stopped)
+  assert.equal(calls.filter(c => c.url.endsWith('/messages')).length, 0)
+  assert.match(wa.status({broadcastId:stopped}).recipients[0].error, /May have been sent/)
   calls=[]; responses=[{}, {status:429}, {}]; sleeps=[]; const limited=wa.start({imagePath:image,message:'hi',audience:'PICK',partyIds:[a,b]}).broadcastId; await wait(limited); assert.ok(sleeps.includes(2000)); assert.equal(wa.status({broadcastId:limited}).sent,1)
   const { auth, bootstrap, session } = require('../electron/auth.cjs')
   bootstrap(); auth.login({username:'admin',password:'admin'}); auth.changePassword({currentPassword:'admin',newPassword:'admin123'})
   const ready = app.whenReady; app.whenReady = () => new Promise(() => {})
   const { guard } = require('../electron/main.cjs'); app.whenReady = ready
-  const ownerOnly = ['settings','saveSettings','test']
-  const channels = [...ownerOnly,'preview','setConsent','start','status','retryFailed','resume','list','pickImage']
+  const ownerOnly = ['saveSettings','test']
+  const channels = [...ownerOnly,'settings','preview','setConsent','start','status','retryFailed','resume','list','pickImage']
   for (const role of ['staff','manager','owner']) { session.set({username:role,role}); for (const name of channels) { let allowed=true; try { guard('waBroadcast:'+name,{}) } catch { allowed=false }; assert.equal(allowed,role === 'owner' || (role === 'manager' && !ownerOnly.includes(name)),role+' '+name) } }
   console.log('Broadcast fake HTTP assertions passed')
   db.close(); db.open(dir)

@@ -267,7 +267,7 @@ function migrate() {
   CREATE TABLE IF NOT EXISTS wa_broadcast_recipient (
     id INTEGER PRIMARY KEY, broadcast_id INTEGER NOT NULL REFERENCES wa_broadcast(id),
     party_id INTEGER NOT NULL REFERENCES party(id), phone TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('PENDING','SENT','FAILED')),
+    status TEXT NOT NULL CHECK(status IN ('PENDING','SENDING','SENT','FAILED')),
     wa_message_id TEXT, error TEXT, sent_at TEXT,
     UNIQUE(broadcast_id, party_id)
   );`)

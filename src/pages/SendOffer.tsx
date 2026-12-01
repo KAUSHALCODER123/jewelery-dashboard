@@ -15,7 +15,7 @@ export default function SendOffer({ role }: { role: string }) {
   const [statusError, setStatusError] = useState('')
   const [busy, setBusy] = useState(false)
   const lastCompleted = useRef<string>('')
-  const settings = useAsync(() => api && role === 'owner' ? api.settings() : Promise.resolve(null), [api, role])
+  const settings = useAsync(() => api && (role === 'owner' || role === 'manager') ? api.settings() : Promise.resolve(null), [api, role])
   const customers = useAsync(() => api && audience === 'PICK' ? window.api.party.list({ type: 'CUSTOMER' }) : Promise.resolve([]), [api, audience, revision])
   const filter: WaFilter = { audience, ...(audience === 'AREA' ? { area } : {}), ...(audience === 'PICK' ? { partyIds: ids } : {}) }
   const preview = useAsync(() => api ? api.preview(filter) : Promise.resolve(null), [api, audience, area, ids, revision])
