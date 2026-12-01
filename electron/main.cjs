@@ -95,6 +95,13 @@ function sweepSharedBills() {
 
 const singleInstance = app.requestSingleInstanceLock()
 if (!singleInstance) app.quit()
+// Clicking the shortcut again brings the open window forward instead of
+// silently doing nothing.
+app.on('second-instance', () => {
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.show(); win.focus()
+})
 app.whenReady().then(() => {
   if (!singleInstance) return
   db.open(app.getPath('userData'))

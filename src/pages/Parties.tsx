@@ -237,6 +237,7 @@ export default function Parties({ type, go, openNew }: {
             <div className="span-2 col" style={{ justifyContent: 'flex-end', paddingBottom: 4 }}>
               {type === 'CUSTOMER' && <Check label="OK to send offers on WhatsApp" checked={!!editing.whatsapp_offers}
                 onChange={(b) => setEditing({ ...editing, whatsapp_offers: b ? 1 : 0 })} />}
+              {type === 'CUSTOMER' && <div className="small muted">Changing the WhatsApp or mobile number removes this permission. Tick it again (and save) only if the customer agreed for the new number.</div>}
               <Check label="Enable loyalty points" checked={!!editing.loyalty_enabled}
                 onChange={(b) => setEditing({ ...editing, loyalty_enabled: b ? 1 : 0 })} />
               <Check label="Show in purchase screen" checked={!!editing.show_in_purchase}

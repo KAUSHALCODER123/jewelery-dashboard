@@ -100,7 +100,11 @@ app.whenReady().then(async () => {
   assert.equal(wa.status({broadcastId:stale}).skipped,1); assert.equal(calls.length,0)
   save({id:a,name:'Alice',mobile:'9876543210',whatsapp_offers:1})
   save({id:a,name:'Alice',mobile:'9876543222'}); assert.equal(get(a),0)
-  save({id:a,name:'Alice',mobile:'9876543210',whatsapp_offers:1})
+  // Owner/manager editor re-submits the ticked box with a NEW number: permission is still dropped.
+  save({id:a,name:'Alice',mobile:'9876543222',whatsapp_offers:1}); assert.equal(get(a),1)
+  save({id:a,name:'Alice',mobile:'9876543210',whatsapp_offers:1}); assert.equal(get(a),0)
+  // A separate save for the unchanged number records fresh permission.
+  save({id:a,name:'Alice',mobile:'9876543210',whatsapp_offers:1}); assert.equal(get(a),1)
   calls=[]; const testResult = await wa.test({mobile:'9876543210',imagePath:image,message:'hi'}); assert.equal(testResult.messageId,'wamid.test'); assert.equal(calls[1].body.product_policy,'STRICT'); responses=[{}, {json:{messages:[{id:'bad-id'}]}}]; await assert.rejects(wa.test({mobile:'9876543210',imagePath:image,message:'hi'}),/did not confirm/)
   const photoRow = db.get().prepare('SELECT image_name FROM wa_broadcast WHERE id=?').get(stable)
   assert.match(photoRow.image_name,new RegExp('^'+stable+'-[a-f0-9]{12}\\.png$'))

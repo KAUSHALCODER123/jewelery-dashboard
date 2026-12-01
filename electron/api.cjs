@@ -1419,7 +1419,11 @@ const party = {
       const existing = id ? db.prepare('SELECT whatsapp_offers,whatsapp,mobile FROM party WHERE id=?').get(id) : null
       const existingConsent = existing?.whatsapp_offers || 0
       const row = { ...DEFAULTS, ...p, whatsapp_offers: p.whatsapp_offers === undefined ? existingConsent : (p.whatsapp_offers ? 1 : 0), id: p.id ?? null }
-      if (existing && p.whatsapp_offers === undefined && (validPhone(existing.whatsapp) || validPhone(existing.mobile)) !== (validPhone(row.whatsapp) || validPhone(row.mobile))) row.whatsapp_offers = 0
+      // Permission to send WhatsApp offers belongs to a NUMBER. When the number
+      // offers would go to changes, the old permission is dropped even if the
+      // editor re-submitted the ticked box; the owner records it again for the
+      // new number with a separate save.
+      if (existing && (validPhone(existing.whatsapp) || validPhone(existing.mobile)) !== (validPhone(row.whatsapp) || validPhone(row.mobile))) row.whatsapp_offers = 0
       row.opening_balance = num(row.opening_balance)
       row.loyalty_enabled = row.loyalty_enabled ? 1 : 0
       row.show_in_purchase = row.show_in_purchase ? 1 : 0
