@@ -624,6 +624,132 @@ app.whenReady().then(() => {
       assert.ok(m0)
       db.get().prepare(`DELETE FROM closing_session WHERE business_date = '2026-08-08'`).run()
     })
+
+    check('MF2-supplier: ambiguous NULL-line legacy return on purchase with two lines of same counted item blocks both lines until owner attributes & reconciles, scoping out locked sibling line', () => {
+      const { session } = require('../electron/auth.cjs')
+      const purDup = api.purchase.save({
+        head: { prefix: 'PUR', invoice_date: '2026-08-05', party_id: supplier, party_name: 'Coin supplier', metal: 'Gold', gst_not_required: 1, amount_paid: 0 },
+        items: [
+          { item_id: coin9162, item_name: '22K Coin 9162', qty: 3, gross_wt: 24, net_wt: 24, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' },
+          { item_id: coin9162, item_name: '22K Coin 9162', qty: 2, gross_wt: 10, net_wt: 10, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' },
+        ],
+      })
+      const purRow = api.purchase.read({ id: purDup.id })
+
+      // Clean explicit return on line 2 (1 pc / 5 g) sitting on a locked date
+      const prLine2 = api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: '2026-08-12', party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 2, qty: 1, gross_wt: 5, net_wt: 5, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      db.get().prepare(`INSERT INTO closing_session (business_date, status, approved_by) VALUES ('2026-08-12', 'LOCKED', 'admin')`).run()
+
+      // Historical 1 pc / 12 g return with purchase_line_no = NULL + duplicate untagged deduction
+      const oldGoods = Math.round(12 * 91.6 * 7000 / 99.5 * 100) / 100
+      const oldFine = 10.992
+      const dupHistId = db.get().prepare(
+        `INSERT INTO purchase_return (prefix, return_no, manual_no, return_date, party_id, party_name, metal,
+         against_purchase_id, against_invoice_no, reason, goods_amount, gst_pct, gst_amount, bill_amount, total_amount, received_amount)
+         VALUES ('PR', 'PR-DUP-ITEM', '', '2026-08-10', ?, 'Coin supplier', 'Gold', ?, ?, 'Pre-R5.6', ?, 0, 0, ?, ?, 0)`
+      ).run(supplier, purDup.id, purRow.invoice_no, oldGoods, oldGoods, oldGoods).lastInsertRowid
+      db.get().prepare(
+        `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt, stone_wt, net_wt,
+         purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
+         VALUES (?, 1, ?, '22K Coin 9162', 1, 12, 0, 12, 91.6, ?, 7000, ?, NULL)`
+      ).run(dupHistId, coin9162, oldFine, oldGoods)
+      db.get().prepare(
+        `INSERT INTO item_stock (item_id, gross_wt, qty, rate, amount, doc_type, doc_id, doc_no, direction, entry_date)
+         VALUES (?, 12, 1, 7000, ?, 'PURRET', ?, 'PR-DUP-ITEM', 'OUT', '2026-08-10')`
+      ).run(coin9162, oldGoods, dupHistId)
+      for (const isTagged of [1, 0]) {
+        db.get().prepare(
+          `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no, direction, is_tagged, entry_date)
+           VALUES ('Gold', 12, 12, ?, 'PURRET', ?, 'PR-DUP-ITEM', 'OUT', ?, '2026-08-10')`
+        ).run(oldFine, dupHistId, isTagged)
+      }
+      db.get().prepare(
+        `INSERT INTO ledger_entry (entry_date, party_id, doc_type, doc_id, doc_no, particulars, debit, credit)
+         VALUES ('2026-08-10', ?, 'PURRET', ?, 'PR-DUP-ITEM', 'Purchase Return', ?, 0)`
+      ).run(supplier, dupHistId, oldGoods)
+      db.get().prepare(
+        `INSERT INTO metal_entry (entry_date, party_id, metal, doc_type, doc_id, doc_no, particulars, fine_in, fine_out)
+         VALUES ('2026-08-10', ?, 'Gold', 'PURRET', ?, 'PR-DUP-ITEM', 'Purchase Return', 0, ?)`
+      ).run(supplier, dupHistId, oldFine)
+
+      assert.equal(api.purchaseReturn.read({ id: dupHistId }).needs_reconcile, 1)
+
+      // Both candidate lines (#1 and #2) must refuse quote, save, and _reconcile bypass until attributed & reconciled
+      for (const pLineNo of [1, 2]) {
+        for (const fn of [api.purchaseReturn.quote, api.purchaseReturn.save]) {
+          assert.throws(() => fn({
+            head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup.id, gst_pct: 0 },
+            items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: pLineNo, qty: 1, gross_wt: 5, net_wt: 5, purity: 91.6, rate_per_gm: 7000 }],
+          }), /matches multiple lines/)
+        }
+        assert.throws(() => api.purchaseReturn.save({
+          _reconcile: true,
+          head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup.id, gst_pct: 0 },
+          items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: pLineNo, qty: 1, gross_wt: 5, net_wt: 5, purity: 91.6, rate_per_gm: 7000 }],
+        }), /matches multiple lines/)
+      }
+
+      // Manager cannot view reconcilePlan or reconcile
+      session.set({ username: 'mgr', role: 'manager' })
+      assert.throws(() => api.purchaseReturn.reconcilePlan({ id: dupHistId }), /authorised role/)
+      assert.throws(() => api.purchaseReturn.reconcile({ id: dupHistId, attributions: { 1: 1 } }), /authorised role/)
+
+      // Owner reconcilePlan reports ambiguity; unattributed reconcile refuses cleanly
+      session.set({ username: 'admin', role: 'owner' })
+      const plan0 = api.purchaseReturn.reconcilePlan({ id: dupHistId })
+      assert.equal(plan0.ambiguous_lines.length, 1)
+      assert.deepEqual(plan0.ambiguous_lines[0].candidates.map((c) => c.purchase_line_no), [1, 2])
+      assert.throws(() => api.purchaseReturn.reconcile({ id: dupHistId }), /matches multiple lines/)
+
+      // Attributing dupHistId line 1 -> purchase line #1 excludes locked prLine2 (#2) from plan & rebuild
+      const attrs = [{ return_id: dupHistId, line_no: 1, purchase_line_no: 1 }]
+      const plan1 = api.purchaseReturn.reconcilePlan({ id: dupHistId, attributions: attrs })
+      assert.equal(plan1.ambiguous_lines.length, 0)
+      assert.deepEqual(plan1.affected.map((a) => a.id), [dupHistId])
+      assert.equal(plan1.affected[0].is_locked, 0)
+
+      const rec = api.purchaseReturn.reconcile({ id: dupHistId, attributions: attrs })
+      assert.deepEqual(rec.reconciled_ids, [dupHistId])
+      assert.equal(rec.needs_reconcile, 0)
+      assert.equal(rec.before.items[0].purchase_line_no, null)
+      assert.equal(rec.after.items[0].purchase_line_no, 1)
+      assert.equal(rec.after.items[0].net_wt, 8)
+      assert.equal(rec.after.goods_amount, 51553.77)
+
+      const auditEv = db.get().prepare(
+        `SELECT * FROM audit_event WHERE entity = 'purchase_return' AND entity_id = ? AND operation = 'reconcile' ORDER BY id DESC LIMIT 1`
+      ).get(dupHistId)
+      assert.ok(auditEv)
+      assert.equal(JSON.parse(auditEv.before_json).items[0].purchase_line_no, null)
+      assert.equal(JSON.parse(auditEv.after_json).items[0].purchase_line_no, 1)
+      session.clear()
+
+      // Remaining pieces on line #1 (2 pc -> 16 g) and line #2 (1 pc -> 5 g) both return accurately; excess refused
+      const r1Rem = api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 1, qty: 2, gross_wt: 16, net_wt: 16, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      assert.equal(api.purchaseReturn.read({ id: r1Rem.id }).items[0].net_wt, 16)
+      const r2Rem = api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 2, qty: 1, gross_wt: 5, net_wt: 5, purity: 91.6, rate_per_gm: 7000 }],
+      })
+      assert.equal(api.purchaseReturn.read({ id: r2Rem.id }).items[0].net_wt, 5)
+      assert.equal(prLine2.id > 0, true)
+      assert.throws(() => api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 1, qty: 1, gross_wt: 8, net_wt: 8, purity: 91.6, rate_per_gm: 7000 }],
+      }), /exceeds what remains/)
+      assert.throws(() => api.purchaseReturn.save({
+        head: { prefix: 'PR', return_date: D, party_id: supplier, party_name: 'Coin supplier', against_purchase_id: purDup.id, gst_pct: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', purchase_line_no: 2, qty: 1, gross_wt: 5, net_wt: 5, purity: 91.6, rate_per_gm: 7000 }],
+      }), /exceeds what remains/)
+
+      db.get().prepare(`DELETE FROM closing_session WHERE business_date = '2026-08-12'`).run()
+    })
   } catch (e) {
     fail++
     console.error(e && e.stack ? e.stack : e)

@@ -138,6 +138,7 @@ const CHANNEL_PERMISSION = {
   'purchaseReturn:quote': 'view_financials',
   'purchaseReturn:save': 'view_financials',
   'purchaseReturn:reconcile': 'manage_settings',
+  'purchaseReturn:reconcilePlan': 'manage_settings',
   'reports:oldGold': 'view_financials',
   'reports:outstandingList': 'view_financials',
   'reports:outstanding': 'view_financials',

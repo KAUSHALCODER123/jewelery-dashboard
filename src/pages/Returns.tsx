@@ -20,6 +20,7 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
   const [to, setTo] = useState(todayISO())
   // Opened from a bill in the Sales Register: the return starts on that bill.
   const [editing, setEditing] = useState<any>(() => (saleId ? { kind: 'SALE', saleId } : null))
+  const [reconcilingId, setReconcilingId] = useState<number | null>(null)
   const run = useAction()
   const isSale = kind === 'SALE'
   const perms = useAsync(() => window.api.auth.permissions(), [])
@@ -39,11 +40,6 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
       ? window.api.saleReturn.remove({ id })
       : window.api.purchaseReturn.remove({ id })), 'Return deleted')
     list.reload()
-  }
-
-  const reconcile = async (id: number) => {
-    const res = await run(() => window.api.purchaseReturn.reconcile({ id }), 'Purchase return reconciled')
-    if (res !== undefined) list.reload()
   }
 
   const exportCsv = async () => {
@@ -125,7 +121,7 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
                       <td className="r">
                         {!isSale && !!r.needs_reconcile && isOwner && (
                           <button className="btn btn-sm" style={{ marginRight: 6 }}
-                            onClick={() => reconcile(r.id)}>
+                            onClick={() => setReconcilingId(r.id)}>
                             Reconcile
                           </button>
                         )}
@@ -147,6 +143,10 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
       {editing && (
         <ReturnModal kind={editing.kind} saleId={editing.saleId} onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); list.reload() }} />
+      )}
+      {reconcilingId !== null && (
+        <ReconcileModal id={reconcilingId} onClose={() => setReconcilingId(null)}
+          onReconciled={() => { setReconcilingId(null); list.reload() }} />
       )}
     </div>
   )
@@ -478,6 +478,137 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
           </div>
         </div>
       </div>
+    </Modal>
+  )
+}
+
+function ReconcileModal({ id, onClose, onReconciled }: {
+  id: number; onClose: () => void; onReconciled: () => void
+}) {
+  const [picks, setPicks] = useState<Record<string, number>>({})
+  const [ambiguousCatalog, setAmbiguousCatalog] = useState<Record<string, any>>({})
+  const [plan, setPlan] = useState<any>(null)
+  const [err, setErr] = useState('')
+  const run = useAction()
+
+  const attributions = Object.entries(picks)
+    .filter(([, pLineNo]) => pLineNo > 0)
+    .map(([key, pLineNo]) => {
+      const [rid, lno] = key.split(':')
+      return { return_id: Number(rid), line_no: Number(lno), purchase_line_no: pLineNo }
+    })
+
+  const picksKey = JSON.stringify(attributions)
+  useEffect(() => {
+    let live = true
+    setErr('')
+    window.api.purchaseReturn.reconcilePlan({ id, attributions })
+      .then((res: any) => {
+        if (!live) return
+        setPlan(res)
+        setAmbiguousCatalog((prev) => {
+          const next = { ...prev }
+          for (const a of (res.ambiguous_lines || [])) {
+            next[`${a.return_id}:${a.line_no}`] = a
+          }
+          return next
+        })
+      })
+      .catch((e: any) => { if (live) setErr(e?.message || String(e)) })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, picksKey])
+
+  const allAmbiguous = Object.values(ambiguousCatalog)
+  const unresolvedCount = (plan?.ambiguous_lines || []).length
+  const lockedAffected = (plan?.affected || []).filter((a: any) => !!a.is_locked)
+  const canConfirm = !!plan && !err && unresolvedCount === 0 && lockedAffected.length === 0
+
+  const confirm = async () => {
+    const res = await run(
+      () => window.api.purchaseReturn.reconcile({ id, attributions }),
+      'Purchase return reconciled'
+    )
+    if (res !== undefined) onReconciled()
+  }
+
+  return (
+    <Modal title={`Reconcile ${plan?.return_no || 'Purchase Return'}`} onClose={onClose}
+      footer={<><span className="spacer" /><button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary" disabled={!canConfirm} onClick={confirm}>
+          Reconcile &amp; Rebuild
+        </button></>}>
+      {!plan && !err ? <Loading rows={3} /> : err ? (
+        <div className="small" style={{ color: 'var(--danger, #b42318)' }}>{err}</div>
+      ) : (
+        <div style={{ display: 'grid', gap: 14 }}>
+          <p className="small muted" style={{ margin: 0 }}>
+            This rebuilds the affected historical return sequence in return order and removes any duplicate
+            untagged pool deduction without touching unrelated purchase lines.
+          </p>
+
+          {allAmbiguous.length > 0 && (
+            <div style={{ display: 'grid', gap: 10 }}>
+              <div className="strong small">Assign original purchase line</div>
+              {allAmbiguous.map((a: any) => {
+                const k = `${a.return_id}:${a.line_no}`
+                return (
+                  <Field key={k} label={`${a.return_no} (${dmy(a.return_date)}) · line ${a.line_no}: ${a.item_name} (${a.qty} pc, ${wt(a.net_wt)} g)`}>
+                    <select className="input" value={picks[k] || ''}
+                      onChange={(e) => setPicks((prev) => ({ ...prev, [k]: Number(e.target.value) || 0 }))}>
+                      <option value="">Select original purchase line…</option>
+                      {(a.candidates || []).map((c: any) => (
+                        <option key={c.purchase_line_no} value={c.purchase_line_no}>
+                          Line #{c.purchase_line_no} · {c.item_name} · {c.qty} pc · {wt(c.net_wt)} g @ {c.purity}% (₹{money(c.rate)}/g)
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )
+              })}
+            </div>
+          )}
+
+          <div>
+            <div className="strong small" style={{ marginBottom: 6 }}>
+              Debit notes rebuilt ({(plan.affected || []).length})
+            </div>
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr><th>Return No</th><th>Date</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  {(plan.affected || []).map((a: any) => (
+                    <tr key={a.id}>
+                      <td className="mono strong">{a.return_no}</td>
+                      <td>{dmy(a.return_date)}</td>
+                      <td>
+                        {a.is_locked
+                          ? <span className="badge badge-warn">Closed in Daily Closing</span>
+                          : a.needs_reconcile
+                            ? <span className="badge badge-warn">Needs reconcile</span>
+                            : <span className="muted small">Coupled · Open</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {lockedAffected.length > 0 && (
+            <div className="small" style={{ color: 'var(--danger, #b42318)' }}>
+              Reopen the closed Daily Closing date(s) first before reconciling.
+            </div>
+          )}
+          {unresolvedCount > 0 && (
+            <div className="small muted">
+              Select the original purchase line for each listed return row to continue.
+            </div>
+          )}
+        </div>
+      )}
     </Modal>
   )
 }

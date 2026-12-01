@@ -192,6 +192,7 @@ declare global {
         read(p: any): Promise<any>
         quote(p: any): Promise<any>
         save(p: any): Promise<any>
+        reconcilePlan(p: any): Promise<any>
         reconcile(p: any): Promise<any>
         remove(p: any): Promise<any>
       }

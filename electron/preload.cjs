@@ -55,7 +55,7 @@ contextBridge.exposeInMainWorld('api', {
   voucher: group('voucher', ['list', 'page', 'save', 'remove']),
   karagir: group('karagir', ['ledger', 'issue', 'receive', 'removeIssue', 'removeReceive']),
   saleReturn: group('saleReturn', ['list', 'page', 'read', 'quote', 'save', 'remove']),
-  purchaseReturn: group('purchaseReturn', ['list', 'page', 'read', 'quote', 'save', 'reconcile', 'remove']),
+  purchaseReturn: group('purchaseReturn', ['list', 'page', 'read', 'quote', 'save', 'reconcilePlan', 'reconcile', 'remove']),
   stockSettlement: group('stockSettlement', ['list', 'page', 'read', 'save', 'remove']),
   gss: group('gss', [
     'schemes', 'saveScheme', 'removeScheme', 'types', 'merge',

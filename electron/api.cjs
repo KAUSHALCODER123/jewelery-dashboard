@@ -5172,6 +5172,7 @@ function purchaseReturnNeedsReconcile(db, pr) {
 
   for (const ri of counted) {
     const candidates = origFor(ri)
+    if (candidates.length > 1) return true
     if (candidates.length !== 1) continue
     const orig = candidates[0]
     const origQty = num(orig.qty), origNet = num(orig.net_wt)
@@ -5180,6 +5181,7 @@ function purchaseReturnNeedsReconcile(db, pr) {
     const origFine = calc.fineWeight(origNet, orig.purity)
     for (const other of allRets) {
       const f = origFor(other)
+      if (f.length > 1 && f.some((s) => s.id === orig.id)) return true
       if (f.length !== 1 || f[0].id !== orig.id) continue
       if (other.ret_id === pr.id && other.line_no === ri.line_no) {
         const cumQty = prevQty + num(ri.qty)
@@ -5205,6 +5207,191 @@ function purchaseReturnNeedsReconcile(db, pr) {
     }
   }
   return false
+}
+
+function normalizePurchaseReturnAttributions(targetId, attributions) {
+  const map = new Map()
+  if (!attributions) return map
+  if (Array.isArray(attributions)) {
+    for (const entry of attributions) {
+      if (!entry) continue
+      const rid = num(entry.return_id) || num(targetId)
+      const lineNo = num(entry.line_no)
+      const pLineNo = num(entry.purchase_line_no)
+      if (rid > 0 && lineNo > 0 && pLineNo > 0) map.set(`${rid}:${lineNo}`, pLineNo)
+    }
+    return map
+  }
+  if (typeof attributions === 'object') {
+    for (const [k, v] of Object.entries(attributions)) {
+      const pLineNo = num(v)
+      if (pLineNo <= 0) continue
+      if (String(k).includes(':')) {
+        const [rPart, lPart] = String(k).split(':')
+        const rid = num(rPart), lineNo = num(lPart)
+        if (rid > 0 && lineNo > 0) map.set(`${rid}:${lineNo}`, pLineNo)
+      } else {
+        const lineNo = num(k)
+        if (num(targetId) > 0 && lineNo > 0) map.set(`${num(targetId)}:${lineNo}`, pLineNo)
+      }
+    }
+  }
+  return map
+}
+
+function planPurchaseReturnReconcile(db, id, attributions) {
+  const target = purchaseReturn.read({ id })
+  if (!target) throw new Error('Purchase return not found.')
+  const attrMap = normalizePurchaseReturnAttributions(id, attributions)
+  const doclock = require('./doclock.cjs')
+
+  if (!target.against_purchase_id) {
+    return {
+      id,
+      return_no: target.return_no,
+      against_purchase_id: null,
+      against_invoice_no: target.against_invoice_no || '',
+      attrMap,
+      seqIds: [id],
+      ambiguous_lines: [],
+      affected: [{
+        id: target.id,
+        return_no: target.return_no,
+        return_date: target.return_date,
+        is_locked: doclock.isClosed(target.return_date) ? 1 : 0,
+        needs_reconcile: target.needs_reconcile ? 1 : 0,
+      }],
+    }
+  }
+
+  const origLines = db.prepare(
+    `SELECT * FROM purchase_item WHERE purchase_id = ? ORDER BY line_no`
+  ).all(target.against_purchase_id)
+  const byIdentity = (r, s) => (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)
+  const allOnPur = db.prepare(
+    `SELECT id, return_no, return_date FROM purchase_return WHERE against_purchase_id = ? ORDER BY id`
+  ).all(target.against_purchase_id)
+  const retById = new Map(allOnPur.map((r) => [r.id, r]))
+  const itemsByRet = new Map(allOnPur.map((r) => [
+    r.id,
+    db.prepare(`SELECT * FROM purchase_return_item WHERE return_id = ? ORDER BY line_no`).all(r.id),
+  ]))
+
+  const effectivePurchaseLineNo = (rid, l) => {
+    const picked = attrMap.get(`${rid}:${l.line_no}`)
+    if (picked > 0) return picked
+    return num(l.purchase_line_no) > 0 ? num(l.purchase_line_no) : 0
+  }
+  const candidatesFor = (rid, l, { validatePicked = false } = {}) => {
+    const pLine = effectivePurchaseLineNo(rid, l)
+    if (pLine > 0) {
+      const matched = origLines.filter((s) => s.line_no === pLine && s.direction !== 'OUT' && byIdentity(l, s))
+      if (validatePicked && matched.length === 0) {
+        const retNo = retById.get(rid)?.return_no || `#${rid}`
+        throw new Error(`${retNo} line ${l.line_no}: purchase line #${pLine} does not match ${l.item_name || 'this item'}.`)
+      }
+      if (matched.length > 0) return matched
+      return origLines.filter((s) => s.line_no === pLine && s.direction !== 'OUT')
+    }
+    return origLines.filter((s) => s.direction !== 'OUT' && byIdentity(l, s))
+  }
+
+  // Group returns that share an original purchase line (or, while un-attributed,
+  // share any candidate original line). Returns explicitly attributed in attrMap
+  // are included with target so multi-return resolution commits together cleanly.
+  const seedIds = new Set([id])
+  for (const key of attrMap.keys()) {
+    const rid = num(key.split(':')[0])
+    if (retById.has(rid)) seedIds.add(rid)
+  }
+
+  const keysByRet = new Map()
+  for (const r of allOnPur) {
+    const keys = new Set()
+    for (const l of (itemsByRet.get(r.id) || [])) {
+      if (!isCountedMetalItem(db, l.item_id)) continue
+      const cands = candidatesFor(r.id, l, { validatePicked: attrMap.has(`${r.id}:${l.line_no}`) })
+      if (cands.length > 0) {
+        for (const s of cands) keys.add(`orig:${s.id}`)
+      } else {
+        keys.add(`item:${l.item_id}`)
+      }
+    }
+    keysByRet.set(r.id, keys)
+  }
+
+  const coupledKeys = new Set()
+  for (const sid of seedIds) {
+    for (const k of (keysByRet.get(sid) || [])) coupledKeys.add(k)
+  }
+  let added = true
+  while (added) {
+    added = false
+    for (const r of allOnPur) {
+      const keys = keysByRet.get(r.id)
+      if ([...keys].some((k) => coupledKeys.has(k))) {
+        for (const k of keys) {
+          if (!coupledKeys.has(k)) { coupledKeys.add(k); added = true }
+        }
+      }
+    }
+  }
+
+  const seqIds = allOnPur
+    .filter((r) => seedIds.has(r.id) || [...keysByRet.get(r.id)].some((k) => coupledKeys.has(k)))
+    .map((r) => r.id)
+
+  const ambiguous_lines = []
+  const affected = []
+  for (const rid of seqIds) {
+    const ret = purchaseReturn.read({ id: rid })
+    if (!ret) continue
+    affected.push({
+      id: ret.id,
+      return_no: ret.return_no,
+      return_date: ret.return_date,
+      is_locked: doclock.isClosed(ret.return_date) ? 1 : 0,
+      needs_reconcile: ret.needs_reconcile ? 1 : 0,
+    })
+    for (const l of (ret.items || [])) {
+      if (!isCountedMetalItem(db, l.item_id)) continue
+      const unpicked = !(num(l.purchase_line_no) > 0) && !(attrMap.get(`${rid}:${l.line_no}`) > 0)
+      const cands = origLines.filter((s) => s.direction !== 'OUT' && byIdentity(l, s))
+      if (unpicked && cands.length > 1) {
+        ambiguous_lines.push({
+          return_id: ret.id,
+          return_no: ret.return_no,
+          return_date: ret.return_date,
+          line_no: l.line_no,
+          item_id: l.item_id,
+          item_name: l.item_name,
+          qty: num(l.qty),
+          net_wt: num(l.net_wt),
+          selected_purchase_line_no: attrMap.get(`${rid}:${l.line_no}`) || null,
+          candidates: cands.map((s) => ({
+            purchase_line_no: s.line_no,
+            item_name: s.item_name,
+            qty: num(s.qty),
+            gross_wt: num(s.gross_wt),
+            net_wt: num(s.net_wt),
+            purity: num(s.purity),
+            rate: num(s.rate),
+          })),
+        })
+      }
+    }
+  }
+
+  return {
+    id,
+    return_no: target.return_no,
+    against_purchase_id: target.against_purchase_id,
+    against_invoice_no: target.against_invoice_no || '',
+    attrMap,
+    seqIds,
+    ambiguous_lines,
+    affected,
+  }
 }
 
 const purchaseReturn = {
@@ -5239,45 +5426,35 @@ const purchaseReturn = {
 
   save: (p) => savePurchaseReturn(p),
 
-  reconcile: ({ id }) => {
+  reconcilePlan: ({ id, attributions } = {}) => {
+    require('./auth.cjs').session.require('manage_settings')
+    const db = get()
+    const plan = planPurchaseReturnReconcile(db, id, attributions)
+    return {
+      id: plan.id,
+      return_no: plan.return_no,
+      against_purchase_id: plan.against_purchase_id,
+      against_invoice_no: plan.against_invoice_no,
+      ambiguous_lines: plan.ambiguous_lines,
+      affected: plan.affected,
+    }
+  },
+
+  reconcile: ({ id, attributions } = {}) => {
     const actor = require('./auth.cjs').session.require('manage_settings')
     const db = get()
     const tx = db.transaction(() => {
       const target = purchaseReturn.read({ id })
       if (!target) throw new Error('Purchase return not found.')
-      const targetCountedIds = new Set(
-        (target.items || []).filter((l) => isCountedMetalItem(db, l.item_id)).map((l) => l.item_id)
-      )
-      let seqIds = [id]
-      if (target.against_purchase_id && targetCountedIds.size > 0) {
-        const allOnPur = db.prepare(
-          `SELECT id FROM purchase_return WHERE against_purchase_id = ? ORDER BY id`
-        ).all(target.against_purchase_id).map((r) => r.id)
-        const retItems = new Map(allOnPur.map((rid) => [
-          rid,
-          new Set(
-            db.prepare(`SELECT item_id FROM purchase_return_item WHERE return_id = ?`).all(rid)
-              .map((r) => r.item_id)
-              .filter((itemId) => isCountedMetalItem(db, itemId))
-          ),
-        ]))
-        const coupledItems = new Set(targetCountedIds)
-        let added = true
-        while (added) {
-          added = false
-          for (const rid of allOnPur) {
-            const items = retItems.get(rid)
-            if ([...items].some((itemId) => coupledItems.has(itemId))) {
-              for (const itemId of items) {
-                if (!coupledItems.has(itemId)) { coupledItems.add(itemId); added = true }
-              }
-            }
-          }
-        }
-        seqIds = allOnPur.filter(
-          (rid) => rid === id || [...retItems.get(rid)].some((itemId) => coupledItems.has(itemId))
+      const plan = planPurchaseReturnReconcile(db, id, attributions)
+      if (plan.ambiguous_lines.length > 0) {
+        const amb = plan.ambiguous_lines[0]
+        throw new Error(
+          `${amb.return_no} line ${amb.line_no} (${amb.item_name || 'item'}): matches multiple lines on ` +
+          `purchase ${plan.against_invoice_no || `#${plan.against_purchase_id}`}. Pick which purchase line it came from before reconciling.`
         )
       }
+      const { seqIds, attrMap } = plan
       const beforeList = seqIds.map((rid) => purchaseReturn.read({ id: rid })).filter(Boolean)
       for (const b of beforeList) {
         require('./doclock.cjs').assertOpen(b.return_date)
@@ -5289,11 +5466,19 @@ const purchaseReturn = {
         clearPostings(db, 'PURRET', b.id)
         db.prepare(`DELETE FROM purchase_return_item WHERE return_id = ?`).run(b.id)
       }
+      const attrNotesByRet = new Map()
       for (const b of beforeList) {
-        savePurchaseReturn({
-          head: b,
-          items: (b.items || []).map((l) => ({ ...l })),
-        }, { reconciling: true })
+        const notes = []
+        const patchedItems = (b.items || []).map((l) => {
+          const picked = attrMap.get(`${b.id}:${l.line_no}`)
+          if (picked > 0) {
+            notes.push(`line ${l.line_no} -> purchase line #${picked}`)
+            return { ...l, purchase_line_no: picked }
+          }
+          return { ...l }
+        })
+        if (notes.length) attrNotesByRet.set(b.id, notes.join(', '))
+        savePurchaseReturn({ head: b, items: patchedItems }, { reconciling: true })
       }
       const afterById = new Map()
       for (const b of beforeList) {
@@ -5304,15 +5489,17 @@ const purchaseReturn = {
         afterById.set(b.id, after)
         const changed = b.id === id || b.needs_reconcile || JSON.stringify(b) !== JSON.stringify(after)
         if (changed) {
+          const attrNote = attrNotesByRet.get(b.id)
+          const baseReason = b.id === id
+            ? 'Reconcile historical counted purchase return'
+            : `Reconcile historical counted purchase return (with ${target.return_no})`
           require('./audit.cjs').recordStrict(db, {
             actor: actor.username,
             operation: 'reconcile',
             entity: 'purchase_return',
             entity_id: b.id,
             business_date: b.return_date,
-            reason: b.id === id
-              ? 'Reconcile historical counted purchase return'
-              : `Reconcile historical counted purchase return (with ${target.return_no})`,
+            reason: attrNote ? `${baseReason} (${attrNote})` : baseReason,
             before: b,
             after,
           })
@@ -5357,7 +5544,7 @@ function savePurchaseReturn(p, { reconciling = false } = {}) {
       ? db.prepare(`SELECT * FROM purchase_item WHERE purchase_id = ? ORDER BY line_no`).all(h.against_purchase_id)
       : []
     const previous = h.against_purchase_id
-      ? db.prepare(`SELECT ri.* FROM purchase_return_item ri JOIN purchase_return r ON r.id = ri.return_id
+      ? db.prepare(`SELECT ri.*, r.return_no FROM purchase_return_item ri JOIN purchase_return r ON r.id = ri.return_id
           WHERE r.against_purchase_id = ? AND r.id != ?`).all(h.against_purchase_id, h.id || 0)
       : []
     const byIdentity = (r, s) => (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)
@@ -5384,6 +5571,17 @@ function savePurchaseReturn(p, { reconciling = false } = {}) {
           usedOrig.add(orig.id)
           const prior = previous.filter(r => { const f = origFor(r); return f.length === 1 && f[0].id === orig.id })
           if (!reconciling) {
+            const ambiguousPrior = previous.filter((r) => {
+              const f = origFor(r)
+              return f.length > 1 && f.some((s) => s.id === orig.id)
+            })
+            if (ambiguousPrior.length > 0) {
+              const blockedNo = ambiguousPrior[0].return_no || `#${ambiguousPrior[0].return_id}`
+              throw new Error(
+                `Line ${i + 1}: earlier return ${blockedNo} matches multiple lines of ` +
+                `${orig.item_name || 'this item'} on this purchase. Resolve and reconcile the earlier return as owner before returning any more pieces.`
+              )
+            }
             const priorRetIds = [...new Set(prior.map((r) => r.return_id).filter(Boolean))]
             const blockedNo = priorRetIds
               .map((rid) => purchaseReturn.read({ id: rid }))
