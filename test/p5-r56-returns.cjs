@@ -1015,6 +1015,220 @@ app.whenReady().then(() => {
       assert.equal(api.reports.trialBalance({ to: '2026-08-31' }).difference, tbBaselineDiff)
       session.clear()
     })
+
+    check('R511-01: locked settlement date cannot be replaced, edited, or deleted; coupled rebuild preserves closed leg and closing fingerprint intact', () => {
+      const { session } = require('../electron/auth.cjs')
+      const doclock = require('../electron/doclock.cjs')
+      const cashAccId = db.get().prepare(`SELECT id FROM account WHERE name = 'Cash Account'`).get().id
+      const purLock = api.purchase.save({
+        head: { prefix: 'PUR', invoice_date: '2026-09-05', party_id: supplier, party_name: 'Coin supplier', metal: 'Gold', gst_not_required: 1, amount_paid: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', qty: 3, gross_wt: 24, net_wt: 24, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' }],
+      })
+      const purRow = api.purchase.read({ id: purLock.id })
+
+      const insertHist = (no, dt, recv, retWt) => {
+        const goods = Math.round(retWt * 91.6 * 7000 / 99.5 * 100) / 100
+        const fine = Math.round(retWt * 0.916 * 1000) / 1000
+        const rid = db.get().prepare(
+          `INSERT INTO purchase_return (prefix, return_no, manual_no, return_date, party_id, party_name, metal,
+           against_purchase_id, against_invoice_no, reason, goods_amount, gst_pct, gst_amount, bill_amount, total_amount, received_amount)
+           VALUES ('PR', ?, '', ?, NULL, '', 'Gold', ?, ?, 'R511 lock probe', ?, 0, 0, ?, ?, ?)`
+        ).run(no, dt, purLock.id, purRow.invoice_no, goods, goods, goods, recv).lastInsertRowid
+        db.get().prepare(
+          `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt, stone_wt, net_wt,
+           purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
+           VALUES (?, 1, ?, '22K Coin 9162', 1, ?, 0, ?, 91.6, ?, 7000, ?, 1)`
+        ).run(rid, coin9162, retWt, retWt, fine, goods)
+        db.get().prepare(
+          `INSERT INTO item_stock (item_id, gross_wt, qty, rate, amount, doc_type, doc_id, doc_no, direction, entry_date)
+           VALUES (?, ?, 1, 7000, ?, 'PURRET', ?, ?, 'OUT', ?)`
+        ).run(coin9162, retWt, goods, rid, no, dt)
+        for (const isTagged of [1, 0]) {
+          db.get().prepare(
+            `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no, direction, is_tagged, entry_date)
+             VALUES ('Gold', ?, ?, ?, 'PURRET', ?, ?, 'OUT', ?, ?)`
+          ).run(retWt, retWt, fine, rid, no, isTagged, dt)
+        }
+        db.get().prepare(
+          `INSERT INTO ledger_entry (entry_date, account_id, doc_type, doc_id, doc_no, particulars, debit, credit)
+           VALUES (?, ?, 'PURRET', ?, ?, 'Purchase Return', ?, 0)`
+        ).run(dt, cashAccId, rid, no, goods)
+        return rid
+      }
+
+      const ret1Id = insertHist('PR-R511-LOCK1', '2026-09-10', 77330.65, 12)
+      session.set({ username: 'admin', role: 'owner' })
+      const rec1 = api.purchaseReturn.reconcile({
+        id: ret1Id,
+        settlements: { return_id: ret1Id, mode: 'CASH', settlement_date: '2026-09-14' },
+      })
+      assert.equal(rec1.needs_reconcile, 0)
+      const settleRowBefore = db.get().prepare(
+        `SELECT * FROM ledger_entry WHERE doc_type = 'PURRET' AND doc_id = ? AND entry_date = '2026-09-14'`
+      ).get(ret1Id)
+      assert.ok(settleRowBefore)
+      assert.equal(settleRowBefore.credit, 25776.88)
+
+      // Approve Daily Closing on 2026-09-14 (settlement date) while 2026-09-10 (return_date) remains OPEN
+      const clsOpen = api.closing.open({ business_date: '2026-09-14', actor: 'admin' })
+      const clsExp = clsOpen.expected.expected
+      api.closing.saveCounts({ session_id: clsOpen.id, counts: [{ denomination: 1, qty: Math.round(clsExp) }], actor: 'admin' })
+      api.closing.submit({ id: clsOpen.id, actor: 'admin' })
+      api.closing.approve({ id: clsOpen.id, actor: 'admin', note: 'Lock Sep 14' })
+      const clsLockedBefore = api.closing.read({ id: clsOpen.id })
+      assert.equal(clsLockedBefore.status, 'LOCKED')
+      assert.equal(clsLockedBefore.stale, false)
+
+      // Add a coupled un-reconciled return on 2026-09-16 on the same purchase line #1
+      const ret2Id = insertHist('PR-R511-LOCK2', '2026-09-16', 51553.77, 12)
+      const auditCountBefore = db.get().prepare(`SELECT COUNT(*) c FROM audit_event WHERE entity='purchase_return'`).get().c
+
+      // 1. Coupled preview attempting to replace the locked 2026-09-14 Cash Refund with Bank on open 2026-09-15
+      const planReplace = api.purchaseReturn.reconcilePlan({
+        id: ret2Id,
+        settlements: { return_id: ret1Id, mode: 'BANK', settlement_date: '2026-09-15' },
+      })
+      const sn1 = planReplace.settlement_needed.find((s) => s.return_id === ret1Id)
+      assert.ok(sn1)
+      assert.equal(sn1.existing_settlement_locked, 1)
+      assert.equal(sn1.will_replace_locked_settlement, 1)
+      assert.equal(sn1.settlement_date_locked, 1)
+      assert.deepEqual(sn1.locked_settlement_dates, ['2026-09-14'])
+      assert.equal(planReplace.affected.find((a) => a.id === ret1Id).has_locked_settlement, 1)
+
+      // Execute must throw and leave note, ledger, audit, and closing completely untouched
+      assert.throws(() => api.purchaseReturn.reconcile({
+        id: ret2Id,
+        settlements: { return_id: ret1Id, mode: 'BANK', settlement_date: '2026-09-15' },
+      }), /closed in Daily Closing/)
+      assert.equal(db.get().prepare(`SELECT COUNT(*) c FROM audit_event WHERE entity='purchase_return'`).get().c, auditCountBefore)
+      assert.deepEqual(
+        db.get().prepare(`SELECT * FROM ledger_entry WHERE id = ?`).get(settleRowBefore.id),
+        settleRowBefore
+      )
+      assert.equal(api.closing.read({ id: clsOpen.id }).stale, false)
+      assert.equal(api.closing.read({ id: clsOpen.id }).source_fingerprint, clsLockedBefore.source_fingerprint)
+
+      // 2. Coupled rebuild that preserves the locked 2026-09-14 Cash Refund succeeds and leaves closing intact
+      const planKeep = api.purchaseReturn.reconcilePlan({ id: ret2Id })
+      const snKeep = planKeep.settlement_needed.find((s) => s.return_id === ret1Id)
+      assert.equal(snKeep.existing_settlement_locked, 1)
+      assert.equal(snKeep.preserving_existing_settlement, 1)
+      assert.equal(snKeep.settlement_date_locked, 0)
+      const rec2 = api.purchaseReturn.reconcile({ id: ret2Id })
+      assert.equal(rec2.needs_reconcile, 0)
+      assert.deepEqual(
+        db.get().prepare(`SELECT * FROM ledger_entry WHERE id = ?`).get(settleRowBefore.id),
+        settleRowBefore
+      )
+      const clsAfterKeep = api.closing.read({ id: clsOpen.id })
+      assert.equal(clsAfterKeep.status, 'LOCKED')
+      assert.equal(clsAfterKeep.stale, false)
+      assert.equal(clsAfterKeep.source_fingerprint, clsLockedBefore.source_fingerprint)
+
+      // 3. Delete and direct Edit on ret1 (open 2026-09-10 return_date, locked 2026-09-14 settlement) must refuse
+      assert.equal(doclock.check({ kind: 'purchaseReturn', id: ret1Id }).editable, false)
+      assert.throws(() => api.purchaseReturn.remove({ id: ret1Id }), /closed in Daily Closing/)
+      const ret1Read = api.purchaseReturn.read({ id: ret1Id })
+      assert.throws(() => api.purchaseReturn.save({ head: ret1Read, items: ret1Read.items }), /closed in Daily Closing/)
+      assert.deepEqual(
+        db.get().prepare(`SELECT * FROM ledger_entry WHERE id = ?`).get(settleRowBefore.id),
+        settleRowBefore
+      )
+      assert.equal(api.closing.read({ id: clsOpen.id }).stale, false)
+      session.clear()
+    })
+
+    check('R511-02: dated Cash/Bank reconcile settlement uses interim Settlement Payable / Receivable in Trial Balance & Balance Sheet with zero Capital / Opening Difference', () => {
+      const { session } = require('../electron/auth.cjs')
+      const cashAccId = db.get().prepare(`SELECT id FROM account WHERE name = 'Cash Account'`).get().id
+      const tbBase = api.reports.trialBalance({ to: '2026-10-31' }).difference
+      assert.equal(tbBase, 0)
+
+      const purTB = api.purchase.save({
+        head: { prefix: 'PUR', invoice_date: '2026-10-05', party_id: supplier, party_name: 'Coin supplier', metal: 'Gold', gst_not_required: 1, amount_paid: 0 },
+        items: [{ item_id: coin9162, item_name: '22K Coin 9162', qty: 3, gross_wt: 24, net_wt: 24, purity: 91.6, rate: 7000, wastage_pct: 0, direction: 'IN' }],
+      })
+      assert.equal(api.reports.trialBalance({ to: '2026-10-31' }).difference, tbBase)
+      const bsCapOct09 = api.reports.balanceSheet({ from: '2026-10-01', to: '2026-10-09' }).capital
+      const purRow = api.purchase.read({ id: purTB.id })
+      const seedAnon = (no, dt, receivedAmt) => {
+        const oldGoods = Math.round(12 * 91.6 * 7000 / 99.5 * 100) / 100
+        const oldFine = 10.992
+        const rid = db.get().prepare(
+          `INSERT INTO purchase_return (prefix, return_no, manual_no, return_date, party_id, party_name, metal,
+           against_purchase_id, against_invoice_no, reason, goods_amount, gst_pct, gst_amount, bill_amount, total_amount, received_amount)
+           VALUES ('PR', ?, '', ?, NULL, '', 'Gold', ?, ?, 'R511 TB test', ?, 0, 0, ?, ?, ?)`
+        ).run(no, dt, purTB.id, purRow.invoice_no, receivedAmt, receivedAmt, receivedAmt, receivedAmt).lastInsertRowid
+        db.get().prepare(
+          `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt, stone_wt, net_wt,
+           purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
+           VALUES (?, 1, ?, '22K Coin 9162', 1, 12, 0, 12, 91.6, ?, 7000, ?, 1)`
+        ).run(rid, coin9162, oldFine, oldGoods)
+        db.get().prepare(
+          `INSERT INTO item_stock (item_id, gross_wt, qty, rate, amount, doc_type, doc_id, doc_no, direction, entry_date)
+           VALUES (?, 12, 1, 7000, ?, 'PURRET', ?, ?, 'OUT', ?)`
+        ).run(coin9162, receivedAmt, rid, no, dt)
+        for (const isTagged of [1, 0]) {
+          db.get().prepare(
+            `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no, direction, is_tagged, entry_date)
+             VALUES ('Gold', 12, 12, ?, 'PURRET', ?, ?, 'OUT', ?, ?)`
+          ).run(oldFine, rid, no, isTagged, dt)
+        }
+        db.get().prepare(
+          `INSERT INTO ledger_entry (entry_date, account_id, doc_type, doc_id, doc_no, particulars, debit, credit)
+           VALUES (?, ?, 'PURRET', ?, ?, 'Purchase Return', ?, 0)`
+        ).run(dt, cashAccId, rid, no, receivedAmt)
+        return rid
+      }
+
+      session.set({ username: 'admin', role: 'owner' })
+      // Case A: Excess cash taken (77,330.65 received on Oct 10 vs 51,553.77 corrected -> 25,776.88 Cash Refund on Oct 14)
+      const exId = seedAnon('PR-TB-EXCESS', '2026-10-10', 77330.65)
+      api.purchaseReturn.reconcile({
+        id: exId,
+        settlements: { return_id: exId, mode: 'CASH', settlement_date: '2026-10-14' },
+      })
+      for (const asOn of ['2026-10-10', '2026-10-13']) {
+        const tbMid = api.reports.trialBalance({ to: asOn })
+        assert.equal(tbMid.difference, tbBase, `TB diff on ${asOn} before refund should equal baseline`)
+        const payRow = tbMid.cr.find((r) => r.name === 'Purchase Return Settlement Payable')
+        assert.ok(payRow, `Expected Purchase Return Settlement Payable on ${asOn}`)
+        assert.equal(payRow.amount, 25776.88)
+        const bsMid = api.reports.balanceSheet({ from: '2026-10-01', to: asOn })
+        assert.equal(bsMid.liabilities.find((r) => r.name === 'Purchase Return Settlement Payable')?.amount, 25776.88)
+      }
+      for (const asOn of ['2026-10-14', '2026-10-31']) {
+        const tbSettled = api.reports.trialBalance({ to: asOn })
+        assert.equal(tbSettled.difference, tbBase)
+        assert.equal(tbSettled.cr.find((r) => r.name === 'Purchase Return Settlement Payable'), undefined)
+        const bsSettled = api.reports.balanceSheet({ from: '2026-10-01', to: asOn })
+        assert.equal(bsSettled.liabilities.find((r) => r.name === 'Purchase Return Settlement Payable'), undefined)
+      }
+
+      // Case B: Shortfall (38,665.33 received on Oct 20 vs 51,553.77 corrected -> 12,888.44 Bank Receipt on Oct 24)
+      const shId = seedAnon('PR-TB-SHORT', '2026-10-20', 38665.33)
+      api.purchaseReturn.reconcile({
+        id: shId,
+        settlements: { return_id: shId, mode: 'BANK', settlement_date: '2026-10-24' },
+      })
+      for (const asOn of ['2026-10-20', '2026-10-23']) {
+        const tbMid = api.reports.trialBalance({ to: asOn })
+        assert.equal(tbMid.difference, tbBase, `TB diff on ${asOn} before receipt should equal baseline`)
+        const recRow = tbMid.dr.find((r) => r.name === 'Purchase Return Settlement Receivable')
+        assert.ok(recRow, `Expected Purchase Return Settlement Receivable on ${asOn}`)
+        assert.equal(recRow.amount, 12888.44)
+        const bsMid = api.reports.balanceSheet({ from: '2026-10-01', to: asOn })
+        assert.equal(bsMid.assets.find((r) => r.name === 'Purchase Return Settlement Receivable')?.amount, 12888.44)
+      }
+      for (const asOn of ['2026-10-24', '2026-10-31']) {
+        const tbSettled = api.reports.trialBalance({ to: asOn })
+        assert.equal(tbSettled.difference, tbBase)
+        assert.equal(tbSettled.dr.find((r) => r.name === 'Purchase Return Settlement Receivable'), undefined)
+      }
+      assert.equal(bsCapOct09, api.reports.balanceSheet({ from: '2026-10-01', to: '2026-10-09' }).capital)
+      session.clear()
+    })
   } catch (e) {
     fail++
     console.error(e && e.stack ? e.stack : e)

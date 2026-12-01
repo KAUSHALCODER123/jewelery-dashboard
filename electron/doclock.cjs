@@ -108,6 +108,19 @@ function assertChange(kind, action, payload) {
     }
     assertOpen(was)
   }
+  if (kind === 'purchaseReturn' && f.id) {
+    const extraDates = get().prepare(
+      `SELECT DISTINCT entry_date FROM ledger_entry WHERE doc_type = 'PURRET' AND doc_id = ?`
+    ).all(f.id)
+    for (const r of extraDates) {
+      const dt = String(r.entry_date || '').slice(0, 10)
+      if (!dt || dt === was) continue
+      if (isStaff() && dt !== localToday()) {
+        throw new Error(`Only the owner can change a ${d.noun} that settled on an earlier day.`)
+      }
+      assertOpen(dt)
+    }
+  }
   // The day it lands on after saving must be open too (a new document, or an
   // edit that moves one onto another date).
   if (action === 'save') assertOpen(f[d.col] || apiToday())

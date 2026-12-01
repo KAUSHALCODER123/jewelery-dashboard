@@ -655,9 +655,11 @@ function ReconcileModal({ id, onClose, onReconciled }: {
                       <td>
                         {a.is_locked
                           ? <span className="badge badge-warn">Closed in Daily Closing</span>
-                          : a.needs_reconcile
-                            ? <span className="badge badge-warn">Needs reconcile</span>
-                            : <span className="muted small">Coupled · Open</span>}
+                          : a.has_locked_settlement
+                            ? <span className="badge badge-warn">Settlement closed ({(a.locked_settlement_dates || []).map(dmy).join(', ')})</span>
+                            : a.needs_reconcile
+                              ? <span className="badge badge-warn">Needs reconcile</span>
+                              : <span className="muted small">Coupled · Open</span>}
                       </td>
                     </tr>
                   ))}
@@ -708,9 +710,16 @@ function ReconcileModal({ id, onClose, onReconciled }: {
                           onChange={(e) => patchSettlement(s.return_id, { settlement_date: e.target.value })} />
                       </Field>
                     )}
+                    {!!s.existing_settlement_locked && !!s.preserving_existing_settlement && !s.settlement_date_locked && (
+                      <div className="small muted">
+                        Existing settlement on {dmy(s.existing_settlement_date)} is closed in Daily Closing and will be kept intact. Reopen {dmy(s.existing_settlement_date)} first to change it.
+                      </div>
+                    )}
                     {!!s.settlement_date_locked && (
                       <div className="small" style={{ color: 'var(--danger, #b42318)' }}>
-                        Settlement date is closed in Daily Closing. Pick an open date or reopen it first.
+                        {s.will_replace_locked_settlement
+                          ? `Existing settlement on ${dmy(s.existing_settlement_date || (s.locked_settlement_dates || [])[0])} is closed in Daily Closing. Keep it intact or reopen that closing first.`
+                          : 'Settlement date is closed in Daily Closing. Pick an open date or reopen it first.'}
                       </div>
                     )}
                   </div>

@@ -1563,8 +1563,15 @@ function postLedger(db, e) {
   })
 }
 
-function clearPostings(db, docType, docId) {
-  db.prepare(`DELETE FROM ledger_entry WHERE doc_type = ? AND doc_id = ?`).run(docType, docId)
+function clearPostings(db, docType, docId, { preserveLedgerIds = null } = {}) {
+  const keepIds = preserveLedgerIds instanceof Set ? [...preserveLedgerIds] : (Array.isArray(preserveLedgerIds) ? preserveLedgerIds : [])
+  if (keepIds.length > 0) {
+    const placeholders = keepIds.map(() => '?').join(',')
+    db.prepare(`DELETE FROM ledger_entry WHERE doc_type = ? AND doc_id = ? AND id NOT IN (${placeholders})`)
+      .run(docType, docId, ...keepIds)
+  } else {
+    db.prepare(`DELETE FROM ledger_entry WHERE doc_type = ? AND doc_id = ?`).run(docType, docId)
+  }
   db.prepare(`DELETE FROM metal_entry  WHERE doc_type = ? AND doc_id = ?`).run(docType, docId)
   db.prepare(`DELETE FROM loose_stock  WHERE doc_type = ? AND doc_id = ?`).run(docType, docId)
   db.prepare(`DELETE FROM item_stock   WHERE doc_type = ? AND doc_id = ?`).run(docType, docId)
@@ -1837,6 +1844,36 @@ function computeBooks(db, { from, to, openingStock } = {}) {
      LEFT JOIN sale s ON s.id = o.sale_id
      WHERE o.order_date <= @asOn AND (s.id IS NULL OR s.bill_date > @asOn)`).get({ asOn }).v)
 
+  // As-on `to`: anonymous purchase returns settled on a later Cash/Bank date
+  // carry the unsettled difference as a payable (excess cash taken back) or
+  // receivable (shortfall still owed) from return_date until settlement_date.
+  const purRetPendingRows = db.prepare(
+    `SELECT r.id, r.return_date, r.total_amount, r.received_amount,
+            COALESCE((
+              SELECT SUM(l.credit - l.debit)
+              FROM ledger_entry l
+              WHERE l.doc_type = 'PURRET' AND l.doc_id = r.id
+                AND l.entry_date <= @asOn
+                AND l.particulars IN ('Purchase Return Reconcile Refund', 'Purchase Return Reconcile Receipt')
+            ), 0) AS settled
+     FROM purchase_return r
+     WHERE r.party_id IS NULL
+       AND (r.return_date <= @asOn OR EXISTS (
+         SELECT 1 FROM ledger_entry l
+         WHERE l.doc_type = 'PURRET' AND l.doc_id = r.id
+           AND l.entry_date <= @asOn
+           AND l.particulars IN ('Purchase Return Reconcile Refund', 'Purchase Return Reconcile Receipt')
+       ))`
+  ).all({ asOn })
+  let purRetSettlePayable = 0
+  let purRetSettleReceivable = 0
+  for (const r of purRetPendingRows) {
+    const onReturnDate = r.return_date <= asOn ? (num(r.received_amount) - num(r.total_amount)) : 0
+    const pending = calc.r2(onReturnDate - num(r.settled))
+    if (pending > 0.005) purRetSettlePayable = calc.r2(purRetSettlePayable + pending)
+    else if (pending < -0.005) purRetSettleReceivable = calc.r2(purRetSettleReceivable + (-pending))
+  }
+
   // ── trading heads (net of returns) ──
   const salesRevenue = calc.r2(num(sales.goods) + num(settle.goods) - num(salesRet.goods))
   const purchases = calc.r2(num(purch.goods) + num(settle.bought) - num(purchRet.goods))
@@ -1979,7 +2016,8 @@ function computeBooks(db, { from, to, openingStock } = {}) {
     range: p,
     salesRevenue, purchases, oldGold, discountAllowed, otherCharges,
     gstOutput, gstInput, gstPayable, tcsPayable, tdsPayable, tcsReceivable,
-    cash, bank, gss, orderUrdOpen, expenseHeads, shopExpenses, refiningCharges, karagirLabour,
+    cash, bank, gss, orderUrdOpen, purRetSettlePayable, purRetSettleReceivable,
+    expenseHeads, shopExpenses, refiningCharges, karagirLabour,
     incomeHeads, otherIncome, otherHeads,
     debtors, creditors, debtorTotal, creditorTotal,
     openStock, closingStock, grossProfit, indirectExpenses, netProfit,
@@ -5423,6 +5461,28 @@ function planPurchaseReturnReconcile(db, id, attributions, settlements, { forPre
     }
   }
 
+  const storedLedgerByRet = new Map()
+  const storedSettleRowsByRet = new Map()
+  const closedLedgerByRet = new Map()
+  const preservedLedgerByRet = new Map()
+  for (const rid of seqIds) {
+    const lRows = db.prepare(
+      `SELECT l.id, l.entry_date, l.account_id, a.name AS account_name, l.party_id, l.particulars, l.debit, l.credit
+       FROM ledger_entry l LEFT JOIN account a ON a.id = l.account_id
+       WHERE l.doc_type = 'PURRET' AND l.doc_id = ?
+       ORDER BY l.id`
+    ).all(rid)
+    storedLedgerByRet.set(rid, lRows)
+    storedSettleRowsByRet.set(
+      rid,
+      lRows.filter((l) => l.particulars === 'Purchase Return Reconcile Refund' || l.particulars === 'Purchase Return Reconcile Receipt')
+    )
+    closedLedgerByRet.set(
+      rid,
+      lRows.filter((l) => doclock.isClosed(l.entry_date))
+    )
+  }
+
   const settlement_needed = []
   let validation_error = ''
   if (ambiguous_lines.length === 0) {
@@ -5455,22 +5515,34 @@ function planPurchaseReturnReconcile(db, id, attributions, settlements, { forPre
         const correctedTotal = calc.r2(num(q.total_amount))
         const difference = calc.r2(received - correctedTotal)
         if (!ret.party_id && Math.abs(difference) >= 0.005) {
-          const existingRow = db.prepare(
-            `SELECT l.entry_date, a.name AS account_name, l.debit, l.credit
-             FROM ledger_entry l JOIN account a ON a.id = l.account_id
-             WHERE l.doc_type = 'PURRET' AND l.doc_id = ?
-               AND l.particulars IN ('Purchase Return Reconcile Refund', 'Purchase Return Reconcile Receipt')
-             ORDER BY l.id DESC LIMIT 1`
-          ).get(ret.id)
+          const storedSettleRows = storedSettleRowsByRet.get(ret.id) || []
+          const existingRow = storedSettleRows.length === 1 ? storedSettleRows[0] : null
           const existingAmt = existingRow ? calc.r2(num(existingRow.credit) - num(existingRow.debit)) : null
-          const existingMatches = existingRow && Math.abs(calc.r2(existingAmt - difference)) < 0.005
+          const existingMode = existingRow ? (existingRow.account_name === 'Bank Account' ? 'BANK' : 'CASH') : ''
+          const existingMatches = !!(existingRow && Math.abs(calc.r2(existingAmt - difference)) < 0.005)
           const existing_settlement = existingMatches ? {
-            mode: existingRow.account_name === 'Bank Account' ? 'BANK' : 'CASH',
+            mode: existingMode,
             settlement_date: existingRow.entry_date,
           } : null
+          const closedSettleRows = storedSettleRows.filter((r) => doclock.isClosed(r.entry_date))
+          const lockedSettleDates = [...new Set(closedSettleRows.map((r) => String(r.entry_date).slice(0, 10)))]
           const spec = settleMap.get(ret.id) || existing_settlement
           const sDate = (spec && spec.settlement_date) || ret.return_date
           const isCashOrBank = !!spec && (spec.mode === 'CASH' || spec.mode === 'BANK')
+          const canPreserveExisting = !!(
+            existingMatches &&
+            storedSettleRows.length === 1 &&
+            spec &&
+            isCashOrBank &&
+            spec.mode === existingMode &&
+            sDate === existingRow.entry_date &&
+            !doclock.isClosed(ret.return_date)
+          )
+          if (canPreserveExisting) {
+            preservedLedgerByRet.set(ret.id, new Set([existingRow.id]))
+          }
+          const willReplaceClosed = closedSettleRows.length > 0 && !canPreserveExisting
+          const destDateClosed = isCashOrBank && /^\d{4}-\d{2}-\d{2}$/.test(sDate) && doclock.isClosed(sDate)
           settlement_needed.push({
             return_id: ret.id,
             return_no: ret.return_no,
@@ -5481,15 +5553,37 @@ function planPurchaseReturnReconcile(db, id, attributions, settlements, { forPre
             suggested_party_id: origPurParty.id || null,
             suggested_party_name: origPurParty.name || '',
             existing_settlement,
-            settlement_date_locked: isCashOrBank && /^\d{4}-\d{2}-\d{2}$/.test(sDate)
-              ? (doclock.isClosed(sDate) ? 1 : 0)
-              : 0,
+            existing_settlement_date: existingRow ? existingRow.entry_date : (closedSettleRows[0]?.entry_date || ''),
+            existing_settlement_mode: existingRow ? existingMode : '',
+            existing_settlement_locked: closedSettleRows.length > 0 ? 1 : 0,
+            preserving_existing_settlement: (closedSettleRows.length > 0 && canPreserveExisting) ? 1 : 0,
+            will_replace_locked_settlement: willReplaceClosed ? 1 : 0,
+            locked_settlement_dates: lockedSettleDates,
+            settlement_date_locked: ((destDateClosed && !canPreserveExisting) || willReplaceClosed) ? 1 : 0,
+            preserved_ledger_id: canPreserveExisting ? existingRow.id : null,
           })
         }
       }
     } catch (e) {
       if (!forPreview) throw e
       validation_error = e?.message || String(e)
+    }
+  }
+
+  const settlementByRet = new Map(settlement_needed.map((s) => [s.return_id, s]))
+  for (const a of affected) {
+    const settleClosedDates = [...new Set(
+      (storedSettleRowsByRet.get(a.id) || [])
+        .filter((r) => doclock.isClosed(r.entry_date))
+        .map((r) => String(r.entry_date).slice(0, 10))
+    )]
+    const closedRows = closedLedgerByRet.get(a.id) || []
+    const preserved = preservedLedgerByRet.get(a.id) || new Set()
+    const unpreservedClosed = closedRows.filter((r) => !preserved.has(r.id))
+    a.has_locked_settlement = settleClosedDates.length > 0 ? 1 : 0
+    a.locked_settlement_dates = settleClosedDates
+    if (ambiguous_lines.length === 0 && !validation_error && unpreservedClosed.length > 0 && !settlementByRet.has(a.id)) {
+      a.is_locked = 1
     }
   }
 
@@ -5504,6 +5598,7 @@ function planPurchaseReturnReconcile(db, id, attributions, settlements, { forPre
     ambiguous_lines,
     affected,
     settlement_needed,
+    preservedLedgerByRet,
     validation_error,
   }
 }
@@ -5551,7 +5646,7 @@ const purchaseReturn = {
       against_invoice_no: plan.against_invoice_no,
       ambiguous_lines: plan.ambiguous_lines,
       affected: plan.affected,
-      settlement_needed: plan.settlement_needed,
+      settlement_needed: plan.settlement_needed.map(({ preserved_ledger_id, ...rest }) => rest),
       validation_error: plan.validation_error || '',
     }
   },
@@ -5571,19 +5666,16 @@ const purchaseReturn = {
         )
       }
       if (plan.validation_error) throw new Error(plan.validation_error)
-      const { seqIds, attrMap, settleMap, settlement_needed } = plan
+      const { seqIds, attrMap, settleMap, settlement_needed, preservedLedgerByRet } = plan
       const doclock = require('./doclock.cjs')
       const beforeList = seqIds.map((rid) => purchaseReturn.read({ id: rid })).filter(Boolean)
       const beforeLedgerByRet = new Map(beforeList.map((b) => [
         b.id,
         db.prepare(
-          `SELECT entry_date, party_id, account_id, doc_no, particulars, debit, credit
+          `SELECT id, entry_date, party_id, account_id, doc_no, particulars, debit, credit
            FROM ledger_entry WHERE doc_type = 'PURRET' AND doc_id = ? ORDER BY id`
         ).all(b.id),
       ]))
-      for (const b of beforeList) {
-        doclock.assertOpen(b.return_date)
-      }
 
       // Resolve and validate every anonymous cash-settlement decision upfront
       // before clearing postings or mutating any rows.
@@ -5591,11 +5683,17 @@ const purchaseReturn = {
       for (const s of settlement_needed) {
         const spec = settleMap.get(s.return_id) || s.existing_settlement
         if (!spec) {
+          if (s.will_replace_locked_settlement && (s.locked_settlement_dates || []).length > 0) {
+            for (const dt of s.locked_settlement_dates) doclock.assertOpen(dt)
+          }
           throw new Error(
             `${s.return_no}: cash taken back (₹${s.received_amount.toFixed(2)}) differs from corrected total ` +
             `(₹${s.corrected_total.toFixed(2)}). Choose how to settle the ₹${Math.abs(s.difference).toFixed(2)} ` +
             `difference (Supplier khata, Cash, or Bank/UPI) before reconciling.`
           )
+        }
+        if (s.will_replace_locked_settlement && (s.locked_settlement_dates || []).length > 0) {
+          for (const dt of s.locked_settlement_dates) doclock.assertOpen(dt)
         }
         if (spec.mode === 'SUPPLIER') {
           const partyRow = spec.party_id
@@ -5616,23 +5714,35 @@ const purchaseReturn = {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(settleDate)) {
             throw new Error(`${s.return_no}: enter a valid settlement date.`)
           }
-          doclock.assertOpen(settleDate)
+          if (!s.preserving_existing_settlement) {
+            doclock.assertOpen(settleDate)
+          }
           const verb = s.difference > 0 ? 'refunded' : 'received'
           const via = spec.mode === 'BANK' ? 'Bank / UPI' : 'Cash'
           resolvedSettlements.set(s.return_id, {
             mode: spec.mode,
             settlement_date: settleDate,
             difference: s.difference,
+            preservedLedgerId: s.preserved_ledger_id || null,
             note: `${via} ${verb} ₹${Math.abs(s.difference).toFixed(2)} on ${settleDate}`,
           })
         }
       }
 
+      for (const b of beforeList) {
+        doclock.assertOpen(b.return_date)
+        const preservedIds = preservedLedgerByRet.get(b.id) || new Set()
+        for (const le of (beforeLedgerByRet.get(b.id) || [])) {
+          if (!preservedIds.has(le.id)) doclock.assertOpen(le.entry_date)
+        }
+      }
+
       // Clear every return in the coupled sequence before re-saving in return-ID
       // order so earlier returns do not subtract stale weights from later ones
-      // and intermediate stock levels cannot dip artificially.
+      // and intermediate stock levels cannot dip artificially. Preserved closed
+      // settlement legs remain untouched in place so Daily Closing seals hold.
       for (const b of beforeList) {
-        clearPostings(db, 'PURRET', b.id)
+        clearPostings(db, 'PURRET', b.id, { preserveLedgerIds: preservedLedgerByRet.get(b.id) })
         db.prepare(`DELETE FROM purchase_return_item WHERE return_id = ?`).run(b.id)
       }
       const attrNotesByRet = new Map()
@@ -5653,7 +5763,11 @@ const purchaseReturn = {
           ? { ...b, party_id: settle.party_id, party_name: settle.party_name }
           : b
         const cashSettlement = settle && (settle.mode === 'CASH' || settle.mode === 'BANK')
-          ? { mode: settle.mode, settlement_date: settle.settlement_date }
+          ? {
+              mode: settle.mode,
+              settlement_date: settle.settlement_date,
+              preservedLedgerId: settle.preservedLedgerId || null,
+            }
           : null
         savePurchaseReturn({ head: headPatch, items: patchedItems }, { reconciling: true, cashSettlement })
       }
@@ -5664,12 +5778,16 @@ const purchaseReturn = {
           throw new Error(`Could not reconcile ${after.return_no} cleanly — check the original purchase lines.`)
         }
         afterById.set(b.id, after)
-        const beforeLedger = beforeLedgerByRet.get(b.id) || []
+        const stripId = (rows) => (rows || []).map(({ id: _rowId, ...rest }) => rest)
+        const beforeLedger = stripId(beforeLedgerByRet.get(b.id))
         const afterLedger = db.prepare(
           `SELECT entry_date, party_id, account_id, doc_no, particulars, debit, credit
            FROM ledger_entry WHERE doc_type = 'PURRET' AND doc_id = ? ORDER BY id`
         ).all(b.id)
-        const settle = resolvedSettlements.get(b.id) || null
+        const settleRaw = resolvedSettlements.get(b.id) || null
+        const settle = settleRaw
+          ? (({ preservedLedgerId: _pid, ...rest }) => rest)(settleRaw)
+          : null
         const changed = b.id === id || b.needs_reconcile ||
           JSON.stringify(b) !== JSON.stringify(after) ||
           JSON.stringify(beforeLedger) !== JSON.stringify(afterLedger)
@@ -5697,6 +5815,11 @@ const purchaseReturn = {
         }
       }
       const targetAfter = afterById.get(id)
+      const publicSettlements = {}
+      for (const [k, v] of resolvedSettlements.entries()) {
+        const { preservedLedgerId: _pid, ...rest } = v
+        publicSettlements[k] = rest
+      }
       return {
         id,
         return_no: target.return_no,
@@ -5704,7 +5827,7 @@ const purchaseReturn = {
         after: targetAfter,
         needs_reconcile: targetAfter.needs_reconcile,
         reconciled_ids: seqIds,
-        settlements: Object.fromEntries(resolvedSettlements),
+        settlements: publicSettlements,
       }
     })
     return tx()
@@ -5713,6 +5836,12 @@ const purchaseReturn = {
   remove: ({ id }) => {
     const db = get()
     const tx = db.transaction(() => {
+      const head = db.prepare(`SELECT return_date FROM purchase_return WHERE id = ?`).get(id)
+      if (head?.return_date) doclock.assertOpen(head.return_date)
+      const ledgerDates = db.prepare(
+        `SELECT DISTINCT entry_date FROM ledger_entry WHERE doc_type = 'PURRET' AND doc_id = ?`
+      ).all(id)
+      for (const r of ledgerDates) doclock.assertOpen(r.entry_date)
       clearPostings(db, 'PURRET', id)
       db.prepare(`DELETE FROM purchase_return WHERE id = ?`).run(id)
       return true
@@ -5894,7 +6023,10 @@ function savePurchaseReturn(p, { reconciling = false, simSeqIds = null, simPrevi
     let return_no = h.return_no
     const lotsOk = id ? guardLooseLots(db, 'PURRET', id) : () => {}
     if (id) {
-      clearPostings(db, 'PURRET', id)
+      const preserveLedgerIds = allowCashReconcile && cashSettlement.preservedLedgerId
+        ? new Set([cashSettlement.preservedLedgerId])
+        : null
+      clearPostings(db, 'PURRET', id, { preserveLedgerIds })
       db.prepare(`DELETE FROM purchase_return_item WHERE return_id = ?`).run(id)
     } else {
       return_no = nextDocNo('PURRET', h.prefix || 'PR')
@@ -6012,7 +6144,7 @@ function savePurchaseReturn(p, { reconciling = false, simSeqIds = null, simPrevi
         particulars: row.party_name || 'Purchase Return', debit: received_amount,
       })
     }
-    if (allowCashReconcile && Math.abs(calc.r2(received_amount - total_amount)) >= 0.005) {
+    if (allowCashReconcile && Math.abs(calc.r2(received_amount - total_amount)) >= 0.005 && !cashSettlement.preservedLedgerId) {
       const diff = calc.r2(received_amount - total_amount)
       const settleAcc = cashSettlement.mode === 'BANK' ? 'Bank Account' : 'Cash Account'
       const settleDate = cashSettlement.settlement_date || row.return_date
@@ -8131,10 +8263,12 @@ const reports = {
     put('Dr', 'Cash Account', b.cash)
     put('Dr', 'Bank Account', b.bank)
     put('Dr', 'Sundry Debtors', b.debtorTotal)
+    put('Dr', 'Purchase Return Settlement Receivable', b.purRetSettleReceivable)
     // liabilities
     put('Cr', 'Sundry Creditors', b.creditorTotal)
     put('Cr', 'Gold Saving Scheme', b.gss)
     put('Cr', 'Old Gold on Open Orders', b.orderUrdOpen)
+    put('Cr', 'Purchase Return Settlement Payable', b.purRetSettlePayable)
     put(b.gstPayable >= 0 ? 'Cr' : 'Dr', 'GST Payable', Math.abs(b.gstPayable))
     put('Cr', 'TCS Payable', b.tcsPayable)
     put('Cr', 'TDS Payable', b.tdsPayable)
@@ -8214,6 +8348,7 @@ const reports = {
       { name: 'Sundry Debtors', amount: b.debtorTotal },
       { name: 'Closing Stock (at cost)', amount: b.closingStock },
       { name: 'TCS Receivable', amount: b.tcsReceivable },
+      { name: 'Purchase Return Settlement Receivable', amount: b.purRetSettleReceivable },
       ...b.otherHeads.filter((h) => h.amount > 0),
     ]
     // A net GST *credit* (we paid more than we collected) is money owed back to
@@ -8226,6 +8361,7 @@ const reports = {
       { name: 'Sundry Creditors', amount: b.creditorTotal },
       { name: 'Gold Saving Scheme deposits', amount: b.gss },
       { name: 'Old Gold on Open Orders', amount: b.orderUrdOpen },
+      { name: 'Purchase Return Settlement Payable', amount: b.purRetSettlePayable },
       { name: 'GST Payable', amount: b.gstPayable > 0.005 ? b.gstPayable : 0 },
       { name: 'TCS Payable', amount: b.tcsPayable },
       { name: 'TDS Payable', amount: b.tdsPayable },
