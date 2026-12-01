@@ -6,7 +6,7 @@ import { Field, Input } from '../lib/ui'
  * Sign-in gate. The whole application sits behind this — nothing loads until a
  * user is authenticated in the main process.
  */
-export default function Login({ onSignedIn }: { onSignedIn: (u: any) => void }) {
+export default function Login({ onSignedIn, edition }: { onSignedIn: (u: any) => void; edition: 'pro' | 'free' }) {
   const [username, setUsername] = useState('admin')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -55,7 +55,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (u: any) => void }) 
       } catch (err: any) { setError(err?.message || 'Could not change password') }
       finally { setBusy(false) }
     }}>
-      <h2>Change the default admin password</h2>
+      <h2>Change the default admin password {edition === 'pro' && <span className="badge badge-gold">Pro</span>}</h2>
       <Field label="New password" hint="At least 6 characters">
         <input className="input" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
       </Field>
@@ -69,7 +69,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (u: any) => void }) 
       <form className="login-card" onSubmit={submit}>
         <div className="login-brand">
           <Logo size={180} />
-          <div className="login-sub">Jewellery ERP</div>
+          <div className="login-sub">Jewellery ERP {edition === 'pro' && <span className="badge badge-gold">Pro</span>}</div>
         </div>
 
         <div className="form-grid" style={{ gap: 12 }}>

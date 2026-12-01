@@ -24,7 +24,7 @@ declare global {
   interface WaFilter { audience: WaAudience; area?: string; partyIds?: number[] }
   interface WaSettings { configured: boolean; phoneNumberId: string; templateName: string; lang: string; apiVersion: string; tokenSaved: boolean }
   interface WaImage { path: string; name: string; dataUrl: string }
-  interface WaStatus { id: number; status: 'SENDING' | 'DONE' | 'STOPPED' | 'PAUSED'; total: number; sent: number; failed: number; pending: number; error?: string; recipients: { id: number; name: string; phone: string; status: 'PENDING' | 'SENDING' | 'ACCEPTED' | 'FAILED' | 'UNKNOWN' | 'SKIPPED'; error?: string; next?: string }[] }
+  interface WaStatus { id: number; status: 'SENDING' | 'DONE' | 'STOPPED' | 'PAUSED' | 'ARCHIVED'; total: number; sent: number; failed: number; pending: number; unknown: number; skipped: number; error?: string; recipients: { id: number; name: string; phone: string; status: 'PENDING' | 'SENDING' | 'ACCEPTED' | 'FAILED' | 'UNKNOWN' | 'SKIPPED' | 'OPTED_OUT'; error?: string; next?: string }[] }
   interface WaHistory { id: number; created_at: string; message: string; image_name: string; total: number; sent: number; failed: number; status: string }
   interface Window {
     api: {
@@ -32,10 +32,10 @@ declare global {
         ready(): Promise<{ configured: boolean }>
         settings(): Promise<WaSettings>
         saveSettings(p: { phoneNumberId: string; templateName: string; lang: string; apiVersion: string; token?: string }): Promise<WaSettings>
-        test(p: { mobile: string; imagePath: string; message: string }): Promise<{ ok: true }>
+        test(p: { mobile: string; imagePath: string; message: string }): Promise<{ ok: true; messageId: string }>
         preview(p: WaFilter): Promise<{ count: number; customers: { id: number; name: string; phone: string }[]; skippedNoConsent: number; skippedNoPhone: number; skippedDuplicate: number }>
         setConsent(p: { partyIds: number[]; value: 0 | 1 }): Promise<{ updated: number }>
-        start(p: { imagePath: string; message: string; partyIds: number[]; clientKey: string }): Promise<{ broadcastId: number }>
+        start(p: { imagePath: string; message: string; recipients: { id: number; phone: string }[]; clientKey: string }): Promise<{ broadcastId: number }>
         status(p: { broadcastId: number }): Promise<WaStatus>
         retryFailed(p: { broadcastId: number }): Promise<{ broadcastId: number }>
         resendUnknown(p: { broadcastId: number; recipientIds: number[] }): Promise<{ broadcastId: number }>

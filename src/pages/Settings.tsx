@@ -1097,7 +1097,7 @@ function WhatsAppSettings() {
   const test = async () => {
     if (!image) return
     setBusy(true)
-    await run(() => api.test({ mobile, imagePath: image.path, message: 'Please visit us to see our new collection.' }), 'Test offer sent')
+    await run(() => api.test({ mobile, imagePath: image.path, message: 'Please visit us to see our new collection.' }), 'WhatsApp accepted the test. Check your phone to confirm it arrived.')
     setBusy(false)
   }
   return <div className="card"><div className="card-head"><span className="card-title">WhatsApp Offers (Pro)</span></div><div className="card-body">

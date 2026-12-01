@@ -242,7 +242,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <Login onSignedIn={(u) => { setUser(u); setRoute({ name: 'dashboard' }) }} />
+    return <Login edition={edition} onSignedIn={(u) => { setUser(u); setRoute({ name: 'dashboard' }) }} />
   }
 
   return (
