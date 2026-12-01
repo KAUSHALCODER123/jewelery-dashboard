@@ -11,6 +11,8 @@ const { dashboard } = require('./dashboard.cjs')
 const { gdrive, init: initDrive } = require('./gdrive.cjs')
 const { mobile, init: initMobile, stop: stopMobile, _tokens: mobileTokens } = require('./mobile.cjs')
 const clipFile = require('./clipFile.cjs')
+const { digits, phoneE164 } = require('./phone.cjs')
+const { waBroadcast } = require('./wa-broadcast.cjs')
 const { createBackupScheduler } = require('./backup-scheduler.cjs')
 let backupScheduler
 
@@ -119,6 +121,8 @@ app.on('window-all-closed', () => {
  * enforced only in the renderer can be bypassed from developer tools.
  */
 const CHANNEL_PERMISSION = {
+  ...Object.fromEntries(['settings','saveSettings','test'].map(name => [`waBroadcast:${name}`, 'manage_settings'])),
+  ...Object.fromEntries(['preview','setConsent','start','status','retryFailed','resume','list','pickImage'].map(name => [`waBroadcast:${name}`, 'irreversible_stock'])),
   'dashboard:summary': 'daily',
   'dashboard:attention': 'daily',
   'dashboard:leakage': 'view_financials',
@@ -314,7 +318,7 @@ function registerIpc() {
     }
     return fn(event, payload)
   })
-  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard })) {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast })) {
     for (const [name, fn] of Object.entries(methods)) {
       handle(`${group}:${name}`, async (_evt, payload) => {
         try {
@@ -351,6 +355,7 @@ function registerIpc() {
               return result
             })()
           } else data = await fn(stamped)
+          if (channel === 'settings:all') delete data.wa_token
           if (session.get()?.role === 'staff' && ['looseItem:ledger', 'looseStock:ledger'].includes(channel)) data = require('./movement-redaction.cjs')(data)
           if (session.get()?.role === 'staff' && ['purchase:list', 'purchase:page', 'purchase:read'].includes(channel)) data = require('./purchase-redaction.cjs')(data)
           if (session.get()?.role === 'staff' && channel === 'reports:dayBook') data = { range: data.range, sales: data.sales, sales_return: data.sales_return, stock: data.stock, metals: data.metals, urdMetals: data.urdMetals, looseItems: data.looseItems }
@@ -569,16 +574,6 @@ function registerIpc() {
   // These only hand a URL to the OS default handler. The app never contacts
   // WhatsApp/SMS/mail itself, holds no credentials, and sends nothing on its
   // own — the user still presses send in whichever app opens.
-  const digits = (s) => String(s || '').replace(/\D/g, '')
-
-  function phoneE164(mobile, cc = '91') {
-    const d = digits(mobile)
-    if (!d) return null
-    if (d.length > 10 && d.startsWith(cc)) return d
-    if (d.length === 10) return cc + d
-    return d
-  }
-
   handle('send:whatsapp', async (_evt, { mobile, text }) => {
     const p = phoneE164(mobile)
     if (!p) return { ok: false, error: 'No mobile number on this record' }
@@ -652,6 +647,7 @@ function registerIpc() {
 
   handle('app:info', () => ({
     version: app.getVersion(),
+    edition: require('../package.json').edition === 'pro' ? 'pro' : 'free',
     dataDir: path.join(app.getPath('userData'), 'data'),
   }))
 }

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { app } = require('electron')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'wa-profile-')))
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const db = require('../electron/db.cjs')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-db-'))
   db.open(dir)
@@ -18,6 +18,46 @@ app.whenReady().then(() => {
   save({ id, whatsapp_offers: 0 })
   assert.equal(get(id), 0, 'consent can be withdrawn')
   assert.ok(db.get().prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='wa_broadcast_recipient'").get())
+  const { createBroadcast, normalizeMessage } = require('../electron/wa-broadcast.cjs')
+  let now = Date.parse('2026-12-01T00:00:00Z'), calls = [], sleeps = [], responses = []
+  const crypto = { isEncryptionAvailable: () => true, encryptString: s => Buffer.from('sealed:' + s), decryptString: b => b.toString().slice(7) }
+  const http = async (url, options) => { calls.push({url, options, body: typeof options.body === 'string' ? JSON.parse(options.body) : options.body}); const next = responses.shift() || {}; return { ok: !next.status, status: next.status || 200, headers: {get: () => '2'}, json: async () => next.json || (url.endsWith('/media') ? {id:'media1'} : {messages:[{id:'msg'}]}) } }
+  const wa = createBroadcast({get:db.get, userData:() => dir, crypto, http, clock:() => now, sleep:async ms => { sleeps.push(ms); now += ms }})
+  const saved = wa.saveSettings({phoneNumberId:'123',templateName:'offer',lang:'en',apiVersion:'v21.0',token:'secret'})
+  assert.equal(saved.tokenSaved,true); assert.equal(JSON.stringify(saved).includes('secret'),false)
+  assert.equal(wa.saveSettings({phoneNumberId:'123',templateName:'offer'}).tokenSaved,true)
+  assert.notEqual(db.get().prepare("SELECT value FROM settings WHERE key='wa_token'").get().value,'secret')
+  assert.equal(normalizeMessage(' a\n b    c '),'a \u00b7  b c')
+  const a = save({name:'Alice Smith',mobile:'9876543210',whatsapp_offers:1,area:'North',birth_date:'1990-12-01'})
+  const b = save({name:'Bob',mobile:'9876543211',whatsapp_offers:1,area:'South',anniversary:'2000-12-01'})
+  save({name:'No phone',whatsapp_offers:1})
+  assert.equal(wa.preview({audience:'ALL'}).count,2)
+  assert.equal(wa.preview({audience:'AREA',area:'North'}).count,1)
+  assert.equal(wa.preview({audience:'BIRTHDAY_MONTH'}).count,1)
+  assert.equal(wa.preview({audience:'ANNIV_MONTH'}).count,1)
+  assert.equal(wa.preview({audience:'PICK',partyIds:[a]}).count,1)
+  assert.equal(wa.setConsent({partyIds:[a],value:0}).updated,1); assert.equal(wa.preview({audience:'PICK',partyIds:[a]}).skippedNoConsent,1); wa.setConsent({partyIds:[a],value:1})
+  const image = path.join(dir,'test.png'); fs.writeFileSync(image,Buffer.from([137,80,78,71,13,10,26,10,0]))
+  const wait = async id => { for (let n=0;n<100;n++) { await new Promise(r => setImmediate(r)); if (wa.status({broadcastId:id}).status !== 'SENDING') return } throw Error('run timed out') }
+  responses = [{}, {status:400}, {}]
+  const {broadcastId} = wa.start({imagePath:image,message:' Hello\nworld ',audience:'PICK',partyIds:[a,b]})
+  await wait(broadcastId)
+  assert.equal(calls.filter(x => x.url.endsWith('/media')).length,1)
+  assert.deepEqual(calls[1].body, {messaging_product:'whatsapp',to:'919876543210',type:'template',template:{name:'offer',language:{code:'en'},components:[{type:'header',parameters:[{type:'image',image:{id:'media1'}}]},{type:'body',parameters:[{type:'text',text:'Alice'},{type:'text',text:'Hello \u00b7 world'}]}]}})
+  assert.deepEqual(sleeps,[1000]); assert.equal(wa.status({broadcastId}).failed,1); assert.equal(wa.status({broadcastId}).sent,1)
+  calls=[]; wa.retryFailed({broadcastId}); await wait(broadcastId); assert.equal(calls.filter(x => x.url.endsWith('/messages')).length,1)
+  calls=[]; wa.resume({broadcastId}); await wait(broadcastId); assert.equal(calls.length,0)
+  calls=[]; responses=[{}, {status:401}]; const stopped=wa.start({imagePath:image,message:'hi',audience:'PICK',partyIds:[a,b]}).broadcastId; await wait(stopped); assert.equal(wa.status({broadcastId:stopped}).status,'STOPPED'); assert.equal(wa.status({broadcastId:stopped}).pending,2)
+  calls=[]; responses=[]; wa.resume({broadcastId:stopped}); await wait(stopped); assert.equal(wa.status({broadcastId:stopped}).sent,2)
+  calls=[]; responses=[{}, {status:429}, {}]; sleeps=[]; const limited=wa.start({imagePath:image,message:'hi',audience:'PICK',partyIds:[a,b]}).broadcastId; await wait(limited); assert.ok(sleeps.includes(2000)); assert.equal(wa.status({broadcastId:limited}).sent,1)
+  const { auth, bootstrap, session } = require('../electron/auth.cjs')
+  bootstrap(); auth.login({username:'admin',password:'admin'}); auth.changePassword({currentPassword:'admin',newPassword:'admin123'})
+  const ready = app.whenReady; app.whenReady = () => new Promise(() => {})
+  const { guard } = require('../electron/main.cjs'); app.whenReady = ready
+  const ownerOnly = ['settings','saveSettings','test']
+  const channels = [...ownerOnly,'preview','setConsent','start','status','retryFailed','resume','list','pickImage']
+  for (const role of ['staff','manager','owner']) { session.set({username:role,role}); for (const name of channels) { let allowed=true; try { guard('waBroadcast:'+name,{}) } catch { allowed=false }; assert.equal(allowed,role === 'owner' || (role === 'manager' && !ownerOnly.includes(name)),role+' '+name) } }
+  console.log('Broadcast fake HTTP assertions passed')
   db.close(); db.open(dir)
   assert.equal(get(id), 0, 'migration is idempotent')
   console.log('6 passed, 0 failed')

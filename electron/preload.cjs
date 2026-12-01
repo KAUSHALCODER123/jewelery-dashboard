@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('api', {
     'changePassword', 'resetPassword', 'removeUser', 'permissions',
   ]),
 
+  waBroadcast: group('waBroadcast', ['settings', 'saveSettings', 'test', 'preview', 'setConsent', 'start', 'status', 'retryFailed', 'resume', 'list', 'pickImage']),
   dashboard: group('dashboard', ['summary', 'attention', 'leakage', 'ageing']),
   company: group('company', ['read', 'save']),
   settings: group('settings', ['all', 'set']),
