@@ -2093,28 +2093,72 @@ const sale = {
       // A bill with returns against it is matched line-by-line by those returns, so
       // counter staff may not change it; a manager or the owner still can (the
       // resold-piece correction in test/books-orders.cjs is a supported flow).
-      if (id && require('./auth.cjs').session.get()?.role === 'staff' &&
-          db.prepare('SELECT 1 FROM sale_return WHERE against_sale_id = ? LIMIT 1').get(id)) {
-        throw new Error('This bill has returns against it — ask a manager or the owner to change it.')
-      }
-      if (id) {
-        const returns = db.prepare(`SELECT ri.* FROM sale_return_item ri JOIN sale_return r ON r.id=ri.return_id WHERE r.against_sale_id=?`).all(id)
-        if (returns.length) {
-          const oldHead = db.prepare('SELECT party_id FROM sale WHERE id=?').get(id)
-          const oldLines = db.prepare('SELECT * FROM sale_item WHERE sale_id=?').all(id)
-          const matches = (a, b) => a.tag_stock_id ? a.tag_stock_id === b.tag_stock_id : !b.tag_stock_id && (a.item_id != null ? a.item_id === b.item_id : b.item_id == null && a.item_name === b.item_name)
-          const invalid = () => { throw new Error('This bill has returns. Keep the customer and returned items, weights and prices unchanged.') }
-          if ((oldHead.party_id ?? null) !== (head.party_id ?? null)) invalid()
-          for (const r of returns) {
-            const old = oldLines.filter(l => matches(r, l))
-            const current = items.filter(l => matches(r, l))
-            if (old.length !== 1 || current.length !== 1) invalid()
-            const a = old[0], b = current[0]
-            const prior = returns.filter(x => matches(x, a))
-            if (['rate_per_gm', 'mkg_per_gm', 'mkg_pct', 'mkg_amount', 'purity'].some(k => Math.abs(num(a[k]) - num(b[k])) > 0.000001) ||
-                ['qty', 'gross_wt', 'net_wt'].some(k => num(b[k]) + 0.000001 < prior.reduce((sum, x) => sum + num(x[k]), 0))) invalid()
-          }
+      // A bill with returns against it: those returns were credited — and cash
+      // paid out — from this bill's saved lines, tax, payments, old gold and
+      // metal settlement. Only paperwork may change now (contact details,
+      // salesman, manual number, due date), and it is updated in place: nothing
+      // is re-posted, so the returns keep pointing at exactly what was sold.
+      if (id && db.prepare('SELECT 1 FROM sale_return WHERE against_sale_id = ? LIMIT 1').get(id)) {
+        const was = db.prepare('SELECT * FROM sale WHERE id = ?').get(id)
+        const same = (a, b) => Math.abs(num(a) - num(b)) < 0.0005
+        const refuse = () => {
+          throw new Error('This bill has returns against it, so only the contact details, salesman, manual number ' +
+            'and due date can be changed. Amounts, items, tax, payments and old gold are fixed.')
         }
+        // Header facts that drive money, tax or settlement.
+        for (const k of ['party_id', 'bill_date', 'state', 'is_credit', 'payment_mode', 'gst_not_required', 'weightwise',
+          'gst_pct', 'bill_discount', 'making_discount', 'making_disc_pct', 'other_amount', 'manual_urd_amount',
+          'tcs_pct', 'amount_received', 'gss_id', 'card_charge_customer', 'card_charge_shop']) {
+          if (!(k in head)) continue
+          const a = head[k], b = was[k]
+          const textual = ['bill_date', 'state', 'payment_mode'].includes(k)
+          if (textual ? String(a ?? '') !== String(b ?? '') : (k === 'party_id' || k === 'gss_id'
+            ? (a ?? null) !== (b ?? null) : !same(a, b))) refuse()
+        }
+        // Lines, in order.
+        const wasLines = db.prepare('SELECT * FROM sale_item WHERE sale_id = ? ORDER BY line_no').all(id)
+        if (wasLines.length !== items.length) refuse()
+        wasLines.forEach((w, k) => {
+          const n = items[k]
+          if ((w.tag_stock_id ?? null) !== (n.tag_stock_id ?? null) || (w.item_id ?? null) !== (n.item_id ?? null)) refuse()
+          for (const f of ['qty', 'gross_wt', 'stone_wt', 'net_wt', 'purity', 'rate_per_gm', 'mkg_per_gm', 'mkg_pct',
+            'stone_rate', 'diamond_wt', 'diamond_rate', 'hallmark_charges', 'entered_amount']) {
+            if (f in n && !same(n[f], w[f])) refuse()
+          }
+          if (n.mkg_amount != null && n.mkg_amount !== '' && !same(n.mkg_amount, w.mkg_amount)) refuse()
+        })
+        // Payments: the split legs as saved (an emptied split is a change).
+        const wasPay = db.prepare('SELECT mode, amount FROM sale_payment WHERE sale_id = ? ORDER BY line_no').all(id)
+        const nowPay = (payload.payments || []).filter(pm => num(pm.amount) > 0)
+        if (nowPay.length !== wasPay.length ||
+            nowPay.some((pm, k) => (pm.mode || 'Cash') !== wasPay[k].mode || !same(pm.amount, wasPay[k].amount))) refuse()
+        // Old gold taken in and the weightwise metal settlement.
+        const wasUrd = db.prepare('SELECT net_wt, purity, rate, amount FROM sale_urd WHERE sale_id = ? ORDER BY line_no').all(id)
+        const nowUrd = (payload.urds || []).filter(u => num(u.net_wt) > 0 || num(u.gross_wt) > 0)
+        if (nowUrd.length !== wasUrd.length ||
+            nowUrd.some((u, k) => !same(u.net_wt, wasUrd[k].net_wt) || !same(u.purity, wasUrd[k].purity) ||
+              ('rate' in u && !same(u.rate, wasUrd[k].rate)))) refuse()
+        if (was.weightwise) {
+          const wasMet = db.prepare('SELECT metal, balance_wt, rate_per_gm FROM sale_metal WHERE sale_id = ? ORDER BY id').all(id)
+          const nowMet = payload.metals || []
+          if (nowMet.length !== wasMet.length ||
+              nowMet.some((m, k) => (m.metal || 'Gold') !== wasMet[k].metal || !same(m.balance_wt, wasMet[k].balance_wt) ||
+                !same(m.rate_per_gm, wasMet[k].rate_per_gm))) refuse()
+        }
+        if (require('./auth.cjs').session.get()?.role === 'staff') {
+          throw new Error('This bill has returns against it — ask a manager or the owner to change it.')
+        }
+        const keep = {}
+        for (const k of ['manual_no', 'due_date', 'party_name', 'address', 'mobile', 'area', 'salesman']) {
+          keep[k] = k in head ? (head[k] ?? '') : was[k]
+        }
+        db.prepare(`UPDATE sale SET manual_no=@manual_no, due_date=@due_date, party_name=@party_name,
+          address=@address, mobile=@mobile, area=@area, salesman=@salesman WHERE id=@id`).run({ ...keep, id })
+        const actor = require('./auth.cjs').session.get()?.username || ''
+        db.prepare(`INSERT INTO audit_event (actor, operation, entity, entity_id, business_date, event_time, reason)
+          VALUES (?, 'paperwork', 'sale', ?, ?, datetime('now','localtime'), 'Contact/salesman correction on a bill with returns')`)
+          .run(actor, id, was.bill_date)
+        return { id, bill_no: was.bill_no }
       }
       // The making discount as typed, before a scheme's waiver is folded in below.
       const making_disc_rs = num(head.making_discount)
@@ -2289,29 +2333,6 @@ const sale = {
       }
       validateOldGold(computed.urds, { requireAmount: false })
       const t = computed.totals
-      // Returns against this bill were credited — and cash paid out — from its
-      // saved amounts and payments. Once any exist, an edit may correct the
-      // paperwork (address, salesman, remarks…) but not the money: every line's
-      // value, the totals, the tax and the payments must stay exactly as saved.
-      if (id && db.prepare('SELECT 1 FROM sale_return WHERE against_sale_id = ? LIMIT 1').get(id)) {
-        const was = db.prepare('SELECT * FROM sale WHERE id = ?').get(id)
-        const wasLines = db.prepare('SELECT * FROM sale_item WHERE sale_id = ? ORDER BY line_no').all(id)
-        const wasPay = db.prepare('SELECT mode, amount FROM sale_payment WHERE sale_id = ? ORDER BY line_no').all(id)
-        const nowPay = (payload.payments || []).filter(pm => num(pm.amount) > 0)
-        const same = (a, b) => Math.abs(num(a) - num(b)) < 0.005
-        const moneyChanged =
-          wasLines.length !== computed.items.length ||
-          wasLines.some((w, k) => ['total_amount', 'mkg_amount', 'stone_amount', 'diamond_amount', 'hallmark_charges', 'net_wt', 'qty']
-            .some(f => !same(w[f], computed.items[k][f]))) ||
-          ['bill_amount', 'gst_amount', 'total_amount', 'amount_received'].some(f => !same(was[f], t[f])) ||
-          !!was.weightwise !== !!t.weightwise ||
-          (nowPay.length > 0 && (nowPay.length !== wasPay.length ||
-            nowPay.some((pm, k) => (pm.mode || 'Cash') !== wasPay[k].mode || !same(pm.amount, wasPay[k].amount))))
-        if (moneyChanged) {
-          throw new Error('This bill has returns against it, so its amounts and payments can no longer change. ' +
-            'Remove the returns first if the bill really needs correcting.')
-        }
-      }
       // Whatever is still open has to sit on somebody's khata — a short payment
       // typed on a walk-in bill, a credit bill with no customer, or an exchange
       // that leaves the shop owing a customer it cannot name. Same rule as an
@@ -4642,8 +4663,9 @@ const saleReturn = {
         }
         // How the bill was priced and settled: the basis every credit is cut from.
         const billMaking = num(soldBill.making_amount)
-        const makingOff = Math.min(billMaking,
-          num(soldBill.making_discount) + billMaking * num(soldBill.making_disc_pct) / 100)
+        // `making_discount` is stored as the effective rupee figure (any
+        // percentage already folded in), so it is used as is.
+        const makingOff = Math.min(billMaking, num(soldBill.making_discount))
         const makingKeep = billMaking > 0 ? (billMaking - makingOff) / billMaking : 0
         const restBase = num(soldBill.bill_amount) - makingOff
         const restKeep = restBase > 0
@@ -4674,6 +4696,17 @@ const saleReturn = {
               throw new Error(`Line ${i + 1}: a tagged piece comes back whole — ${num(sold.net_wt)} g, as sold.`)
             }
             Object.assign(l, { qty: num(sold.qty), gross_wt: num(sold.gross_wt), stone_wt: num(sold.stone_wt), net_wt: num(sold.net_wt) })
+          } else if (num(sold.qty) > 0 && num(sold.net_wt) > 0 && isCountedMetalItem(db, sold.item_id)) {
+            // Counted pieces (coins, bars) come back by count; their weight is
+            // the sold weight per piece times the count, never typed separately.
+            const pieces = num(l.qty)
+            if (!(pieces > 0) || Math.abs(pieces - Math.round(pieces)) > 1e-9) {
+              throw new Error(`Line ${i + 1}: enter how many pieces are coming back (whole pieces).`)
+            }
+            const k = pieces / num(sold.qty)
+            l.net_wt = calc.r3(num(sold.net_wt) * k)
+            l.gross_wt = calc.r3(num(sold.gross_wt) * k)
+            l.stone_wt = calc.r3(num(sold.stone_wt) * k)
           } else if (num(sold.net_wt) > 0 && num(l.net_wt) > 0) {
             // Part of a loose line: gross and stone follow the sold line's own
             // proportions, so the grams booked back are physically consistent.
@@ -4754,8 +4787,27 @@ const saleReturn = {
         // GST at the original bill's rate on the cumulative returned value, so the
         // returns of one bill can never give back more tax than it charged.
         const priorRet = db.prepare(`SELECT COALESCE(SUM(bill_amount),0) taxable, COALESCE(SUM(gst_amount),0) gst,
-          COALESCE(SUM(refund_amount),0) refunded FROM sale_return WHERE against_sale_id = ? AND id != ?`)
+          COALESCE(SUM(CASE WHEN COALESCE(refund_mode,'Cash')='Cash' THEN refund_amount ELSE 0 END),0) refunded,
+          COALESCE(SUM(CASE WHEN refund_mode='Bank' THEN refund_amount ELSE 0 END),0) refunded_bank
+          FROM sale_return WHERE against_sale_id = ? AND id != ?`)
           .get(h.against_sale_id, h.id || 0)
+        // Per-line rounding across several lines can add up to more than the bill
+        // posted: cap the cumulative taxable credit at the bill's own taxable
+        // value (less its hallmark share, which is not credited) and take any
+        // excess back from this return's largest lines, paisa by paisa.
+        const billTaxable = Math.max(0, num(soldBill.bill_amount) - makingOff -
+          num(soldBill.bill_discount) - num(soldBill.loyalty_discount))
+        const ceiling = calc.r2(billTaxable - num(soldBill.hallmark_amount) * restKeep)
+        let excess = calc.r2(num(priorRet.taxable) +
+          lines.reduce((n, l) => n + num(l.total_amount) + num(l.mkg_amount), 0) - ceiling)
+        for (const l of [...lines].sort((a, b) => (num(b.total_amount) + num(b.mkg_amount)) - (num(a.total_amount) + num(a.mkg_amount)))) {
+          if (excess <= 0) break
+          for (const f of ['total_amount', 'mkg_amount']) {
+            const take = Math.min(excess, num(l[f]))
+            l[f] = calc.r2(num(l[f]) - take); excess = calc.r2(excess - take)
+            if (excess <= 0) break
+          }
+        }
         const thisTaxable = calc.r2(lines.reduce((s, l) => s + num(l.total_amount) + num(l.mkg_amount), 0))
         const billGst = num(soldBill.gst_amount)
         const gstPct = soldBill.gst_not_required ? 0 : num(soldBill.gst_pct)
@@ -4764,14 +4816,21 @@ const saleReturn = {
         // of a split payment, or the whole receipt on a cash bill), less earlier
         // refunds — a refund leaves the cash drawer. UPI/card money and old-gold
         // or scheme settlement stay on the khata as credit.
-        const legs = db.prepare(`SELECT mode, amount FROM sale_payment WHERE sale_id = ?`).all(h.against_sale_id)
-        const cashIn = legs.length
-          ? legs.filter(g => CASH_MODES.has(g.mode ?? '')).reduce((n, g) => n + num(g.amount), 0)
-          : (CASH_MODES.has(soldBill.payment_mode ?? '') ? num(soldBill.amount_received) : 0)
+        // The order advance was taken in cash and posted on the order; the bill's
+        // own legs are what remains after it comes off them, cash legs first —
+        // the same rule the posting uses.
+        const rawLegs = db.prepare(`SELECT mode, amount FROM sale_payment WHERE sale_id = ? ORDER BY line_no`).all(h.against_sale_id)
+        const legs0 = rawLegs.length ? rawLegs : [{ mode: soldBill.payment_mode, amount: num(soldBill.amount_received) }]
+        const advance = num(db.prepare(`SELECT COALESCE(SUM(advance_amount),0) a FROM order_booking WHERE sale_id = ?`)
+          .get(h.against_sale_id).a)
+        const legs = calc.advanceOffLegs(legs0, advance)
+        const cashIn = advance + legs.filter(g => CASH_MODES.has(g.mode ?? '')).reduce((n, g) => n + num(g.amount), 0)
+        const bankIn = legs.filter(g => !CASH_MODES.has(g.mode ?? '')).reduce((n, g) => n + num(g.amount), 0)
         linkedQuote = {
           gst_pct: gstPct,
           gst_amount: calc.r2(Math.max(0, gstSoFar - num(priorRet.gst))),
           paid: calc.r2(Math.max(0, cashIn - num(priorRet.refunded))),
+          paid_bank: calc.r2(Math.max(0, bankIn - num(priorRet.refunded_bank))),
         }
       } else if (lines.some(l => l.tag_stock_id || l.tag)) {
         throw new Error('Select the original bill for this tagged piece.')
@@ -4783,7 +4842,13 @@ const saleReturn = {
       const gst_pct = linkedQuote ? linkedQuote.gst_pct : num(h.gst_pct)
       const gst_amount = linkedQuote ? linkedQuote.gst_amount : calc.r2(bill_amount * (gst_pct / 100))
       const total_amount = calc.r2(bill_amount + gst_amount)
-      const max_refund = linkedQuote ? Math.min(total_amount, linkedQuote.paid) : total_amount
+      // A refund goes back the way the money came in: Cash out of the drawer, or
+      // Bank (UPI/card/NEFT) back to the customer. Each is capped by what came in
+      // that way on the original bill, less earlier refunds of the same kind.
+      const refund_mode = h.refund_mode === 'Bank' ? 'Bank' : 'Cash'
+      const max_refund_cash = linkedQuote ? Math.min(total_amount, linkedQuote.paid) : total_amount
+      const max_refund_bank = linkedQuote ? Math.min(total_amount, linkedQuote.paid_bank) : total_amount
+      const max_refund = refund_mode === 'Bank' ? max_refund_bank : max_refund_cash
       const refund_amount = Math.max(0, num(h.refund_amount))
       if (p.quoteOnly) {
         return {
@@ -4792,13 +4857,14 @@ const saleReturn = {
             purity: num(l.purity), fine_wt: num(l.final_wt), rate_per_gm: num(l.rate_per_gm),
             goods: num(l.total_amount), making: num(l.mkg_amount) })),
           goods_amount, making_amount, bill_amount, gst_pct, gst_amount, total_amount, max_refund,
+          max_refund_cash, max_refund_bank, refund_mode,
           fine_back: calc.r3(lines.reduce((s, l) => s + (l.is_loose ? 0 : num(l.final_wt)), 0)),
           hallmark_credited: false,
         }
       }
       if (refund_amount > max_refund + 0.005) {
         throw new Error(max_refund < total_amount - 0.005
-          ? `The cash refund cannot be more than ₹${max_refund.toFixed(2)} — the cash received on this bill. The rest stays on the customer's khata.`
+          ? `The ${refund_mode === 'Bank' ? 'bank/UPI' : 'cash'} refund cannot be more than ₹${max_refund.toFixed(2)} — what was received that way on this bill. The rest stays on the customer's khata.`
           : 'The cash refund cannot be more than the return credit.')
       }
       // With no customer there is no khata to hold a credit note, so whatever is
@@ -4838,7 +4904,7 @@ const saleReturn = {
         ...h, prefix: h.prefix || 'SR', return_no,
         return_date: h.return_date || today(),
         goods_amount, making_amount, gst_pct, gst_amount, bill_amount,
-        total_amount, refund_amount,
+        total_amount, refund_amount, refund_mode,
       }
 
       if (id) {
@@ -4847,17 +4913,18 @@ const saleReturn = {
            party_id=@party_id, party_name=@party_name, against_sale_id=@against_sale_id,
            against_bill_no=@against_bill_no, reason=@reason, goods_amount=@goods_amount,
            making_amount=@making_amount, gst_pct=@gst_pct, gst_amount=@gst_amount,
-           bill_amount=@bill_amount, total_amount=@total_amount, refund_amount=@refund_amount
+           bill_amount=@bill_amount, total_amount=@total_amount, refund_amount=@refund_amount,
+           refund_mode=@refund_mode
            WHERE id=@id`
         ).run(row)
       } else {
         id = db.prepare(
           `INSERT INTO sale_return (prefix, return_no, manual_no, return_date, party_id,
            party_name, against_sale_id, against_bill_no, reason, goods_amount, making_amount,
-           gst_pct, gst_amount, bill_amount, total_amount, refund_amount)
+           gst_pct, gst_amount, bill_amount, total_amount, refund_amount, refund_mode)
            VALUES (@prefix,@return_no,@manual_no,@return_date,@party_id,@party_name,
            @against_sale_id,@against_bill_no,@reason,@goods_amount,@making_amount,
-           @gst_pct,@gst_amount,@bill_amount,@total_amount,@refund_amount)`
+           @gst_pct,@gst_amount,@bill_amount,@total_amount,@refund_amount,@refund_mode)`
         ).run(row).lastInsertRowid
       }
 
@@ -4943,7 +5010,7 @@ const saleReturn = {
         if (refund_amount > 0) {
           postLedger(db, {
             entry_date: row.return_date, party_id: row.party_id, doc_type: 'SALERET',
-            doc_id: id, doc_no: return_no, particulars: 'Cash Account', debit: refund_amount,
+            doc_id: id, doc_no: return_no, particulars: refund_mode === 'Bank' ? 'Bank Account' : 'Cash Account', debit: refund_amount,
           })
         }
         // Metal: they handed it back — one row per metal.
@@ -4967,7 +5034,7 @@ const saleReturn = {
       }
       if (refund_amount > 0) {
         postLedger(db, {
-          entry_date: row.return_date, account_id: accountIdByName(db, 'Cash Account'),
+          entry_date: row.return_date, account_id: accountIdByName(db, refund_mode === 'Bank' ? 'Bank Account' : 'Cash Account'),
           doc_type: 'SALERET', doc_id: id, doc_no: return_no,
           particulars: row.party_name || 'Sales Return', credit: refund_amount,
         })

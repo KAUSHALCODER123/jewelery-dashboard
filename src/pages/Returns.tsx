@@ -286,6 +286,7 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
             <tr>
               <th style={{ width: 28 }}></th>
               <th style={{ minWidth: 140 }}>Item</th>
+              <th style={{ width: 56, textAlign: 'right' }} title="Pieces — for coins and other counted items">Pcs</th>
               <th style={{ width: 78, textAlign: 'right' }}>Gross Wt</th>
               <th style={{ width: 78, textAlign: 'right' }}>Stone</th>
               <th style={{ width: 78, textAlign: 'right' }}>Net Wt</th>
@@ -310,6 +311,9 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
                   </td>
                   <td><input value={l.item_name}
                     onChange={(e) => setLine(i, { item_name: e.target.value })} /></td>
+                  <td><input className="right" value={l.qty ?? ''}
+                    title="Pieces coming back (coins and other counted items)"
+                    onChange={(e) => setLine(i, { qty: e.target.value })} /></td>
                   <td><input className="right" value={l.gross_wt}
                     onChange={(e) => setLine(i, { gross_wt: e.target.value, net_wt: e.target.value })} /></td>
                   <td><input className="right" value={l.stone_wt}
@@ -340,9 +344,18 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
           <Input className="right" style={{ width: 80 }} value={linked ? (quote?.gst_pct ?? '') : f.gst_pct}
             readOnly={linked} onChange={(e) => setF({ ...f, gst_pct: e.target.value })} />
         </Field>
+        {isSale && (
+          <Field label="Refund by">
+            <select value={f.refund_mode || 'Cash'} onChange={(e) => setF({ ...f, refund_mode: e.target.value })}>
+              <option value="Cash">Cash</option>
+              <option value="Bank">Bank / UPI / Card</option>
+            </select>
+          </Field>
+        )}
         <Field label={isSale ? 'Refund now' : 'Cash taken back'}
           hint={linked && quote
-            ? `Up to ₹${money(quote.max_refund)} (cash received on this bill). The rest stays on the khata.`
+            ? `Up to ₹${money((f.refund_mode === 'Bank' ? quote.max_refund_bank : quote.max_refund_cash) ?? quote.max_refund)} ` +
+              `(${f.refund_mode === 'Bank' ? 'bank/UPI' : 'cash'} received on this bill). The rest stays on the khata.`
             : 'Leave blank to adjust against the khata instead.'}>
           <Input className="right" style={{ width: 120 }}
             value={isSale ? f.refund_amount : f.received_amount}
