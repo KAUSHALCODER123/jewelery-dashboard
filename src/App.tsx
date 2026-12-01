@@ -155,7 +155,7 @@ export default function App() {
   const [user, setUser] = useState<any>(null)
   const [checking, setChecking] = useState(true)
   const [edition, setEdition] = useState<'pro' | 'free'>('free')
-  useEffect(() => { window.api.app.info().then(i => setEdition(i.edition)).catch(() => {}) }, [])
+  useEffect(() => { window.api.app.edition().then(i => setEdition(i.edition)).catch(() => {}) }, [user])
   const [perms, setPerms] = useState<any>({})
   const [route, setRoute] = useState<Route>({ name: 'dashboard' })
   const [collapsed, setCollapsed] = useState(false)

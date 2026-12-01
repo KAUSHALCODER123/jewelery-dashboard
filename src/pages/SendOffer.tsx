@@ -1,7 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Field, Input, Loading, useAction, useAsync } from '../lib/ui'
 
-export default function SendOffer({ role }: { role: string }) {
+const normalizeMessage = (value: string) => value.replace(/[\r\n\t]+/g, ' · ').replace(/ {4,}/g, ' ').trim()
+const labels: Record<WaStatus['recipients'][number]['status'], string> = {
+  PENDING: 'Not sent yet', SENDING: 'Sending', ACCEPTED: 'Accepted by WhatsApp', FAILED: 'Could not send',
+  UNKNOWN: 'May have been sent — check WhatsApp before resending', SKIPPED: 'Skipped',
+}
+const cost = 'WhatsApp (Meta) charges a small fee for each delivered marketing message — about ₹0.86 in India in 2026 (check your Meta bill)'
+
+export default function SendOffer({ role: _role }: { role: string }) {
   const api = window.api.waBroadcast
   const run = useAction()
   const [image, setImage] = useState<WaImage | null>(null)
@@ -9,14 +16,17 @@ export default function SendOffer({ role }: { role: string }) {
   const [audience, setAudience] = useState<WaAudience>('ALL')
   const [area, setArea] = useState('')
   const [ids, setIds] = useState<number[]>([])
+  const [search, setSearch] = useState('')
   const [revision, setRevision] = useState(0)
   const [active, setActive] = useState<number | null>(null)
   const [status, setStatus] = useState<WaStatus | null>(null)
+  const [selectedUnknown, setSelectedUnknown] = useState<number[]>([])
   const [statusError, setStatusError] = useState('')
   const [busy, setBusy] = useState(false)
-  const lastCompleted = useRef<string>('')
-  const settings = useAsync(() => api && (role === 'owner' || role === 'manager') ? api.settings() : Promise.resolve(null), [api, role])
-  const customers = useAsync(() => api && audience === 'PICK' ? window.api.party.list({ type: 'CUSTOMER' }) : Promise.resolve([]), [api, audience, revision])
+  const sending = useRef(false)
+  const lastCompleted = useRef('')
+  const ready = useAsync(() => api ? api.ready() : Promise.resolve(null), [api])
+  const customers = useAsync(() => api ? window.api.party.list({ type: 'CUSTOMER' }) : Promise.resolve([]), [api, revision])
   const filter: WaFilter = { audience, ...(audience === 'AREA' ? { area } : {}), ...(audience === 'PICK' ? { partyIds: ids } : {}) }
   const preview = useAsync(() => api ? api.preview(filter) : Promise.resolve(null), [api, audience, area, ids, revision])
   const history = useAsync(() => api ? api.list() : Promise.resolve([]), [api, revision])
@@ -34,42 +44,55 @@ export default function SendOffer({ role }: { role: string }) {
     }
   }, [status])
   if (!api) return <div className="card card-body">WhatsApp offers are not available in this version</div>
-  if (settings.loading) return <Loading rows={3} />
-  if (settings.error) return <div className="card card-body" role="alert">{settings.error}</div>
-  if (settings.data && !settings.data.configured) return <div className="card card-body">WhatsApp offers are not set up yet — ask your vendor to set them up in Settings</div>
+  if (ready.loading) return <Loading rows={3} />
+  if (ready.error) return <div className="card card-body" role="alert">{ready.error}</div>
+  if (ready.data && !ready.data.configured) return <div className="card card-body">WhatsApp offers are not set up yet — ask your vendor to set them up in Settings</div>
+  const normalized = normalizeMessage(message)
+  const areas = Array.from(new Set<string>((customers.data || []).map((c: any) => String(c.area || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b))
+  const shownCustomers = (customers.data || []).filter((c: any) => `${c.name || ''} ${c.whatsapp || ''} ${c.mobile || ''}`.toLowerCase().includes(search.toLowerCase()))
   const changeConsent = async (value: 0 | 1) => {
-    if (!window.confirm('Only tick customers who have agreed to receive offers')) return
-    const result = await run(() => api.setConsent({ partyIds: ids, value }), 'Customer consent updated')
+    if (value === 1 && !window.confirm('Only record permission for customers who have agreed to receive offers')) return
+    const result = await run(() => api.setConsent({ partyIds: ids, value }), 'Customer permission updated')
     if (result) setRevision(n => n + 1)
   }
   const send = async () => {
-    if (!image || !preview.data?.count || !message.trim()) return
-    if (!window.confirm(`Send to ${preview.data.count} customers? This costs about ₹0.86 each, charged by WhatsApp (approximate).`)) return
+    if (sending.current || !image || !preview.data?.count || !normalized || normalized.length > 900 || preview.loading || preview.error) return
+    sending.current = true
+    const partyIds = preview.data.customers.map(c => c.id)
+    if (!window.confirm(`Send to ${partyIds.length} eligible customers? ${cost}`)) { sending.current = false; return }
+    const clientKey = crypto.randomUUID()
     setBusy(true)
-    const result = await run(() => api.start({ ...filter, imagePath: image.path, message }))
-    setBusy(false)
-    if (result) { setActive(result.broadcastId); setStatus(null); setRevision(n => n + 1) }
+    try {
+      const result = await run(() => api.start({ imagePath: image.path, message, partyIds, clientKey }))
+      if (result) { setActive(result.broadcastId); setStatus(null); setSelectedUnknown([]); setRevision(n => n + 1) }
+    } finally { setBusy(false); sending.current = false }
   }
-  const continueRun = async (retry: boolean) => {
-    if (active == null) return
+  const continueRun = async (action: 'retry' | 'continue' | 'unknown') => {
+    if (active == null || busy) return
+    if (action === 'unknown' && (!selectedUnknown.length || !window.confirm("Check the customer's WhatsApp first — this may send a second copy"))) return
     setBusy(true)
-    const result = await run(() => retry ? api.retryFailed({ broadcastId: active }) : api.resume({ broadcastId: active }))
-    setBusy(false)
-    if (result) { const next = await run(() => api.status({ broadcastId: result.broadcastId })); if (next) setStatus(next); setRevision(n => n + 1) }
+    try {
+      const result = await run(() => action === 'retry' ? api.retryFailed({ broadcastId: active }) : action === 'continue' ? api.resume({ broadcastId: active }) : api.resendUnknown({ broadcastId: active, recipientIds: selectedUnknown }))
+      if (result) { const next = await run(() => api.status({ broadcastId: result.broadcastId })); if (next) setStatus(next); setSelectedUnknown([]); setRevision(n => n + 1) }
+    } finally { setBusy(false) }
   }
   return <div className="content-narrow">
     <div className="card" style={{ marginBottom: 14 }}><div className="card-head"><span className="card-title">Your offer</span></div><div className="card-body">
       <button className="btn" onClick={async () => { const picked = await run(() => api.pickImage()); if (picked) setImage(picked) }}>Choose photo</button>
       {image && <div><p>{image.name}</p><img src={image.dataUrl} alt="Selected offer" style={{ maxWidth: 240, maxHeight: 200 }} /></div>}
-      <Field label="Offer message" hint={`${message.length} / 900 characters`}><textarea aria-label="Offer message" className="input" rows={4} maxLength={900} value={message} onChange={e => setMessage(e.target.value)} /></Field>
+      <Field label="Offer message" hint={`${normalized.length} / 900 characters`}><textarea aria-label="Offer message" className="input" rows={4} value={message} onChange={e => setMessage(e.target.value)} /></Field>
+      {normalized.length > 900 && <p role="alert">Please shorten the message to 900 characters.</p>}
+      <p>Preview: Namaste &lt;first name&gt;, {normalized || '<message>'}</p>
       <Field label="Who should get this?"><select aria-label="Who should get this?" className="input" value={audience} onChange={e => setAudience(e.target.value as WaAudience)}><option value="ALL">All who agreed</option><option value="AREA">Area</option><option value="BIRTHDAY_MONTH">Birthday this month</option><option value="ANNIV_MONTH">Anniversary this month</option><option value="PICK">Pick customers</option></select></Field>
-      {audience === 'AREA' && <Field label="Area"><Input aria-label="Area" value={area} onChange={e => setArea(e.target.value)} /></Field>}
-      {audience === 'PICK' && <div><p>Pick customers</p>{customers.loading ? <Loading rows={2} /> : customers.error ? <p role="alert">{customers.error}</p> : !customers.data?.length ? <p>No customers found.</p> : <div style={{ maxHeight: 240, overflow: 'auto' }}>{customers.data.map((c: any) => <label key={c.id} style={{ display: 'block' }}><input type="checkbox" checked={ids.includes(c.id)} onChange={e => setIds(e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id))} /> {c.name} {c.mobile || c.whatsapp || ''} {c.whatsapp_offers ? '· agreed' : ''}</label>)}</div>}
-        <div className="row"><button className="btn btn-sm" disabled={!ids.length} onClick={() => changeConsent(1)}>Tick consent</button><button className="btn btn-sm" disabled={!ids.length} onClick={() => changeConsent(0)}>Untick consent</button></div></div>}
-      <div aria-live="polite">{preview.loading ? 'Counting customers…' : preview.error ? <span role="alert">{preview.error}</span> : preview.data && <p><strong>{preview.data.count} customers will get this</strong><br />{preview.data.skippedNoConsent} skipped without consent · {preview.data.skippedNoPhone} skipped without a phone number</p>}</div>
-      <button className="btn btn-primary" disabled={busy || preview.loading || !!preview.error || !preview.data?.count || !image || !message.trim()} onClick={send}>Send</button>
+      {audience === 'AREA' && <Field label="Area"><select aria-label="Area" className="input" value={area} onChange={e => setArea(e.target.value)}><option value="">Choose an area</option>{areas.map(a => <option key={a} value={a}>{a}</option>)}</select></Field>}
+      {audience === 'PICK' && <div><Field label="Search customers"><Input aria-label="Search customers" value={search} onChange={e => setSearch(e.target.value)} /></Field>{customers.loading ? <Loading rows={2} /> : customers.error ? <p role="alert">{customers.error}</p> : !shownCustomers.length ? <p>No customers found.</p> : <div style={{ maxHeight: 240, overflow: 'auto' }}>{shownCustomers.map((c: any) => <label key={c.id} style={{ display: 'block' }}><input type="checkbox" checked={ids.includes(c.id)} onChange={e => setIds(e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id))} /> {c.name} · {c.whatsapp || c.mobile || 'No number'} {c.whatsapp_offers ? '· permission recorded' : ''}</label>)}</div>}
+        <div className="row"><button className="btn btn-sm" disabled={!ids.length} onClick={() => changeConsent(1)}>Record permission</button><button className="btn btn-sm" disabled={!ids.length} onClick={() => changeConsent(0)}>Remove permission</button></div></div>}
+      <p>If a customer replies STOP, open their record and remove permission</p>
+      <div aria-live="polite">{preview.loading ? 'Counting eligible customers…' : preview.error ? <span role="alert">{preview.error}</span> : preview.data && <p><strong>{preview.data.count} eligible customers</strong><br />{preview.data.skippedNoConsent} skipped without permission · {preview.data.skippedNoPhone} skipped without a phone number · {preview.data.skippedDuplicate} duplicate numbers skipped</p>}</div>
+      <p>{cost}</p><button className="btn btn-primary" disabled={busy || preview.loading || !!preview.error || !preview.data?.count || !image || !normalized || normalized.length > 900} onClick={send}>Send</button>
+      <p>Sending pauses if the app is closed — open Past offers → View progress and press Continue</p>
     </div></div>
-    {active != null && <div className="card" style={{ marginBottom: 14 }}><div className="card-head"><span className="card-title">Sending progress</span></div><div className="card-body" aria-live="polite">{statusError && <p role="alert">{statusError}</p>}{!status ? <p>Loading progress…</p> : <><p>Sent {status.sent} of {status.total} · {status.failed} failed · {status.pending} waiting · {status.status}</p>{status.error && <p role="alert">{status.error}</p>}<div className="row"><button className="btn" disabled={busy || !status.failed || status.status === 'SENDING'} onClick={() => continueRun(true)}>Retry failed</button><button className="btn" disabled={busy || !status.pending || status.status === 'SENDING'} onClick={() => continueRun(false)}>Continue</button></div><ul>{status.recipients.map((r, i) => <li key={i}>{r.name} · {r.phone} · {r.status}{r.error ? ` · ${r.error}` : ''}</li>)}</ul></>}</div></div>}
-    <div className="card"><div className="card-head"><span className="card-title">Past offers</span></div><div className="card-body">{history.loading ? <Loading rows={2} /> : history.error ? <p role="alert">{history.error}</p> : !history.data?.length ? <p>No offers sent yet.</p> : history.data.map(h => <div key={h.id} style={{ marginBottom: 12 }}><strong>{h.created_at}</strong> · {h.sent} sent · {h.failed} failed · {h.status}<div>{h.message}</div><button className="btn btn-sm" onClick={() => { setStatus(null); setActive(h.id) }}>View progress</button></div>)}</div></div>
+    {active != null && <div className="card" style={{ marginBottom: 14 }}><div className="card-head"><span className="card-title">Sending progress</span></div><div className="card-body" aria-live="polite">{statusError && <p role="alert">{statusError}</p>}{!status ? <p>Loading progress…</p> : <><p>Accepted by WhatsApp {status.sent} of {status.total} · {status.failed} could not send · {status.pending} not sent yet</p>{status.error && <p role="alert">{status.error}</p>}<div className="row"><button className="btn" disabled={busy || !status.failed || status.status === 'SENDING'} onClick={() => continueRun('retry')}>Retry failed</button><button className="btn" disabled={busy || !status.pending || status.status === 'SENDING'} onClick={() => continueRun('continue')}>Continue</button><button className="btn" disabled={busy || !selectedUnknown.length || status.status === 'SENDING'} onClick={() => continueRun('unknown')}>Resend selected</button></div><ul>{status.recipients.map(r => <li key={r.id}>{r.status === 'UNKNOWN' && <input aria-label={`Select ${r.name} for resend`} type="checkbox" checked={selectedUnknown.includes(r.id)} onChange={e => setSelectedUnknown(e.target.checked ? [...selectedUnknown, r.id] : selectedUnknown.filter(id => id !== r.id))} />} {r.name} · {r.phone} · {labels[r.status]}{r.error ? ` · ${r.error}` : ''}{r.next ? ` · ${r.next}` : ''}</li>)}</ul></>}</div></div>}
+    <div className="card"><div className="card-head"><span className="card-title">Past offers</span></div><div className="card-body">{history.loading ? <Loading rows={2} /> : history.error ? <p role="alert">{history.error}</p> : !history.data?.length ? <p>No offers sent yet.</p> : history.data.map(h => <div key={h.id} style={{ marginBottom: 12 }}><strong>{new Date(h.created_at).toLocaleString()}</strong> · {h.sent} accepted · {h.failed} could not send<div>{h.message}</div><button className="btn btn-sm" onClick={() => { setStatus(null); setSelectedUnknown([]); setActive(h.id) }}>View progress</button></div>)}</div></div>
   </div>
 }
