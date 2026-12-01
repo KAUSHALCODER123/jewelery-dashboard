@@ -199,10 +199,10 @@ function LoyaltySettings() {
   )
 }
 
-export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
+export default function Settings({ tab: initialTab, role, edition }: { tab?: string; role?: string; edition?: string } = {}) {
   const run = useAction()
   const [tab, setTab] = useState<
-    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile'
+    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'whatsapp'
   >((initialTab as any) || 'company')
   const [tabNavigation, setTabNavigation] = useState(() => localStorage.getItem('tab-list-navigation') === 'true')
   const [form, setForm] = useState<any>(null)
@@ -293,6 +293,7 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
           ['users', 'Users'],
           ['data', 'Data & Backup'],
           ['mobile', 'Mobile View'],
+          ...(role === 'owner' && edition === 'pro' ? [['whatsapp', 'WhatsApp Offers (Pro)'] as const] : []),
         ] as const).map(([k, label]) => (
           <button key={k} className="tab" aria-selected={tab === k} onClick={() => setTab(k as any)}>
             {label}
@@ -491,6 +492,7 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
       {tab === 'users' && <Users />}
 
       {tab === 'mobile' && <MobileAccess />}
+      {tab === 'whatsapp' && role === 'owner' && edition === 'pro' && <WhatsAppSettings />}
 
       {tab === 'data' && (
         <>
@@ -1070,4 +1072,47 @@ function TemplateSection({ store, editing, tpl, onPick, onAdd, onCopy, onRename,
       </div>
     </>
   )
+}
+
+function WhatsAppSettings() {
+  const api = window.api.waBroadcast
+  const run = useAction()
+  const settings = useAsync(() => api ? api.settings() : Promise.resolve(null), [api])
+  const [form, setForm] = useState({ phoneNumberId: '', templateName: '', lang: 'en', apiVersion: 'v21.0' })
+  const [token, setToken] = useState('')
+  const [replace, setReplace] = useState(false)
+  const [mobile, setMobile] = useState('')
+  const [image, setImage] = useState<WaImage | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (settings.data) setForm({ phoneNumberId: settings.data.phoneNumberId, templateName: settings.data.templateName, lang: settings.data.lang || 'en', apiVersion: settings.data.apiVersion || 'v21.0' }) }, [settings.data])
+  if (!api) return <div className="card card-body">WhatsApp offers are not available in this version</div>
+  if (settings.loading) return <Loading rows={3} />
+  if (settings.error) return <div className="card card-body" role="alert">{settings.error} <button className="btn" onClick={settings.reload}>Try again</button></div>
+  const save = async () => {
+    setBusy(true)
+    const result = await run(() => api.saveSettings({ ...form, ...(token ? { token } : {}) }), 'WhatsApp settings saved')
+    setBusy(false)
+    if (result) { settings.setData(result); setToken(''); setReplace(false) }
+  }
+  const test = async () => {
+    if (!image) return
+    setBusy(true)
+    await run(() => api.test({ mobile, imagePath: image.path, message: 'Please visit us to see our new collection.' }), 'Test offer sent')
+    setBusy(false)
+  }
+  return <div className="card"><div className="card-head"><span className="card-title">WhatsApp Offers (Pro)</span></div><div className="card-body">
+    <p className="small muted">For the vendor: use an approved MARKETING template with an image header and exactly two body variables: {'{{1}}'} customer name and {'{{2}}'} offer message. Keep the Graph API version current. If a customer replies STOP, untick their consent; replies are not handled automatically.</p>
+    <div className="form-grid cols-2">
+      <Field label="Phone number ID"><Input aria-label="Phone number ID" value={form.phoneNumberId} onChange={e => setForm({ ...form, phoneNumberId: e.target.value })} /></Field>
+      <Field label="Template name"><Input aria-label="Template name" value={form.templateName} onChange={e => setForm({ ...form, templateName: e.target.value })} /></Field>
+      <Field label="Template language code"><Input aria-label="Template language code" value={form.lang} onChange={e => setForm({ ...form, lang: e.target.value })} /></Field>
+      <Field label="Graph API version"><Input aria-label="Graph API version" value={form.apiVersion} onChange={e => setForm({ ...form, apiVersion: e.target.value })} /></Field>
+      <Field label="Access token">{settings.data?.tokenSaved && !replace ? <div>saved ✓ <button className="btn btn-sm" onClick={() => setReplace(true)}>Replace</button></div> : <Input aria-label="Access token" type="password" autoComplete="new-password" value={token} onChange={e => setToken(e.target.value)} />}</Field>
+    </div>
+    <button className="btn btn-primary" disabled={busy} onClick={save}>Save</button>
+    <h3>Send test to my number</h3><Field label="Mobile"><Input aria-label="Test mobile" value={mobile} onChange={e => setMobile(e.target.value)} /></Field>
+    <button className="btn" onClick={async () => { const picked = await run(() => api.pickImage()); if (picked) setImage(picked) }}>Choose test photo</button> {image && <span>{image.name}</span>}
+    {image && <div><img src={image.dataUrl} alt="Selected test" style={{ maxWidth: 180, maxHeight: 140 }} /></div>}
+    <p><button className="btn" disabled={busy || !mobile.trim() || !image} onClick={test}>Send test to my number</button></p>
+  </div></div>
 }

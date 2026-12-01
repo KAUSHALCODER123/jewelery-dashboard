@@ -20,8 +20,27 @@ declare global {
   }
   interface DashboardAgeing { buckets: { label: string; pieces: number; fineWt: number; costValue: number }[]; oldest: { tag: string; item_name: string; days: number; fineWt: number; costValue: number }[] }
 
+  type WaAudience = 'ALL' | 'AREA' | 'BIRTHDAY_MONTH' | 'ANNIV_MONTH' | 'PICK'
+  interface WaFilter { audience: WaAudience; area?: string; partyIds?: number[] }
+  interface WaSettings { configured: boolean; phoneNumberId: string; templateName: string; lang: string; apiVersion: string; tokenSaved: boolean }
+  interface WaImage { path: string; name: string; dataUrl: string }
+  interface WaStatus { id: number; status: 'SENDING' | 'DONE' | 'STOPPED' | 'PAUSED'; total: number; sent: number; failed: number; pending: number; error?: string; recipients: { name: string; phone: string; status: string; error?: string }[] }
+  interface WaHistory { id: number; created_at: string; message: string; image_name: string; total: number; sent: number; failed: number; status: string }
   interface Window {
     api: {
+      waBroadcast?: {
+        settings(): Promise<WaSettings>
+        saveSettings(p: { phoneNumberId: string; templateName: string; lang: string; apiVersion: string; token?: string }): Promise<WaSettings>
+        test(p: { mobile: string; imagePath: string; message: string }): Promise<{ ok: true }>
+        preview(p: WaFilter): Promise<{ count: number; customers: { id: number; name: string; phone: string }[]; skippedNoConsent: number; skippedNoPhone: number }>
+        setConsent(p: { partyIds: number[]; value: 0 | 1 }): Promise<{ updated: number }>
+        start(p: WaFilter & { imagePath: string; message: string }): Promise<{ broadcastId: number }>
+        status(p: { broadcastId: number }): Promise<WaStatus>
+        retryFailed(p: { broadcastId: number }): Promise<{ broadcastId: number }>
+        resume(p: { broadcastId: number }): Promise<{ broadcastId: number }>
+        list(): Promise<WaHistory[]>
+        pickImage(): Promise<WaImage | null>
+      }
       dashboard: {
         summary(): Promise<DashboardSummary>
         attention(): Promise<DashboardAttention>
@@ -392,7 +411,7 @@ declare global {
         sms(p: { mobile?: string; text: string }): Promise<{ ok: boolean; error?: string }>
         email(p: { email?: string; subject?: string; text: string }): Promise<{ ok: boolean; error?: string }>
       }
-      app: { info(): Promise<{ version: string; dataDir: string }> }
+      app: { info(): Promise<{ version: string; dataDir: string; edition: 'pro' | 'free' }> }
     }
   }
 }
