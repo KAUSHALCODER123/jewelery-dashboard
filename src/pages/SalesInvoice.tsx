@@ -1,3 +1,4 @@
+import { nextRate } from '../lib/ratePrefill'
 import { RateStrip, type RateBoard } from '../lib/RateStrip'
 import calc from '../../electron/calc.cjs'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -95,13 +96,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   const [rateBoard, setRateBoard] = useState<RateBoard | null>(null)
   const [rateItems, setRateItems] = useState<any[]>([])
   useEffect(() => { window.api.item.list().then(setRateItems).catch(() => {}) }, [])
-  const findRate = (groupId: number | null, purity: number, metal?: string) => {
-    const rates = rateBoard?.rates.filter(r => r.rate_per_gm != null && Number(r.purity) > 0) || []
-    const exact = rates.find(r => r.item_group_id === groupId)
-    if (exact) return exact.rate_per_gm
-    const candidates = rates.filter(r => r.metal?.toLowerCase() === metal?.toLowerCase()).sort((a, b) => Math.abs(a.purity - purity) - Math.abs(b.purity - purity))
-    return purity > 0 && candidates.length ? Math.round(Number(candidates[0].rate_per_gm) * purity / candidates[0].purity * 100) / 100 : null
-  }
+
   const [items, setItems] = useState<any[]>([blankItem()])
   const [urds, setUrds] = useState<any[]>([])
   // Weightwise settlement, keyed by metal. Only what the user typed lives here;
@@ -302,13 +297,20 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       const next = rows.map((r, ix) => {
         if (ix !== i) return r
         const merged = { ...r, ...patch }
-        if ((patch.item_id || patch.purity != null) && !r.rate_per_gm && !r._rateTouched && patch.rate_per_gm == null) {
+        if (Object.prototype.hasOwnProperty.call(patch, 'rate_per_gm')) { merged._todayRate = false; merged._rateTouched = true }
+        else if (patch.item_id !== undefined || patch.purity !== undefined || patch.tag_stock_id !== undefined) {
           const item = rateItems.find(x => x.id === merged.item_id)
           const group = rateBoard?.rates.find(x => x.item_group_id === item?.item_group_id)
-          const rate = findRate(item?.item_group_id, Number(merged.purity), group?.metal || item?.type_name)
-          if (rate) { merged.rate_per_gm = rate; merged._todayRate = true }
+          const result = nextRate({ current: r.rate_per_gm, isManual: !!r._rateTouched || (!!r.rate_per_gm && r._todayRate === undefined), purity: merged.purity, metal: group?.metal || item?.type_name, board: rateBoard?.rates || [], groupId: item?.item_group_id })
+          merged.rate_per_gm = result.rate
+          merged._todayRate = !!result.rate && !result.isManual
+          merged._carryRate = false
+          if (result.isManual) merged._rateTouched = true
+          if (!result.isManual && !result.rate && !r._todayRate && patch.tag_stock_id) {
+            const same = rows.slice(0, i).reverse().find(x => num(x.rate_per_gm) > 0 && num(x.purity) === num(merged.purity))
+            if (same) { merged.rate_per_gm = same.rate_per_gm; merged._carryRate = true }
+          }
         }
-        if (patch.rate_per_gm != null) { merged._todayRate = false; merged._rateTouched = true }
         return merged
       })
       const last = next[next.length - 1]
@@ -316,6 +318,20 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       return next
     })
   }
+
+  useEffect(() => {
+    if (!rateBoard) return
+    setItems(rows => rows.map(r => {
+      const item = rateItems.find(x => x.id === r.item_id)
+      const group = rateBoard.rates.find(x => x.item_group_id === item?.item_group_id)
+      const result = nextRate({ current: r.rate_per_gm, isManual: !!r._rateTouched || (!!r.rate_per_gm && r._todayRate === undefined), purity: r.purity, metal: group?.metal || item?.type_name, board: rateBoard.rates, groupId: item?.item_group_id })
+      return { ...r, rate_per_gm: !result.rate && r._carryRate ? r.rate_per_gm : result.rate, _carryRate: !result.rate && r._carryRate, _rateTouched: result.isManual, _todayRate: !!result.rate && !result.isManual }
+    }))
+    setUrds(rows => rows.map(r => {
+      const result = nextRate({ current: r.rate, isManual: !!r._rateTouched || (!!r.rate && r._todayRate === undefined), purity: r.purity, metal: 'Gold', board: rateBoard.rates })
+      return { ...r, rate: result.rate, _rateTouched: result.isManual, _todayRate: !!result.rate && !result.isManual }
+    }))
+  }, [rateBoard, rateItems])
 
   const applyItemsTotal = () => run(async () => {
     const target = num(itemsTotal)
@@ -341,12 +357,12 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       const next = rows.map((r, ix) => {
         if (ix !== i) return r
         const merged = { ...r, ...patch }
-        if (patch.purity != null && !r.rate && !r._rateTouched) {
-          const exact = rateBoard?.rates.find(x => x.metal?.toLowerCase() === 'gold' && Math.abs(Number(x.purity) - Number(patch.purity)) < 0.05)
-          const rate = findRate(exact?.item_group_id ?? null, Number(patch.purity), 'Gold')
-          if (rate) { merged.rate = rate; merged._todayRate = true }
+        if (Object.prototype.hasOwnProperty.call(patch, 'rate')) { merged._todayRate = false; merged._rateTouched = true }
+        else if (patch.purity !== undefined) {
+          const result = nextRate({ current: r.rate, isManual: !!r._rateTouched || (!!r.rate && r._todayRate === undefined), purity: merged.purity, metal: 'Gold', board: rateBoard?.rates || [] })
+          merged.rate = result.rate
+          merged._todayRate = !!result.rate && !result.isManual
         }
-        if (patch.rate != null) { merged._todayRate = false; merged._rateTouched = true }
         return merged
       })
       const last = next[next.length - 1]
