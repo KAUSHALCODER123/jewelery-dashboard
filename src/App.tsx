@@ -31,6 +31,7 @@ import MisReports from './pages/MisReports'
 import Branches from './pages/Branches'
 import Changeover from './pages/Changeover'
 import Settings from './pages/Settings'
+import SendOffer from './pages/SendOffer'
 import Login from './pages/Login'
 import Schemes from './pages/Schemes'
 import Repairs from './pages/Repairs'
@@ -83,6 +84,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
       { key: 'items', label: 'Item Creation', icon: Icon.item, kbd: 'F6' },
       { key: 'tags', label: 'Tag & Barcode', icon: Icon.tag, kbd: 'F7' },
       { key: 'customers', label: 'Customers', icon: Icon.users, kbd: 'F8' },
+      { key: 'send-offer', label: 'Send Offer', icon: Icon.users },
       { key: 'suppliers', label: 'Suppliers', icon: Icon.users },
       { key: 'staff', label: 'Staff & Payroll', icon: Icon.users },
     ],
@@ -127,6 +129,7 @@ const TITLES: Record<string, { title: string; sub?: string }> = {
   items: { title: 'Item Creation', sub: 'Item master' },
   tags: { title: 'Tag & Barcode', sub: 'Tagged stock entry' },
   customers: { title: 'Customers', sub: 'CRM' },
+  'send-offer': { title: 'Send Offer' },
   suppliers: { title: 'Suppliers' },
   stock: { title: 'Stock Report' },
   daybook: { title: 'Day Book' },
@@ -151,6 +154,8 @@ export default function App() {
   useListNavigation()
   const [user, setUser] = useState<any>(null)
   const [checking, setChecking] = useState(true)
+  const [edition, setEdition] = useState<'pro' | 'free'>('free')
+  useEffect(() => { window.api.app.info().then(i => setEdition(i.edition)).catch(() => {}) }, [])
   const [perms, setPerms] = useState<any>({})
   const [route, setRoute] = useState<Route>({ name: 'dashboard' })
   const [collapsed, setCollapsed] = useState(false)
@@ -246,7 +251,7 @@ export default function App() {
         <div className="brand">
           <Logo size={collapsed ? 32 : 44} />
           <div className="brand-text">
-            Parivar
+            Parivar {edition === 'pro' && <span className="badge badge-gold">Pro</span>}
             <small>JEWELLERS</small>
           </div>
         </div>
@@ -254,7 +259,7 @@ export default function App() {
           {NAV.map((g) => (
             <div key={g.group}>
               <div className="nav-group-label">{g.group}</div>
-              {g.items.filter((it) => it.key === 'sales-register' ? !perms.view_financials : perms.view_financials || !['ledger', 'books', 'registers', 'mis', 'changeover', 'daybook', 'oldgold.report', 'outstanding', 'gst'].includes(it.key)).map((it) => {
+              {g.items.filter((it) => it.key !== 'send-offer' || (edition === 'pro' && ['owner', 'manager'].includes(user.role))).filter((it) => it.key === 'sales-register' ? !perms.view_financials : perms.view_financials || !['ledger', 'books', 'registers', 'mis', 'changeover', 'daybook', 'oldgold.report', 'outstanding', 'gst'].includes(it.key)).map((it) => {
                 const I = it.icon
                 const active =
                   route.name === it.key ||
@@ -321,18 +326,18 @@ export default function App() {
 
         <main className="content">
           <div className="page-enter" key={route.name + JSON.stringify(route.params ?? {})}>
-            <Page route={route} go={go} />
+            <Page route={route} go={go} role={user.role} edition={edition} />
           </div>
         </main>
       </div>
 
       <RateStrip promptOnly />
-      {paletteOpen && <Palette go={go} onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && <Palette go={go} onClose={() => setPaletteOpen(false)} edition={edition} role={user.role} />}
     </div>
   )
 }
 
-function Page({ route, go }: { route: Route; go: (n: string, p?: any) => void }) {
+function Page({ route, go, role, edition }: { route: Route; go: (n: string, p?: any) => void; role: string; edition: string }) {
   switch (route.name) {
     case 'dashboard': return <Dashboard go={go} />
     case 'closing': return <DailyClosing go={go} />
@@ -364,7 +369,8 @@ function Page({ route, go }: { route: Route; go: (n: string, p?: any) => void })
     case 'mis': return <MisReports />
     case 'branches': return <Branches />
     case 'changeover': return <Changeover />
-    case 'settings': return <Settings tab={route.params?.tab} />
+    case 'settings': return <Settings tab={route.params?.tab} role={role} edition={edition} />
+    case 'send-offer': return edition === 'pro' && ['owner', 'manager'].includes(role) ? <SendOffer role={role} /> : <div>Not found</div>
     case 'repairs': return <Repairs go={go} />
     case 'reservations': return <ReservationsMemos />
     case 'hallmarking': return <Hallmarking />
@@ -376,13 +382,13 @@ function Page({ route, go }: { route: Route; go: (n: string, p?: any) => void })
 
 /* ───────────────────────────── Command palette ───────────────────────────── */
 
-function Palette({ go, onClose }: { go: (n: string, p?: any) => void; onClose: () => void }) {
+function Palette({ go, onClose, edition, role }: { go: (n: string, p?: any) => void; onClose: () => void; edition: string; role: string }) {
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const [parties, setParties] = useState<any[]>([])
 
   const pages = useMemo(
-    () => NAV.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group }))),
+    () => NAV.flatMap((g) => g.items.filter(i => i.key !== 'send-offer' || (edition === 'pro' && ['owner', 'manager'].includes(role))).map((i) => ({ ...i, group: g.group }))),
     []
   )
 
