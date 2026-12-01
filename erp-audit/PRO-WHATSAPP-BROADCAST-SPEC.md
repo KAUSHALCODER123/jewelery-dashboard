@@ -58,3 +58,12 @@ Webhooks / delivery receipts / STOP auto-handling, two-way chat, scheduling, mul
 - `waBroadcast:list()` → `[{ id, created_at, message, image_name, total, sent, failed, status }]`
 - `waBroadcast:pickImage()` → `{ path, name, dataUrl } | null` (native file dialog, jpg/png ≤ 5 MB; dataUrl for preview)
 - `edition` for the UI: `window.api.app.info()` gains `edition: 'pro' | 'free'`.
+
+## Contract v2 (after Sol review — supersedes conflicting parts above)
+- `waBroadcast:ready()` → `{ configured: boolean }` — owner + manager. `waBroadcast:settings/saveSettings/test` are OWNER ONLY again.
+- `waBroadcast:preview(...)` → `{ count, customers: [{ id, name, phone /* canonical +E.164 shown to the user */ }], skippedNoConsent, skippedNoPhone, skippedDuplicate }` — deduplicated by canonical destination.
+- `waBroadcast:start({ imagePath, message, partyIds /* EXACTLY the confirmed preview list */, clientKey /* one per confirmed offer */ })` → `{ broadcastId }`. Same clientKey → same broadcast (idempotent). The backend re-validates each id but never adds customers that were not confirmed.
+- Recipient statuses: `PENDING` (not attempted) · `SENDING` (claimed, in flight) · `ACCEPTED` (Meta returned a wamid) · `FAILED` (confirmed rejection) · `UNKNOWN` (may have been sent — excluded from Continue and Retry) · `SKIPPED` (consent withdrawn / number changed / no longer a customer at send time; `error` holds the reason).
+- `waBroadcast:status` recipients: `{ name, phone, status, error, next }` where `next` is a plain-English next step.
+- `waBroadcast:resendUnknown({ broadcastId, recipientIds })` → owner/manager, explicit manual resend after the owner checked WhatsApp.
+- `app:edition()` → `{ edition: 'pro' | 'free' }` — allowed BEFORE sign-in / before the default-password change (no data).
