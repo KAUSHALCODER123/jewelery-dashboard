@@ -1,0 +1,22 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+[ipc] metalRate:save This action is restricted to an authorised role
+PASS staff denied
+PASS owner save
+PASS upsert
+PASS today
+PASS history
+[ipc] metalRate:save Rate must be greater than 0 and at most 10,00,000
+PASS invalid 0
+[ipc] metalRate:save Rate must be greater than 0 and at most 10,00,000
+PASS invalid -1
+[ipc] metalRate:save Rate must be greater than 0 and at most 10,00,000
+PASS invalid 1000001
+[ipc] metalRate:save Rate must be greater than 0 and at most 10,00,000
+PASS invalid abc
+[ipc] metalRate:save audit failed
+PASS audit failure rolls back
+PASS audit
+PASS local 00:30 IST
+12 passed, 0 failed

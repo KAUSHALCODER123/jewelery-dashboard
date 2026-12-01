@@ -1,0 +1,88 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. A counter bill cannot leave money on nobody 
+  PASS  blank received is taken as paid in full = 56650
+  PASS  so nothing is left open = 0
+  PASS  and the cash reached the cash book = 56650
+  PASS  trial balance foots = 0
+  PASS  a SHORT amount typed on a walk-in bill is refused — This bill leaves ₹26650.00 unsettled. Select a customer to put it on their khata, or enter the full amount received.
+  PASS  a credit bill with no customer is refused — This bill leaves ₹56650.00 unsettled. Select a customer to put it on their khata, or enter the full amount received.
+  PASS  and nothing reached the books = 0
+  PASS  a walk-in bill paid in full saves = true
+  PASS  trial balance still foots = 0
+
+── 2. A walk-in return must be refunded in full ──
+  PASS  return with no customer and no refund is refused — This return is worth ₹56650.00. Select the customer to credit it to their khata, or refund it in full.
+  PASS  trial balance still foots = 0
+
+── 3. Card fee, loyalty points: both reach the books 
+  PASS  customer pays a 1% card fee = 566.5
+  PASS  trial balance foots after a card bill = 0
+  PASS  the fee the customer paid is income = 566.5
+  PASS  100 points came off = 100
+  PASS  trial balance foots after a loyalty redemption = 0
+
+── 4. A receipt against an income or liability head 
+  PASS  trial balance foots after commission received = 0
+  PASS  the commission is profit = 1000
+  PASS  trial balance foots after a loan is taken = 0
+  PASS  the loan is on the trial balance = 50000
+  PASS  and is a liability on the balance sheet = 50000
+
+── 5. Re-saving a bill does not grow its making discount 
+  PASS  first save: 100 + 10% of 5,000 making = 600
+  PASS  the typed rupee figure is kept apart = 100
+  PASS  after three re-saves the discount is unchanged = 600
+  PASS  and so is the bill = 56032
+
+── 6. Purchases: every part of the bill has a home 
+  PASS  paid partly in fine metal = 0
+  PASS  metal-for-metal exchange = 0
+  PASS  discount, hallmarking and TCS on a purchase = 0
+  PASS  a purchase with no supplier and a balance is refused — This purchase leaves ₹6180.00 unpaid. Select the supplier to put it on their khata, or pay it in full.
+  PASS  purchase register taxable is net of the metal handed back = -17638.19
+
+── 7. Stock settlement both ways, refining with GST 
+  PASS  settlement OUT (we pay rupees for metal owed) = 0
+  PASS  settlement IN (they pay rupees for metal owed) = 0
+  PASS  refining charges with GST = 0
+  PASS  karagir labour with a discount and TDS = 0
+  PASS  a scheme instalment cannot be negative — Enter the amount for this instalment
+  PASS  a voucher with neither party nor head is refused — Select a party or an account head
+
+── 8. A redeemed scheme instalment cannot be un-received 
+  PASS  the bill spent the scheme = 4000
+  PASS  un-receiving a spent instalment is refused — This instalment has already been redeemed on a bill. Cancel or edit that bill first.
+  PASS  deleting a redeemed account is refused — This scheme account has been redeemed on a bill. Cancel or edit that bill first.
+  PASS  the balance never went negative = 0
+  PASS  once the bill is gone the instalment can be undone = 2000
+  PASS  trial balance foots = 0
+
+── 9. GST returns carry the discounted taxable value 
+  PASS  the bill charged GST on 53,500 = 1605
+  PASS  GSTR-1 taxable value = 53500
+  PASS  sales register taxable value = 53500
+  PASS  B2B register taxable value = 53500
+  PASS  HSN summary taxable agrees with GSTR-1 = 332800
+  PASS  HSN summary tax agrees with GSTR-1 = 9984
+  PASS  trial balance foots at the end = 0
+
+── 10. A document with a return under it says so when deleted 
+  PASS  deleting a bill with a return names the return — Sales return SR1 was made against this bill. Delete the return first.
+  PASS  deleting a purchase with a return names the return — Purchase return PR1 was made against this purchase. Delete the return first.
+  PASS  trial balance foots = 0
+
+── 11. Staff cannot delete money documents or rewrite shop settings 
+  PASS  saleReturn:remove is owner-only = true
+  PASS  purchaseReturn:remove is owner-only = true
+  PASS  karagir:removeIssue is owner-only = true
+  PASS  karagir:removeReceive is owner-only = true
+  PASS  stockSettlement:remove is owner-only = true
+  PASS  stockTransfer:remove is owner-only = true
+  PASS  branch:remove is owner-only = true
+  PASS  gss:unreceive is owner-only = true
+  PASS  settings:set is gated by key = true
+
+61 passed, 0 failed

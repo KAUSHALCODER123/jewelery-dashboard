@@ -1,0 +1,26 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+  PASS  staff code = STF1
+  PASS  staff persists = 1
+  PASS  Sunday defaults to weekly off = WEEKLY_OFF
+  PASS  present days = 24
+  PASS  paid leave = 1
+  PASS  weekly offs = 4
+  PASS  absence = 1
+  PASS  half day = 1
+  PASS  no missing attendance = 0
+  PASS  earned salary = 29500
+  PASS  net salary = 30800
+  PASS  payroll paid = PAID
+  PASS  salary voucher = 30800
+  PASS  salary expense posted = 30800
+  PASS  cash reduced = -30800
+  PASS  paid month attendance locked: Payroll for this month is already paid; attendance is locked
+  PASS  paid payroll cannot change: Paid payroll cannot be changed
+  PASS  incomplete attendance blocks salary: 24 attendance day(s) are still unmarked
+  PASS  closed day blocks attendance: 02/Feb/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  audit trail written = true
+  PASS  payroll survives restart = PAID
+
+Staff payroll: 21 passed, 0 failed

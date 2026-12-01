@@ -1,0 +1,45 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS wrong bill tag refused
+PASS typed rate above sold value is ignored (credit = sold value)
+PASS partial tagged piece refused
+PASS negative weight refused
+PASS quote without a bill refused
+PASS first partial return
+PASS editing existing partial return
+PASS second partial return
+PASS loose double return refused
+PASS another customer cannot return the tag
+PASS partial quantity and weight returned
+PASS quantity limit enforced independently
+PASS weight limit enforced independently
+PASS cannot unlink saved return
+PASS full return cannot be unlinked and returned again
+PASS cash refund cannot exceed credit
+PASS discounted sale: full return ₹800, half ₹400, typed values ignored
+PASS GST across partial returns never exceeds the bill
+PASS unpaid credit bill: no cash refund, credit stays on khata
+PASS paid bill: refund up to cash received
+PASS weightwise bill: metal back as fine, only making credited in rupees
+PASS staff cannot save unlinked return even with forged role
+PASS manager unlinked return is audited
+PASS unlinked return cannot carry a purchase lot
+PASS linked return derives purity and fine
+PASS partial loose return: gross follows the sold line, typed gross ignored
+PASS #3 making waiver applies to making only (₹1,000 metal + ₹100 making waived + ₹100 hallmark → ₹1,000)
+PASS #3 paise allocated cumulatively (₹0.01 line returned in two halves credits ₹0.01 in all)
+PASS #5 cash refund capped by the CASH leg (₹150 cash + ₹350 UPI → max ₹150)
+PASS #1 weightwise with 2 g cash-settled: ₹200 metal + ₹100 making + 3% GST = ₹309, khata back to zero
+PASS #4 stock identity comes from the sold line (typed item ignored)
+PASS R54-2 percent making waiver credited once (₹1,000 + ₹100 making, 10% off → ₹1,090)
+PASS R54-2 three ₹0.01 lines with ₹0.01 discount credit ₹0.02 in all
+PASS R54-4 cash order advance counts as cash; UPI balance refundable to bank
+PASS R54-4 walk-in UPI sale can be returned with a bank refund
+PASS R54-3 one of two counted coins: weight follows the count, stock gets one coin
+PASS R54-1 emptying the split payment on a bill with returns is refused
+PASS #2 manager cannot change the money on a bill that has returns
+PASS manager cannot reduce a returned sale line
+PASS sale with returns cannot be edited
+PASS changed original sale line refused
+41 passed, 0 failed

@@ -1,0 +1,38 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Tag a gold piece and a silver piece ────────
+  PASS  gold stock = 10
+  PASS  silver stock = 50
+
+── 2. One bill, both metals ──────────────────────
+
+── 3. The two khatas are kept apart ──────────────
+  PASS  customer owes 10 g gold = 10
+  PASS  customer owes 50 g silver = 50
+  PASS  no platinum involved = 0
+  PASS  two metal rows posted = 2
+  PASS  first is gold = Gold:10
+  PASS  second is silver = Silver:50
+
+── 4. Metal outstanding is per metal ─────────────
+  PASS  gold outstanding lists the customer = true
+  PASS  gold balance in the list = 10
+  PASS  silver balance in the list = 50
+
+── 5. Returning the silver piece clears only the silver khata 
+  PASS  silver khata cleared = 0
+  PASS  gold khata untouched = 10
+  PASS  silver piece back in stock = 1
+
+── 6. Silver flows through purchase, karagir and settlement 
+  PASS  supplier silver khata (Cr 100) = -100
+  PASS  supplier gold khata untouched = 0
+  PASS  silver stock grew by 100 = 150
+  PASS  karagir owes 30 g silver = 30
+  PASS  karagir gold account is clear = 30
+  PASS  buyer owes 50 g silver = 50
+  PASS  silver settled to zero = 0
+
+21 passed, 0 failed
