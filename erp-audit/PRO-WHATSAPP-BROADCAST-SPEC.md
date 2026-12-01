@@ -1,0 +1,47 @@
+# PRO edition — WhatsApp Offer Broadcast (spec)
+
+Branch: `pro/whatsapp-broadcast` (from `phase5-fixes` @ 341d35d). The free edition stays on `phase5-fixes` and must not change.
+Follow `erp-audit/_FIX-RULES.md` (worktree + node_modules junction, throwaway DBs, LF endings, commit rules).
+
+## Goal (shop-owner view)
+The owner opens **Send Offer**, picks the photo of the new collection from the PC, types a short message, chooses which customers get it (all who agreed / an area / birthdays or anniversaries this month / hand-picked), presses **Send**, and watches a simple progress list ("Sent 42 of 60 · 3 failed — Retry failed"). No keys, links or technical words on this screen.
+
+## Provider decision: Meta WhatsApp Cloud API (direct)
+- Only provider route found that lets a desktop app **upload the photo from the PC** (`POST /{phone-number-id}/media`, returns a media id). Indian BSPs (AiSensy, Interakt) need a public image URL, which an offline shop PC doesn't have.
+- No BSP monthly fee; Meta charges per delivered marketing message (third-party sources put India at about ₹0.86 in 2026 — verify on Meta's rate card before quoting a price).
+- One-time setup is done by the vendor, not the owner (Meta Business account, a dedicated number, one approved MARKETING template with an IMAGE header).
+
+## One-time vendor setup (Settings → "WhatsApp Offers (Pro)", owner only)
+Fields: **Phone number ID**, **Access token** (permanent system-user token; stored encrypted with Electron `safeStorage` exactly like `electron/gdrive.cjs` stores Drive credentials — never in plain text, never returned to the renderer after save; show "saved ✓" + a Replace button), **Template name**, **Template language code** (default `en`), **Graph API version** (default `v21.0`, editable, with a note to keep it current). Button **Send test to my number** (asks for one mobile) — sends the template with a sample photo/text and shows success or the plain-English reason.
+
+## Template contract (documented for the vendor in the Settings panel help text)
+MARKETING template, header = IMAGE, body with exactly 2 variables, e.g. `Namaste {{1}}, {{2}} — <Shop name>`. `{{1}}` = customer's first name (fallback "ji"), `{{2}}` = the owner's message. Before sending, normalise the owner's text for Meta's variable rules: replace newlines/tabs with " · ", collapse 4+ spaces, trim, max 900 characters (show a counter).
+
+## Consent
+Additive column `party.whatsapp_offers INTEGER NOT NULL DEFAULT 0` (db.cjs addCol). Only customers with it set and a valid WhatsApp/mobile number are sendable. Customers screen gets an "OK to send offers on WhatsApp" tick; the Send Offer screen can also tick/untick selected customers (with a clear confirmation "Only tick customers who have agreed to receive offers"). Anyone who replies STOP is unticked by the owner (no webhook in this version — say so in help text).
+
+## Data
+Additive tables: `wa_broadcast(id, created_at, actor, message, image_name, template, lang, total, sent, failed, status)` and `wa_broadcast_recipient(id, broadcast_id, party_id, phone, status 'PENDING'|'SENT'|'FAILED', wa_message_id, error, sent_at)`. Image file copied into `<userData>/broadcasts/<id>/` so a retry can re-upload.
+
+## Sending (main process, `electron/wa-broadcast.cjs`)
+- Inject the HTTP client (default global `fetch`) so tests never touch the network.
+- Upload the image once → media id. Then send sequentially (≈ 1 message/second, configurable constant), POST `/{phone-number-id}/messages` with `{messaging_product:'whatsapp', to:<E.164 without +>, type:'template', template:{name, language:{code}, components:[{type:'header', parameters:[{type:'image', image:{id}}]}, {type:'body', parameters:[{type:'text', text:name},{type:'text', text:message}]}]}}`.
+- Record each recipient's result. Stop the whole run on auth/permission errors (401/403, OAuth error codes) with a plain message ("WhatsApp setup needs attention — call your vendor"); per-recipient errors (invalid number, not on WhatsApp, rate limit) mark that row FAILED and continue; honour 429 with a back-off.
+- Never send twice to the same recipient of one broadcast; "Retry failed" only resends FAILED rows; closing the app mid-run leaves PENDING rows that "Continue" resumes.
+- Internet required; offline → clear message, nothing marked failed.
+- Reuse the existing phone normaliser (`phoneE164` in electron/main.cjs — move it to a shared helper if needed, no behaviour change for the free edition paths).
+
+## IPC + permissions
+Channels `waBroadcast:settings|saveSettings|test|preview|start|status|retryFailed|resume|list` (owner/manager for start/retry/resume/list/preview; owner only for settings/saveSettings/test). Add to CHANNEL_PERMISSION, preload, `src/global.d.ts`. Staff never see the screen.
+
+## UI
+New nav item "Send Offer" (owner/manager) + page `src/pages/SendOffer.tsx`: photo picker with preview, message box with counter, audience filter (All who agreed / Area / Birthday this month / Anniversary this month / Pick), live count "60 customers will get this", Send (confirm dialog shows count and approximate cost "about ₹0.86 each, charged by WhatsApp" — label as approximate), progress list, Retry failed, history of past broadcasts. Settings panel as above. Plain shopkeeper English.
+
+## Edition marking
+`package.json` `productName` stays; add `"edition": "pro"` field and show "Pro" next to the app name in the sidebar. (Free branch unchanged.)
+
+## Tests (`test/pro-wa-broadcast.cjs`, fake HTTP client, throwaway DB)
+Consent filter; audience filters; message normalisation; media uploaded once; exact request bodies; 1/sec pacing via injectable clock/sleep; per-recipient failure continues; 401 stops the run; 429 back-off; no duplicate send on resume/retry; token stored encrypted and never returned; staff denied on every channel; owner-only settings. Plus rerun: p5-perms, mobile, e2e, auth, tsc, scratch vite build.
+
+## Non-goals
+Webhooks / delivery receipts / STOP auto-handling, two-way chat, scheduling, multiple templates, video/PDF, BSP adapters.
