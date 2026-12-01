@@ -11,3 +11,5 @@ The main-process handlers are registered from every API export, including method
 - Mobile `parties` removes supplier balances, `daybook` uses the same safe categories as desktop, and `stock` keeps existing cost redaction. Mobile `ledger`, `metalLedger`, and `outstanding` already deny staff.
 
 Staff receiving is a read-only physical view of saved purchases and links to tag creation. Creating or editing a priced purchase remains a manager/owner operation; staff can still label received stock.
+
+- `looseItem:ledger` and `looseStock:ledger` return only physical movement, running balance and document identity fields to staff; owner and manager retain full rows. `looseItem:balances`, `looseStock:openingBalances`, and `looseStock:summary` return physical aggregates. `item:list` reports loose weights and quantities; `reports:dayBook` exposes only physical stock to staff. The remaining `item_stock` and `loose_stock` reads are mutation internals, financial reports already restricted above, or the existing redacted `reports:stock`.
