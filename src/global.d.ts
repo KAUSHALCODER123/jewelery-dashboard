@@ -24,19 +24,21 @@ declare global {
   interface WaFilter { audience: WaAudience; area?: string; partyIds?: number[] }
   interface WaSettings { configured: boolean; phoneNumberId: string; templateName: string; lang: string; apiVersion: string; tokenSaved: boolean }
   interface WaImage { path: string; name: string; dataUrl: string }
-  interface WaStatus { id: number; status: 'SENDING' | 'DONE' | 'STOPPED' | 'PAUSED'; total: number; sent: number; failed: number; pending: number; error?: string; recipients: { name: string; phone: string; status: string; error?: string }[] }
+  interface WaStatus { id: number; status: 'SENDING' | 'DONE' | 'STOPPED' | 'PAUSED'; total: number; sent: number; failed: number; pending: number; error?: string; recipients: { id: number; name: string; phone: string; status: 'PENDING' | 'SENDING' | 'ACCEPTED' | 'FAILED' | 'UNKNOWN' | 'SKIPPED'; error?: string; next?: string }[] }
   interface WaHistory { id: number; created_at: string; message: string; image_name: string; total: number; sent: number; failed: number; status: string }
   interface Window {
     api: {
       waBroadcast?: {
+        ready(): Promise<{ configured: boolean }>
         settings(): Promise<WaSettings>
         saveSettings(p: { phoneNumberId: string; templateName: string; lang: string; apiVersion: string; token?: string }): Promise<WaSettings>
         test(p: { mobile: string; imagePath: string; message: string }): Promise<{ ok: true }>
-        preview(p: WaFilter): Promise<{ count: number; customers: { id: number; name: string; phone: string }[]; skippedNoConsent: number; skippedNoPhone: number }>
+        preview(p: WaFilter): Promise<{ count: number; customers: { id: number; name: string; phone: string }[]; skippedNoConsent: number; skippedNoPhone: number; skippedDuplicate: number }>
         setConsent(p: { partyIds: number[]; value: 0 | 1 }): Promise<{ updated: number }>
-        start(p: WaFilter & { imagePath: string; message: string }): Promise<{ broadcastId: number }>
+        start(p: { imagePath: string; message: string; partyIds: number[]; clientKey: string }): Promise<{ broadcastId: number }>
         status(p: { broadcastId: number }): Promise<WaStatus>
         retryFailed(p: { broadcastId: number }): Promise<{ broadcastId: number }>
+        resendUnknown(p: { broadcastId: number; recipientIds: number[] }): Promise<{ broadcastId: number }>
         resume(p: { broadcastId: number }): Promise<{ broadcastId: number }>
         list(): Promise<WaHistory[]>
         pickImage(): Promise<WaImage | null>
@@ -411,7 +413,7 @@ declare global {
         sms(p: { mobile?: string; text: string }): Promise<{ ok: boolean; error?: string }>
         email(p: { email?: string; subject?: string; text: string }): Promise<{ ok: boolean; error?: string }>
       }
-      app: { info(): Promise<{ version: string; dataDir: string; edition: 'pro' | 'free' }> }
+      app: { info(): Promise<{ version: string; dataDir: string }>; edition(): Promise<{ edition: 'pro' | 'free' }> }
     }
   }
 }

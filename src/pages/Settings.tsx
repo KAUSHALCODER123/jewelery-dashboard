@@ -1078,13 +1078,13 @@ function WhatsAppSettings() {
   const api = window.api.waBroadcast
   const run = useAction()
   const settings = useAsync(() => api ? api.settings() : Promise.resolve(null), [api])
-  const [form, setForm] = useState({ phoneNumberId: '', templateName: '', lang: 'en', apiVersion: 'v21.0' })
+  const [form, setForm] = useState({ phoneNumberId: '', templateName: '', lang: 'en', apiVersion: '' })
   const [token, setToken] = useState('')
   const [replace, setReplace] = useState(false)
   const [mobile, setMobile] = useState('')
   const [image, setImage] = useState<WaImage | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (settings.data) setForm({ phoneNumberId: settings.data.phoneNumberId, templateName: settings.data.templateName, lang: settings.data.lang || 'en', apiVersion: settings.data.apiVersion || 'v21.0' }) }, [settings.data])
+  useEffect(() => { if (settings.data) setForm({ phoneNumberId: settings.data.phoneNumberId, templateName: settings.data.templateName, lang: settings.data.lang || 'en', apiVersion: settings.data.apiVersion || '' }) }, [settings.data])
   if (!api) return <div className="card card-body">WhatsApp offers are not available in this version</div>
   if (settings.loading) return <Loading rows={3} />
   if (settings.error) return <div className="card card-body" role="alert">{settings.error} <button className="btn" onClick={settings.reload}>Try again</button></div>
