@@ -36,6 +36,9 @@ const MIXED_ITEM_NAME = 'Mixed / Miscellaneous Metal'
 export default function Purchase({ go }: { go?: (name: string, params?: any) => void } = {}) {
   const [mode, setMode] = useState<'list' | 'edit'>('list')
   const [editId, setEditId] = useState<number | null>(null)
+  const permissions = useAsync(() => window.api.auth.permissions(), [])
+  if (permissions.loading) return <Loading />
+  if (!permissions.data?.view_financials) return <ReceivingList go={go} />
 
   if (mode === 'edit') {
     return <PurchaseForm id={editId} go={go} onDone={() => { setMode('list'); setEditId(null) }}
@@ -45,6 +48,22 @@ export default function Purchase({ go }: { go?: (name: string, params?: any) => 
   }
   return <PurchaseList onNew={() => { setEditId(null); setMode('edit') }}
     onOpen={(id) => { setEditId(id); setMode('edit') }} go={go} />
+}
+
+function ReceivingList({ go }: { go?: (name: string, params?: any) => void }) {
+  const [selected, setSelected] = useState<number | null>(null)
+  const list = useAsync(() => window.api.purchase.list({}), [])
+  const detail = useAsync(() => selected ? window.api.purchase.read({ id: selected }) : Promise.resolve(null), [selected])
+  return <div className="card"><div className="card-head"><span className="card-title">Goods received</span></div>
+    <div className="card-body">
+      {selected && <button className="btn" onClick={() => setSelected(null)}>Back to purchases</button>}
+      {selected ? <><h3>{detail.data?.invoice_no}</h3><table className="data"><thead><tr><th>Item</th><th>Direction</th><th>Pieces</th><th>Gross</th><th>Net</th><th>Fine</th></tr></thead><tbody>
+        {(detail.data?.items || []).map((item: any) => <tr key={item.id}><td>{item.item_name}</td><td>{item.direction}</td><td>{item.qty}</td><td>{wt(item.gross_wt)}</td><td>{wt(item.net_wt)}</td><td>{wt(item.fine_plus_wastage)}</td></tr>)}
+      </tbody></table>{go && <button className="btn" onClick={() => go('tags', { purchaseId: selected })}>Make labels</button>}</> :
+      <table className="data"><thead><tr><th>Invoice</th><th>Date</th><th>Supplier</th><th>Gross</th><th>Net</th><th>Fine</th></tr></thead><tbody>
+        {(list.data || []).map((row: any) => <tr key={row.id} className="clickable" onClick={() => setSelected(row.id)}><td>{row.invoice_no}</td><td>{dmy(row.invoice_date)}</td><td>{row.party_name}</td><td>{wt(row.in_gross_wt)}</td><td>{wt(row.in_net_wt)}</td><td>{wt(row.in_fine_wt)}</td></tr>)}
+      </tbody></table>}
+    </div></div>
 }
 
 function PurchaseList({ onNew, onOpen, go }: {

@@ -243,7 +243,11 @@ async function handle(req, res) {
       if (!fn) throw httpError(404, 'Not found')
       if (user.role === 'staff' && ['ledger', 'metalLedger', 'outstanding'].includes(name)) throw httpError(403, 'Restricted to an authorised role')
       let data = fn(q, user)
-      if (user.role === 'staff') data = require('./stock-redaction.cjs')(data)
+      if (user.role === 'staff') {
+        data = require('./stock-redaction.cjs')(data)
+        if (name === 'parties') data = data.map(p => p.party_type === 'SUPPLIER' ? (({ balance, ...rest }) => rest)(p) : p)
+        if (name === 'daybook') data = { range: data.range, sales: data.sales, sales_return: data.sales_return, stock: data.stock, metals: data.metals, urdMetals: data.urdMetals, looseItems: data.looseItems }
+      }
       return json(res, 200, { ok: true, data })
     }
     throw httpError(404, 'Not found')

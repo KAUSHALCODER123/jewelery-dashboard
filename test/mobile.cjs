@@ -182,6 +182,11 @@ app.whenReady().then(async () => {
     check('staff can sign in', staff.status, 200)
     check('staff sees the dashboard', (await req(PORT, 'GET', '/api/dashboard', { cookie: staff.cookie })).status, 200)
     check('staff ledger denied', (await req(PORT, 'GET', `/api/ledger?partyId=${custId}`, { cookie: staff.cookie })).status, 403)
+    const supplierId = api.party.save({name:'Mobile supplier', party_type:'SUPPLIER', opening_balance:43210})
+    const supplier = (await req(PORT, 'GET', '/api/parties?type=SUPPLIER', {cookie:staff.cookie})).json.data.find(p => p.id === supplierId)
+    check('staff supplier balance hidden', !('balance' in supplier), true)
+    const staffDay = (await req(PORT, 'GET', '/api/daybook', {cookie:staff.cookie})).json.data
+    check('staff daybook purchase amounts hidden', !('purchases' in staffDay) && !('purchase_return' in staffDay) && !('accounts' in staffDay), true)
     const staffStock = (await req(PORT, 'GET', '/api/stock?groupBy=item', { cookie: staff.cookie })).json.data
     check('staff stock has weights but no cost', 'net_wt' in staffStock.groups[0] && !('cost_value' in staffStock.totals) && !('cost_value' in staffStock.groups[0]), true)
     auth.setActive({ id: ramesh.id, active: false })

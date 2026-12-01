@@ -128,6 +128,24 @@ const CHANNEL_PERMISSION = {
   'metalRate:save': 'edit_saved',
   'rateMaster:save': 'edit_saved',
   'tagStock:updateRows': 'edit_saved',
+  'audit:list': 'view_financials',
+  'approvals:list': 'view_financials',
+  'purchase:forPrint': 'view_financials',
+  'purchase:save': 'view_financials',
+  'purchaseReturn:list': 'view_financials',
+  'purchaseReturn:page': 'view_financials',
+  'purchaseReturn:read': 'view_financials',
+  'purchaseReturn:save': 'view_financials',
+  'reports:oldGold': 'view_financials',
+  'reports:outstandingList': 'view_financials',
+  'reports:outstanding': 'view_financials',
+  'reports:gstRegister': 'view_financials',
+  'reports:gstReturn': 'view_financials',
+  'reports:gstSummary': 'view_financials',
+  'reports:hsnSummary': 'view_financials',
+  'reports:tcsTds': 'view_financials',
+  'reports:dashboard': 'view_financials',
+  'reports:dashboardV2': 'view_financials',
   'reports:mis': 'view_financials',
   'reports:ledger': 'view_financials',
   'reports:metalLedger': 'view_financials',
@@ -193,7 +211,6 @@ const CHANNEL_PERMISSION = {
   // signed-in user — the counter prints a bill, it does not change one. Both
   // print channels are named here so a later edit cannot quietly raise or lower
   // what they need.
-  'purchase:forPrint': 'daily',
   'sale:forPrint': 'daily',
   'urd:forPrint': 'daily',
 
@@ -265,6 +282,7 @@ function guard(channel, payload) {
     throw new Error('Please sign in as admin and change the default password before continuing')
   }
   if (PUBLIC_CHANNELS.has(channel)) return
+  if ((channel === 'party:balance' || channel === 'customer:summary') && (payload?.id || payload?.party_id) && require('./db.cjs').get().prepare("SELECT party_type FROM party WHERE id=?").get(payload.id || payload.party_id)?.party_type === 'SUPPLIER') { session.require('view_financials'); return }
   if (channel === 'reports:register' && payload?.book && payload.book !== 'SALES') { session.require('view_financials'); return }
   if (channel.startsWith('gdrive:')) { session.require('restore_backup'); return }
   if (channel === 'tagStock:saveBatch' && payload?.rows?.some(r => r.id)) { session.require('edit_saved'); return }
@@ -330,6 +348,12 @@ function registerIpc() {
               return result
             })()
           } else data = await fn(stamped)
+          if (session.get()?.role === 'staff' && ['purchase:list', 'purchase:page', 'purchase:read'].includes(channel)) data = require('./purchase-redaction.cjs')(data)
+          if (session.get()?.role === 'staff' && channel === 'reports:dayBook') data = { range: data.range, sales: data.sales, sales_return: data.sales_return, stock: data.stock, metals: data.metals, urdMetals: data.urdMetals, looseItems: data.looseItems }
+          if (session.get()?.role === 'staff' && ['party:list', 'party:read'].includes(channel)) {
+            const clean = p => p?.party_type === 'SUPPLIER' ? Object.fromEntries(Object.entries(p).filter(([k]) => !['balance', 'opening_balance', 'opening_dr_cr'].includes(k))) : p
+            data = Array.isArray(data) ? data.map(clean) : clean(data)
+          }
           if (session.get()?.role === 'staff' && ['reports:stock', 'branch:stock', 'tagStock:page', 'tagStock:list', 'tagStock:findByTag', 'tagStock:exact', 'tagStock:searchPaged', 'inventory:stock', 'inventory:exactLookup'].includes(channel)) data = require('./stock-redaction.cjs')(data)
           return { ok: true, data }
         } catch (err) {
