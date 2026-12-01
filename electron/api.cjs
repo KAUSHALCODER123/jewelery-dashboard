@@ -1415,7 +1415,8 @@ const party = {
     }
     const tx = db.transaction(() => {
       let id = p.id
-      const row = { ...DEFAULTS, ...p, id: p.id ?? null }
+      const existingConsent = id ? db.prepare('SELECT whatsapp_offers FROM party WHERE id=?').get(id)?.whatsapp_offers : 0
+      const row = { ...DEFAULTS, ...p, whatsapp_offers: p.whatsapp_offers === undefined ? existingConsent : (p.whatsapp_offers ? 1 : 0), id: p.id ?? null }
       row.opening_balance = num(row.opening_balance)
       row.loyalty_enabled = row.loyalty_enabled ? 1 : 0
       row.show_in_purchase = row.show_in_purchase ? 1 : 0
@@ -1426,7 +1427,7 @@ const party = {
            birth_date=@birth_date, anniversary=@anniversary, email=@email, ref_name=@ref_name,
            aadhaar=@aadhaar, pan=@pan, gstin=@gstin, state=@state, regi_number=@regi_number,
            opening_balance=@opening_balance, opening_dr_cr=@opening_dr_cr,
-           loyalty_enabled=@loyalty_enabled, show_in_purchase=@show_in_purchase, photo=@photo
+           loyalty_enabled=@loyalty_enabled, show_in_purchase=@show_in_purchase, photo=@photo, whatsapp_offers=@whatsapp_offers
            WHERE id=@id`
         ).run(row)
       } else {
@@ -1434,10 +1435,10 @@ const party = {
           .prepare(
             `INSERT INTO party (party_type, name, district, taluka, city, area, address, whatsapp,
              mobile, birth_date, anniversary, email, ref_name, aadhaar, pan, gstin, state,
-             regi_number, opening_balance, opening_dr_cr, loyalty_enabled, show_in_purchase, photo)
+             regi_number, opening_balance, opening_dr_cr, loyalty_enabled, show_in_purchase, photo, whatsapp_offers)
              VALUES (@party_type,@name,@district,@taluka,@city,@area,@address,@whatsapp,@mobile,
              @birth_date,@anniversary,@email,@ref_name,@aadhaar,@pan,@gstin,@state,@regi_number,
-             @opening_balance,@opening_dr_cr,@loyalty_enabled,@show_in_purchase,@photo)`
+             @opening_balance,@opening_dr_cr,@loyalty_enabled,@show_in_purchase,@photo,@whatsapp_offers)`
           )
           .run(row).lastInsertRowid
       }

@@ -257,6 +257,20 @@ function migrate() {
   const addCol = (table, col, decl) => {
     if (!columns(table).includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`)
   }
+  addCol('party', 'whatsapp_offers', 'INTEGER NOT NULL DEFAULT 0')
+  db.exec(`CREATE TABLE IF NOT EXISTS wa_broadcast (
+    id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, actor TEXT NOT NULL,
+    message TEXT NOT NULL, image_name TEXT NOT NULL, template TEXT NOT NULL,
+    lang TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS wa_broadcast_recipient (
+    id INTEGER PRIMARY KEY, broadcast_id INTEGER NOT NULL REFERENCES wa_broadcast(id),
+    party_id INTEGER NOT NULL REFERENCES party(id), phone TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('PENDING','SENT','FAILED')),
+    wa_message_id TEXT, error TEXT, sent_at TEXT,
+    UNIQUE(broadcast_id, party_id)
+  );`)
   addCol('sale', 'client_key', 'TEXT')
   // Which original bill line a sales-return row came from (stable line number;
   // sale_item ids change when a bill is re-saved). NULL on older returns.
