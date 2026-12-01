@@ -177,6 +177,9 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
         item_name: l.item_name, qty: l.qty, gross_wt: l.gross_wt, stone_wt: l.stone_wt,
         net_wt: l.net_wt, purity: l.purity,
         rate_per_gm: l.rate_per_gm ?? l.rate ?? 0, mkg_per_gm: l.mkg_per_gm ?? 0,
+        // The bill line this row came from — two lines of the same item can then
+        // come back separately, each against its own price.
+        ...(isSale ? { sale_line_no: l.line_no } : {}),
       })),
       blankLine(),
     ])
@@ -196,7 +199,8 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   const [quoteErr, setQuoteErr] = useState('')
   const quoteKey = linked ? JSON.stringify([f.against_sale_id, f.party_id, f.id ?? null, filled]) : ''
   useEffect(() => {
-    if (!linked || !filled.length) { setQuote(null); setQuoteErr(''); return }
+    setQuote(null); setQuoteErr('')
+    if (!linked || !filled.length) return
     let live = true
     const t = setTimeout(() => {
       window.api.saleReturn.quote({ head: f, items: filled })
@@ -231,7 +235,10 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   return (
     <Modal wide title={isSale ? 'New Sales Return' : 'New Purchase Return'} onClose={onClose}
       footer={<><span className="spacer" /><button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={save}><Icon.save /> Save Return</button></>}>
+        <button className="btn btn-primary" onClick={save}
+          disabled={linked && filled.length > 0 && (!quote || !!quoteErr)}
+          title={linked && !quote ? 'Waiting for the return value from the original bill' : undefined}>
+          <Icon.save /> Save Return</button></>}>
       <p className="small muted" style={{ marginBottom: 12 }}>
         The original bill is not changed. This creates a separate document dated when the
         goods came back, and reverses stock, money and metal from that day.

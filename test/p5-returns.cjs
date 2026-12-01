@@ -68,7 +68,46 @@ app.whenReady().then(() => {
     check('manager unlinked return is audited', () => { session.set({ username: 'manager', role: 'manager' }); const r = unlinked(); assert.equal(db.get().prepare("SELECT actor FROM audit_event WHERE entity='sale_return' AND entity_id=?").get(r.id).actor, 'manager') })
     check('unlinked return cannot carry a purchase lot', () => { const supplier = api.party.save({ name: 'Supplier', party_type: 'SUPPLIER' }); const purchase = api.purchase.save({ head: { prefix: 'MI', invoice_date: '2026-07-21', party_id: supplier, party_name: 'Supplier', is_credit: 1, gst_pct: 0, metal: 'Gold' }, items: [{ item_id: item, item_name: 'Ring', qty: 1, gross_wt: 10, net_wt: 10, purity: 91.6, rate: 100 }] }); const before = api.purchase.tally({ id: purchase.id }).pending_net; const r = ret(null, [{ ...half, purchase_id: purchase.id }]); assert.equal(api.saleReturn.read({ id: r.id }).items[0].purchase_id, null); assert.equal(api.purchase.tally({ id: purchase.id }).pending_net, before) })
     check('linked return derives purity and fine', () => { const d = sale([line]); const r = ret(d, [{ ...half, purity: 100 }]); const saved = api.saleReturn.read({ id: r.id }).items[0]; assert.equal(saved.purity, 91.6); assert.equal(saved.final_wt, 4.58) })
-    check('gross weight cannot exceed sale', () => { const d = sale([line]); assert.throws(() => ret(d, [{ ...half, gross_wt: 100 }])) })
+    check('partial loose return: gross follows the sold line, typed gross ignored', () => { const d = sale([line]); const r = ret(d, [{ ...half, gross_wt: 100 }]); assert.equal(api.saleReturn.read({ id: r.id }).items[0].gross_wt, 5) })
+    // ── Sol round 5.3 review, MUST-FIX 1–5 ──
+    check('#3 making waiver applies to making only (₹1,000 metal + ₹100 making waived + ₹100 hallmark → ₹1,000)', () => {
+      const d = api.sale.save({ head: { prefix: 'Service', bill_date: '2026-07-21', party_id: party, party_name: 'Return customer', is_credit: 1, gst_pct: 0, making_discount: 100 }, items: [{ ...line, mkg_per_gm: 10, hallmark_charges: 100 }] })
+      assert.equal(quote(d, [line]).total_amount, 1000)
+    })
+    check('#3 paise allocated cumulatively (₹0.01 line returned in two halves credits ₹0.01 in all)', () => {
+      const d = sale([{ ...line, rate_per_gm: 0.001 }])
+      ret(d, [half]); ret(d, [half])
+      assert.equal(db.get().prepare('SELECT ROUND(SUM(total_amount),2) t FROM sale_return WHERE against_sale_id=?').get(d.id).t, 0.01)
+    })
+    check('#5 cash refund capped by the CASH leg (₹150 cash + ₹350 UPI → max ₹150)', () => {
+      const d = api.sale.save({ head: { prefix: 'Service', bill_date: '2026-07-21', party_id: party, party_name: 'Return customer', is_credit: 0, payment_mode: 'Cash', gst_pct: 0, bill_discount: 500, amount_received: 500 }, items: [line], payments: [{ mode: 'Cash', amount: 150 }, { mode: 'UPI', amount: 350 }] })
+      assert.equal(quote(d, [line]).max_refund, 150)
+      assert.throws(() => ret(d, [line], { refund_amount: 200 }), /cash received/)
+      assert.ok(ret(d, [line], { refund_amount: 150 }).id)
+    })
+    check('#1 weightwise with 2 g cash-settled: ₹200 metal + ₹100 making + 3% GST = ₹309, khata back to zero', () => {
+      const before = api.party.metalBalance({ id: party }).balance
+      const w = api.sale.save({ head: { prefix: 'Service', bill_date: '2026-07-21', party_id: party, party_name: 'Return customer', is_credit: 1, gst_pct: 3, weightwise: 1 }, metals: [{ metal: 'Gold', balance_wt: 2, rate_per_gm: 100 }], items: [{ ...line, purity: 100, rate_per_gm: 0, mkg_per_gm: 10 }] })
+      const q = quote(w, [{ ...line, purity: 100 }])
+      assert.equal(q.goods_amount, 200); assert.equal(q.making_amount, 100); assert.equal(q.total_amount, 309)
+      ret(w, [{ ...line, purity: 100 }])
+      assert.equal(api.party.metalBalance({ id: party }).balance, before)
+    })
+    check('#4 stock identity comes from the sold line (typed item ignored)', () => {
+      const other = api.item.save({ name: 'Chain', item_type_id: g.item_type_id, item_group_id: g.id, design_id: null, weight_mode: 'WEIGHT', uom: 'GRAM', hsn: '7113', image: '' })
+      // Tagged piece sent with an unrelated item id: the saved row uses the sold line's item.
+      const r = ret(a, [{ ...tagged, item_id: other, item_name: 'Chain' }])
+      const saved = api.saleReturn.read({ id: r.id }).items[0]
+      assert.equal(saved.item_id, item); assert.equal(saved.item_name, 'Ring')
+    })
+    check('#2 manager cannot change the money on a bill that has returns', () => {
+      const date = new Date().toLocaleDateString('en-CA')
+      const d = api.sale.save({ head: { prefix: 'Service', bill_date: date, party_id: party, party_name: 'Return customer', is_credit: 0, payment_mode: 'Cash', gst_pct: 0, amount_received: 1000 }, items: [line] })
+      ret(d, [half], { return_date: date, refund_amount: 500 })
+      const o = api.sale.read({ id: d.id })
+      assert.throws(() => api.sale.save({ head: { ...o, bill_discount: 800, amount_received: 200 }, items: o.items }), /returns/)
+      assert.ok(api.sale.save({ head: { ...o, remarks: 'address corrected' }, items: o.items }).id)
+    })
     check('manager cannot reduce a returned sale line', () => { const date = new Date().toLocaleDateString('en-CA'); const d = api.sale.save({ head: { prefix: 'Service', bill_date: date, party_id: party, party_name: 'Return customer', is_credit: 1, gst_pct: 0 }, items: [line] }); ret(d, [half], { return_date: date }); const o = api.sale.read({ id: d.id }); assert.throws(() => api.sale.save({ head: o, items: [{ ...o.items[0], gross_wt: 4, net_wt: 4 }] }), /This bill has returns/); api.sale.save({ head: { ...o, salesman: 'Correction' }, items: o.items }) })
     check('sale with returns cannot be edited', () => { const o = api.sale.read({ id: b.id }); assert.throws(() => api.sale.save({ head: o, items: o.items })) })
     const sql = db.get()

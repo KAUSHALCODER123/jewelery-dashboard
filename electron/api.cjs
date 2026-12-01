@@ -2303,6 +2303,29 @@ const sale = {
       }
       validateOldGold(computed.urds, { requireAmount: false })
       const t = computed.totals
+      // Returns against this bill were credited — and cash paid out — from its
+      // saved amounts and payments. Once any exist, an edit may correct the
+      // paperwork (address, salesman, remarks…) but not the money: every line's
+      // value, the totals, the tax and the payments must stay exactly as saved.
+      if (id && db.prepare('SELECT 1 FROM sale_return WHERE against_sale_id = ? LIMIT 1').get(id)) {
+        const was = db.prepare('SELECT * FROM sale WHERE id = ?').get(id)
+        const wasLines = db.prepare('SELECT * FROM sale_item WHERE sale_id = ? ORDER BY line_no').all(id)
+        const wasPay = db.prepare('SELECT mode, amount FROM sale_payment WHERE sale_id = ? ORDER BY line_no').all(id)
+        const nowPay = (payload.payments || []).filter(pm => num(pm.amount) > 0)
+        const same = (a, b) => Math.abs(num(a) - num(b)) < 0.005
+        const moneyChanged =
+          wasLines.length !== computed.items.length ||
+          wasLines.some((w, k) => ['total_amount', 'mkg_amount', 'stone_amount', 'diamond_amount', 'hallmark_charges', 'net_wt', 'qty']
+            .some(f => !same(w[f], computed.items[k][f]))) ||
+          ['bill_amount', 'gst_amount', 'total_amount', 'amount_received'].some(f => !same(was[f], t[f])) ||
+          !!was.weightwise !== !!t.weightwise ||
+          (nowPay.length > 0 && (nowPay.length !== wasPay.length ||
+            nowPay.some((pm, k) => (pm.mode || 'Cash') !== wasPay[k].mode || !same(pm.amount, wasPay[k].amount))))
+        if (moneyChanged) {
+          throw new Error('This bill has returns against it, so its amounts and payments can no longer change. ' +
+            'Remove the returns first if the bill really needs correcting.')
+        }
+      }
       // Whatever is still open has to sit on somebody's khata — a short payment
       // typed on a walk-in bill, a credit bill with no customer, or an exchange
       // that leaves the shop owing a customer it cannot name. Same rule as an
@@ -4620,29 +4643,57 @@ const saleReturn = {
         const used = new Set()
         const previous = db.prepare(`SELECT ri.* FROM sale_return_item ri JOIN sale_return r ON r.id = ri.return_id
           WHERE r.against_sale_id = ? AND r.id != ?`).all(h.against_sale_id, h.id || 0)
-        if (previous.some(r => soldLines.filter(s => r.tag_stock_id ? s.tag_stock_id === r.tag_stock_id : !s.tag_stock_id &&
-          (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)).length !== 1)) {
+        // Which sold line a return row belongs to: the stored line number when the
+        // return recorded one (lets two lines of the same item at different prices
+        // come back separately), else the old identity match (tag, item, name).
+        const byIdentity = (r, s) => r.tag_stock_id ? s.tag_stock_id === r.tag_stock_id : !s.tag_stock_id &&
+          (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)
+        const soldFor = (r) => num(r.sale_line_no) > 0
+          ? soldLines.filter(s => s.line_no === num(r.sale_line_no))
+          : soldLines.filter(s => byIdentity(r, s))
+        if (previous.some(r => soldFor(r).length !== 1)) {
           throw new Error('The original bill lines have changed; check the bill before returning it.')
         }
+        // How the bill was priced and settled: the basis every credit is cut from.
+        const billMaking = num(soldBill.making_amount)
+        const makingOff = Math.min(billMaking,
+          num(soldBill.making_discount) + billMaking * num(soldBill.making_disc_pct) / 100)
+        const makingKeep = billMaking > 0 ? (billMaking - makingOff) / billMaking : 0
+        const restBase = num(soldBill.bill_amount) - makingOff
+        const restKeep = restBase > 0
+          ? Math.max(0, restBase - num(soldBill.bill_discount) - num(soldBill.loyalty_discount)) / restBase : 0
+        // Weightwise: per metal, the part of the fine sold that was settled in cash.
+        const settled = new Map(db.prepare(`SELECT * FROM sale_metal WHERE sale_id = ?`).all(h.against_sale_id)
+          .map(m => [m.metal || 'Gold', m]))
+
         lines.forEach((l, i) => {
           if (num(l.qty) < 0 || num(l.net_wt) < 0 || num(l.gross_wt) < 0 || (l.tag && !l.tag_stock_id)) {
             throw new Error(`Line ${i + 1}: check the quantity and tag on the original bill.`)
           }
-          const candidates = soldLines.filter(s => l.tag_stock_id
-            ? s.tag_stock_id === l.tag_stock_id
-            : !s.tag_stock_id && (l.item_id != null ? s.item_id === l.item_id : !s.item_id && s.item_name === l.item_name))
+          const candidates = num(l.sale_line_no) > 0
+            ? soldLines.filter(s => s.line_no === num(l.sale_line_no) &&
+                (!l.tag_stock_id || s.tag_stock_id === l.tag_stock_id))
+            : soldLines.filter(s => byIdentity(l, s))
           if (candidates.length !== 1 || used.has(candidates[0]?.id)) {
-            throw new Error(`Line ${i + 1}: cannot match this item to one line on the original bill.`)
+            throw new Error(`Line ${i + 1}: cannot match this item to one line on the original bill — pick the line from the bill.`)
           }
           const sold = candidates[0]
           used.add(sold.id)
-          // A tagged piece is indivisible: it comes back whole, at the weights it
-          // was sold at, whatever the screen sent.
+          // Identity comes from the sold line, never from what the screen sent.
+          Object.assign(l, { tag: sold.tag || '', tag_stock_id: sold.tag_stock_id || null,
+            item_id: sold.item_id, item_name: sold.item_name, sale_line_no: sold.line_no })
+          // A tagged piece is indivisible: it comes back whole, at its sold weights.
           if (l.tag_stock_id) {
             if (num(l.net_wt) > 0 && Math.abs(num(l.net_wt) - num(sold.net_wt)) > 0.0005) {
               throw new Error(`Line ${i + 1}: a tagged piece comes back whole — ${num(sold.net_wt)} g, as sold.`)
             }
             Object.assign(l, { qty: num(sold.qty), gross_wt: num(sold.gross_wt), stone_wt: num(sold.stone_wt), net_wt: num(sold.net_wt) })
+          } else if (num(sold.net_wt) > 0 && num(l.net_wt) > 0) {
+            // Part of a loose line: gross and stone follow the sold line's own
+            // proportions, so the grams booked back are physically consistent.
+            const k = num(l.net_wt) / num(sold.net_wt)
+            l.gross_wt = calc.r3(num(sold.gross_wt) * k)
+            l.stone_wt = calc.r3(num(sold.stone_wt) * k)
           }
           if (!(num(l.qty) > 0) && !(num(l.net_wt) > 0)) {
             throw new Error(`Line ${i + 1}: enter the quantity or weight coming back.`)
@@ -4664,39 +4715,58 @@ const saleReturn = {
           }
           const qty = Math.max(0, num(l.qty)), weight = Math.max(0, num(l.net_wt))
           const soldQty = num(sold.qty), soldWeight = num(sold.net_wt)
-          const prior = previous.filter(r => l.tag_stock_id ? r.tag_stock_id === l.tag_stock_id : !r.tag_stock_id &&
-            (l.item_id != null ? r.item_id === l.item_id : !r.item_id && r.item_name === l.item_name))
+          const prior = previous.filter(r => { const f = soldFor(r); return f.length === 1 && f[0].id === sold.id })
           // A stored return no longer matching the current line can follow a sale
           // edit, which recreates sale_item rows. Refuse rather than guess.
           if (prior.some(r => num(r.rate_per_gm) > num(sold.rate_per_gm) + 0.000001 ||
               num(r.qty) > soldQty + 0.000001 || num(r.net_wt) > soldWeight + 0.0005)) {
             throw new Error(`Line ${i + 1}: the original bill line has changed; check the bill before returning it.`)
           }
-          if (num(l.gross_wt) + prior.reduce((n, r) => n + num(r.gross_wt), 0) > num(sold.gross_wt) + 0.0005 || num(l.final_wt) + prior.reduce((n, r) => n + num(r.final_wt), 0) > calc.fineWeight(sold.net_wt, sold.purity) + 0.0005) throw new Error(`Line ${i + 1}: the weight exceeds what remains from the bill.`)
-          if (qty + prior.reduce((n, r) => n + num(r.qty), 0) > soldQty + 0.000001 ||
-              weight + prior.reduce((n, r) => n + num(r.net_wt), 0) > soldWeight + 0.0005) {
+          const sumPrior = (f) => prior.reduce((n, r) => n + num(r[f]), 0)
+          if (num(l.gross_wt) + sumPrior('gross_wt') > num(sold.gross_wt) + 0.0005 ||
+              num(l.final_wt) + sumPrior('final_wt') > calc.fineWeight(sold.net_wt, sold.purity) + 0.0005) {
+            throw new Error(`Line ${i + 1}: the weight exceeds what remains from the bill.`)
+          }
+          if (qty + sumPrior('qty') > soldQty + 0.000001 || weight + sumPrior('net_wt') > soldWeight + 0.0005) {
             throw new Error(`Line ${i + 1}: the quantity or weight exceeds what remains from the bill.`)
           }
-          // ── Value: from the stored sale line, never from what the screen typed ──
-          // The returned share of the line's goods, stone, diamond and making, at
-          // the bill's own discount ratio. A weightwise bill settles the metal in
-          // grams, so its metal comes back as fine weight on the khata (posted
-          // below) and only the rupee components are credited. The hallmark
-          // charge is not credited (existing shop policy).
-          const fraction = soldWeight > 0 ? weight / soldWeight : soldQty > 0 ? qty / soldQty : 0
-          const ratio = num(soldBill.bill_amount) > 0
-            ? Math.max(0, num(soldBill.bill_amount) - num(soldBill.bill_discount) -
-                num(soldBill.making_discount) - num(soldBill.loyalty_discount)) / num(soldBill.bill_amount)
-            : 0
-          const goodsBase = (soldBill.weightwise ? 0 : num(sold.total_amount)) +
-            num(sold.stone_amount) + num(sold.diamond_amount)
-          l.total_amount = calc.r2(goodsBase * fraction * ratio)
-          l.mkg_amount = calc.r2(num(sold.mkg_amount) * fraction * ratio)
+
+          // Value: from the stored sale line, never from what the screen typed.
+          // Each component is credited for the share of the line now returned,
+          // computed CUMULATIVELY (all returns of this line so far, less what was
+          // already credited) so rounding never gives back more than was charged.
+          // Making carries the making discount; every component carries the
+          // bill-wide and loyalty discounts in proportion. Hallmark is not
+          // credited (existing shop policy).
+          const share = (w, q) => soldWeight > 0 ? w / soldWeight : soldQty > 0 ? q / soldQty : 0
+          const cumShare = Math.min(1, share(weight + sumPrior('net_wt'), qty + sumPrior('qty')))
+          // Weightwise: metal priced in grams. Only the part settled in cash comes
+          // back in rupees; the rest goes back as fine on the khata.
+          let goodsBase = num(sold.stone_amount) + num(sold.diamond_amount)
+          let cashFineLine = 0
+          if (!soldBill.weightwise || l.is_loose) {
+            goodsBase += num(sold.total_amount)
+          } else {
+            const m = settled.get(l.metal || 'Gold')
+            const lineFine = calc.fineWeight(soldWeight, sold.purity)
+            if (m && num(m.fine_sold) > 0 && num(m.balance_wt) > 0) {
+              const part = lineFine / num(m.fine_sold)
+              cashFineLine = num(m.balance_wt) * part
+              goodsBase += num(m.amount) * part
+            }
+          }
+          const goodsCum = calc.r2(goodsBase * cumShare * restKeep)
+          const makingCum = calc.r2(num(sold.mkg_amount) * cumShare * makingKeep * restKeep)
+          l.total_amount = calc.r2(Math.max(0, goodsCum - sumPrior('total_amount')))
+          l.mkg_amount = calc.r2(Math.max(0, makingCum - sumPrior('mkg_amount')))
+          // Fine credited back to the customer's metal khata: the returned fine,
+          // less the grams of it already paid for in cash.
+          l.khata_fine = calc.r3(Math.max(0, num(l.final_wt) - cashFineLine * share(weight, qty)))
           l.rate_per_gm = num(sold.rate_per_gm)
           l.mkg_per_gm = num(sold.mkg_per_gm)
         })
-        // GST at the original bill's rate on the cumulative returned value, so
-        // the returns of one bill can never give back more tax than it charged.
+        // GST at the original bill's rate on the cumulative returned value, so the
+        // returns of one bill can never give back more tax than it charged.
         const priorRet = db.prepare(`SELECT COALESCE(SUM(bill_amount),0) taxable, COALESCE(SUM(gst_amount),0) gst,
           COALESCE(SUM(refund_amount),0) refunded FROM sale_return WHERE against_sale_id = ? AND id != ?`)
           .get(h.against_sale_id, h.id || 0)
@@ -4704,12 +4774,18 @@ const saleReturn = {
         const billGst = num(soldBill.gst_amount)
         const gstPct = soldBill.gst_not_required ? 0 : num(soldBill.gst_pct)
         const gstSoFar = Math.min(billGst, calc.r2((num(priorRet.taxable) + thisTaxable) * gstPct / 100))
+        // Cash back only out of the CASH that came in on this bill (the cash legs
+        // of a split payment, or the whole receipt on a cash bill), less earlier
+        // refunds — a refund leaves the cash drawer. UPI/card money and old-gold
+        // or scheme settlement stay on the khata as credit.
+        const legs = db.prepare(`SELECT mode, amount FROM sale_payment WHERE sale_id = ?`).all(h.against_sale_id)
+        const cashIn = legs.length
+          ? legs.filter(g => CASH_MODES.has(g.mode ?? '')).reduce((n, g) => n + num(g.amount), 0)
+          : (CASH_MODES.has(soldBill.payment_mode ?? '') ? num(soldBill.amount_received) : 0)
         linkedQuote = {
           gst_pct: gstPct,
           gst_amount: calc.r2(Math.max(0, gstSoFar - num(priorRet.gst))),
-          // Cash back only out of cash that came in on this bill, less earlier
-          // refunds; the rest of the credit stays on the customer's khata.
-          paid: calc.r2(Math.max(0, num(soldBill.amount_received) - num(priorRet.refunded))),
+          paid: calc.r2(Math.max(0, cashIn - num(priorRet.refunded))),
         }
       } else if (lines.some(l => l.tag_stock_id || l.tag)) {
         throw new Error('Select the original bill for this tagged piece.')
@@ -4802,10 +4878,10 @@ const saleReturn = {
       const insItem = db.prepare(
         `INSERT INTO sale_return_item (return_id, line_no, tag, tag_stock_id, item_id,
          item_name, qty, gross_wt, stone_wt, net_wt, purity, final_wt, rate_per_gm,
-         mkg_per_gm, mkg_amount, total_amount, purchase_id)
+         mkg_per_gm, mkg_amount, total_amount, purchase_id, sale_line_no)
          VALUES (@return_id,@line_no,@tag,@tag_stock_id,@item_id,@item_name,@qty,@gross_wt,
          @stone_wt,@net_wt,@purity,@final_wt,@rate_per_gm,@mkg_per_gm,@mkg_amount,@total_amount,
-         @purchase_id)`
+         @purchase_id,@sale_line_no)`
       )
       let fineBack = 0
       // Untagged metal coming back goes back on the purchase its sale line was
@@ -4815,7 +4891,7 @@ const saleReturn = {
         insItem.run({
           tag: '', tag_stock_id: null, item_id: null, item_name: '', qty: 0,
           gross_wt: 0, stone_wt: 0, purity: 0, rate_per_gm: 0, mkg_per_gm: 0,
-          ...l, return_id: id, line_no: i + 1, purchase_id,
+          ...l, return_id: id, line_no: i + 1, purchase_id, sale_line_no: num(l.sale_line_no) || null,
         })
         // A tagged piece coming back becomes sellable again — but only a piece
         // that is out with a customer. One already on the shelf (never sold, or
@@ -4889,10 +4965,18 @@ const saleReturn = {
           `INSERT INTO metal_entry (entry_date, party_id, metal, doc_type, doc_id, doc_no,
            particulars, fine_in, fine_out) VALUES (?,?,?,'SALERET',?,?,?,?,0)`
         )
-        for (const m of retByMetal.values()) {
-          if (calc.r3(m.fine) <= 0) continue
-          insMetalRet.run(row.return_date, row.party_id, m.metal, id, return_no,
-            'Sales Return', calc.r3(m.fine))
+        // The khata gets back the fine the customer had not already paid for in
+        // cash (a weightwise bill's cash-settled grams come back in rupees).
+        const khataByMetal = new Map()
+        for (const l of lines) {
+          if (l.is_loose) continue
+          const k = l.metal || 'Gold'
+          khataByMetal.set(k, (khataByMetal.get(k) || 0) + num(l.khata_fine ?? l.final_wt))
+        }
+        for (const [metal, fine] of khataByMetal) {
+          if (calc.r3(fine) <= 0) continue
+          insMetalRet.run(row.return_date, row.party_id, metal, id, return_no,
+            'Sales Return', calc.r3(fine))
         }
       }
       if (refund_amount > 0) {

@@ -258,6 +258,9 @@ function migrate() {
     if (!columns(table).includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`)
   }
   addCol('sale', 'client_key', 'TEXT')
+  // Which original bill line a sales-return row came from (stable line number;
+  // sale_item ids change when a bill is re-saved). NULL on older returns.
+  addCol('sale_return_item', 'sale_line_no', 'INTEGER')
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS sale_client_key_unique ON sale(client_key) WHERE client_key IS NOT NULL`)
   // Making charged as a percentage of the metal value. Existing rows get 0, so a
   // bill priced per gram of making is unaffected.
