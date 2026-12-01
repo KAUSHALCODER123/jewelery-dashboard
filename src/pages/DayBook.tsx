@@ -20,7 +20,10 @@ export default function DayBook() {
     const rows: any[][] = [
       ['Sales', money(d.sales.cash), money(d.sales.credit)],
       ['Purchases', money(d.purchases.cash), money(d.purchases.credit)],
-      ['Sales Returns / Credit Notes', money(d.sales_return?.refunded || 0), money(d.sales_return?.amt || 0)],
+      ['Sales Returns / Credit Notes', money(d.sales_return?.refunded_cash ?? d.sales_return?.refunded ?? 0), money(d.sales_return?.amt || 0)],
+      ...(Number(d.sales_return?.refunded_bank || 0) > 0
+        ? [['Sales Returns — Bank / UPI Refund', '', money(d.sales_return.refunded_bank)]]
+        : []),
       ['Purchase Returns / Debit Notes', money(d.purchase_return?.received || 0), money(d.purchase_return?.amt || 0)],
       ['Metal Settlements', '', money(d.settlements?.amt || 0)],
       ['Old Gold Purchase (URD)', '', money(d.sales.urd)],
@@ -87,7 +90,16 @@ export default function DayBook() {
                   <tbody>
                     <tr><td>Total Sales</td><td className="r num">{money(d.sales.cash)}</td><td className="r num">{money(d.sales.credit)}</td></tr>
                     <tr><td>Total Purchase</td><td className="r num">{money(d.purchases.cash)}</td><td className="r num">{money(d.purchases.credit)}</td></tr>
-                    <tr><td>Sales Returns / Credit Notes</td><td className="r num">{money(d.sales_return?.refunded || 0)}</td><td className="r num">{money(d.sales_return?.amt || 0)}</td></tr>
+                    <tr>
+                      <td>
+                        Sales Returns / Credit Notes
+                        {Number(d.sales_return?.refunded_bank || 0) > 0 && (
+                          <div className="small muted">Bank / UPI refund: ₹{money(d.sales_return.refunded_bank)}</div>
+                        )}
+                      </td>
+                      <td className="r num">{money(d.sales_return?.refunded_cash ?? d.sales_return?.refunded ?? 0)}</td>
+                      <td className="r num">{money(d.sales_return?.amt || 0)}</td>
+                    </tr>
                     <tr><td>Purchase Returns / Debit Notes</td><td className="r num">{money(d.purchase_return?.received || 0)}</td><td className="r num">{money(d.purchase_return?.amt || 0)}</td></tr>
                     <tr><td>Metal Settlements</td><td className="r num">—</td><td className="r num">{money(d.settlements?.amt || 0)}</td></tr>
                     <tr><td>Old Gold Purchase (URD)</td><td className="r num">—</td><td className="r num">{money(d.sales.urd)}</td></tr>

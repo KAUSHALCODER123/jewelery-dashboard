@@ -1641,11 +1641,12 @@ function postItemStock(db, e) {
 /** A counted lot has no barcode, but it is still real Gold/Silver/Platinum stock. */
 function postCountedMetalStock(db, e) {
   if (!isCountedMetalItem(db, e.item_id)) return
+  const fine = e.counted_fine != null ? num(e.counted_fine) : calc.fineWeight(num(e.net_wt), num(e.purity))
   db.prepare(
     `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no,
      direction, is_tagged, entry_date) VALUES (?,?,?,?,?,?,?, ?,1,?)`
   ).run(itemMetal(db, e.item_id), num(e.gross_wt), num(e.net_wt),
-    calc.fineWeight(num(e.net_wt), num(e.purity)), e.doc_type, e.doc_id || null,
+    fine, e.doc_type, e.doc_id || null,
     e.doc_no || '', e.direction, e.entry_date || today())
 }
 
@@ -2037,7 +2038,11 @@ const sale = {
     head.items = db
       .prepare(`SELECT * FROM sale_item WHERE sale_id = ? ORDER BY line_no`)
       .all(id)
-      .map((l) => ({ ...l, is_loose: isNonMetalLooseItem(db, l.item_id) ? 1 : 0 }))
+      .map((l) => ({
+        ...l,
+        is_loose: isNonMetalLooseItem(db, l.item_id) ? 1 : 0,
+        is_counted_metal: isCountedMetalItem(db, l.item_id) ? 1 : 0,
+      }))
     head.urds = db
       .prepare(`SELECT * FROM sale_urd WHERE sale_id = ? ORDER BY line_no`)
       .all(id)
@@ -4517,7 +4522,7 @@ function purchaseReturnLine(l, metal) {
       mkg_amount: calc.r2(Math.max(0, num(l.mkg_amount))),
     }
   }
-  const fine = calc.fineWeight(net, l.purity)
+  const fine = l.counted_fine != null ? num(l.counted_fine) : calc.fineWeight(net, l.purity)
   const touch = Math.max(0, num(l.purity)) + Math.max(0, num(l.wastage_pct))
   const fine_plus_wastage = calc.r3(net * touch / 100)
   const qtyWise = num(l.qty) > 0 && net === 0
@@ -4596,6 +4601,10 @@ const saleReturn = {
     const db = get()
     const head = db.prepare(`SELECT * FROM sale_return WHERE id = ?`).get(id)
     if (!head) return null
+    if (num(head.refund_cash) === 0 && num(head.refund_bank) === 0 && num(head.refund_amount) > 0) {
+      head.refund_cash = head.refund_mode === 'Bank' ? 0 : calc.r2(head.refund_amount)
+      head.refund_bank = head.refund_mode === 'Bank' ? calc.r2(head.refund_amount) : 0
+    }
     head.items = db
       .prepare(`SELECT * FROM sale_return_item WHERE return_id = ? ORDER BY line_no`).all(id)
     return head
@@ -4618,6 +4627,9 @@ const saleReturn = {
       if (!h.against_sale_id) unlinkedActor = require('./auth.cjs').session.require('edit_saved')
       if ((p.items || []).some(r => num(r.qty) < 0 || num(r.net_wt) < 0 || num(r.gross_wt) < 0 || num(r.stone_wt) < 0)) {
         throw new Error('Quantities and weights on a return cannot be negative.')
+      }
+      if (num(h.refund_cash) < 0 || num(h.refund_bank) < 0 || num(h.refund_amount) < 0) {
+        throw new Error('Refund amounts cannot be negative.')
       }
       const lines = (p.items || []).map(returnLine)
         .map((l) => {
@@ -4690,23 +4702,41 @@ const saleReturn = {
           // Identity comes from the sold line, never from what the screen sent.
           Object.assign(l, { tag: sold.tag || '', tag_stock_id: sold.tag_stock_id || null,
             item_id: sold.item_id, item_name: sold.item_name, sale_line_no: sold.line_no })
+          const soldQty = num(sold.qty), soldWeight = num(sold.net_wt)
+          const prior = previous.filter(r => { const f = soldFor(r); return f.length === 1 && f[0].id === sold.id })
+          // A stored return no longer matching the current line can follow a sale
+          // edit, which recreates sale_item rows. Refuse rather than guess.
+          if (prior.some(r => num(r.rate_per_gm) > num(sold.rate_per_gm) + 0.000001 ||
+              num(r.qty) > soldQty + 0.000001 || num(r.net_wt) > soldWeight + 0.0005)) {
+            throw new Error(`Line ${i + 1}: the original bill line has changed; check the bill before returning it.`)
+          }
+          const sumPrior = (f) => prior.reduce((n, r) => n + num(r[f]), 0)
+          const isCounted = num(sold.qty) > 0 && num(sold.net_wt) > 0 && isCountedMetalItem(db, sold.item_id)
           // A tagged piece is indivisible: it comes back whole, at its sold weights.
+          let countedFine = null
           if (l.tag_stock_id) {
             if (num(l.net_wt) > 0 && Math.abs(num(l.net_wt) - num(sold.net_wt)) > 0.0005) {
               throw new Error(`Line ${i + 1}: a tagged piece comes back whole — ${num(sold.net_wt)} g, as sold.`)
             }
             Object.assign(l, { qty: num(sold.qty), gross_wt: num(sold.gross_wt), stone_wt: num(sold.stone_wt), net_wt: num(sold.net_wt) })
-          } else if (num(sold.qty) > 0 && num(sold.net_wt) > 0 && isCountedMetalItem(db, sold.item_id)) {
-            // Counted pieces (coins, bars) come back by count; their weight is
-            // the sold weight per piece times the count, never typed separately.
+          } else if (isCounted) {
+            // Counted pieces (coins, bars) come back by whole count; weights and
+            // fine are allocated cumulatively against the sold line so successive
+            // partial returns conserve piece count and fine weight exactly.
             const pieces = num(l.qty)
             if (!(pieces > 0) || Math.abs(pieces - Math.round(pieces)) > 1e-9) {
               throw new Error(`Line ${i + 1}: enter how many pieces are coming back (whole pieces).`)
             }
-            const k = pieces / num(sold.qty)
-            l.net_wt = calc.r3(num(sold.net_wt) * k)
-            l.gross_wt = calc.r3(num(sold.gross_wt) * k)
-            l.stone_wt = calc.r3(num(sold.stone_wt) * k)
+            const cumPieces = pieces + sumPrior('qty')
+            if (cumPieces > soldQty + 0.000001) {
+              throw new Error(`Line ${i + 1}: the quantity or weight exceeds what remains from the bill.`)
+            }
+            const k = cumPieces / soldQty
+            const soldFine = calc.fineWeight(sold.net_wt, sold.purity)
+            l.gross_wt = calc.r3(Math.max(0, calc.r3(num(sold.gross_wt) * k) - sumPrior('gross_wt')))
+            l.stone_wt = calc.r3(Math.max(0, calc.r3(num(sold.stone_wt) * k) - sumPrior('stone_wt')))
+            l.net_wt = calc.r3(Math.max(0, calc.r3(num(sold.net_wt) * k) - sumPrior('net_wt')))
+            countedFine = calc.r3(Math.max(0, calc.r3(soldFine * k) - sumPrior('final_wt')))
           } else if (num(sold.net_wt) > 0 && num(l.net_wt) > 0) {
             // Part of a loose line: gross and stone follow the sold line's own
             // proportions, so the grams booked back are physically consistent.
@@ -4722,7 +4752,7 @@ const saleReturn = {
           l.is_loose = isNonMetalLooseItem(db, sold.item_id) ? 1 : 0
           l.is_counted_metal = isCountedMetalItem(db, sold.item_id) ? 1 : 0
           l.metal = l.is_loose ? '' : itemMetal(db, sold.item_id)
-          l.final_wt = l.is_loose ? 0 : calc.fineWeight(l.net_wt, l.purity)
+          l.final_wt = l.is_loose ? 0 : (countedFine != null ? countedFine : calc.fineWeight(l.net_wt, l.purity))
           l.purchase_id = sold.purchase_id
           if (l.tag_stock_id) {
             const tag = db.prepare(`SELECT status, sold_doc FROM tag_stock WHERE id = ?`).get(l.tag_stock_id)
@@ -4733,15 +4763,6 @@ const saleReturn = {
             }
           }
           const qty = Math.max(0, num(l.qty)), weight = Math.max(0, num(l.net_wt))
-          const soldQty = num(sold.qty), soldWeight = num(sold.net_wt)
-          const prior = previous.filter(r => { const f = soldFor(r); return f.length === 1 && f[0].id === sold.id })
-          // A stored return no longer matching the current line can follow a sale
-          // edit, which recreates sale_item rows. Refuse rather than guess.
-          if (prior.some(r => num(r.rate_per_gm) > num(sold.rate_per_gm) + 0.000001 ||
-              num(r.qty) > soldQty + 0.000001 || num(r.net_wt) > soldWeight + 0.0005)) {
-            throw new Error(`Line ${i + 1}: the original bill line has changed; check the bill before returning it.`)
-          }
-          const sumPrior = (f) => prior.reduce((n, r) => n + num(r[f]), 0)
           if (num(l.gross_wt) + sumPrior('gross_wt') > num(sold.gross_wt) + 0.0005 ||
               num(l.final_wt) + sumPrior('final_wt') > calc.fineWeight(sold.net_wt, sold.purity) + 0.0005) {
             throw new Error(`Line ${i + 1}: the weight exceeds what remains from the bill.`)
@@ -4757,7 +4778,9 @@ const saleReturn = {
           // Making carries the making discount; every component carries the
           // bill-wide and loyalty discounts in proportion. Hallmark is not
           // credited (existing shop policy).
-          const share = (w, q) => soldWeight > 0 ? w / soldWeight : soldQty > 0 ? q / soldQty : 0
+          const share = (w, q) => isCounted
+            ? (soldQty > 0 ? q / soldQty : 0)
+            : (soldWeight > 0 ? w / soldWeight : soldQty > 0 ? q / soldQty : 0)
           const cumShare = Math.min(1, share(weight + sumPrior('net_wt'), qty + sumPrior('qty')))
           // Weightwise: metal priced in grams. Only the part settled in cash comes
           // back in rupees; the rest goes back as fine on the khata.
@@ -4787,8 +4810,10 @@ const saleReturn = {
         // GST at the original bill's rate on the cumulative returned value, so the
         // returns of one bill can never give back more tax than it charged.
         const priorRet = db.prepare(`SELECT COALESCE(SUM(bill_amount),0) taxable, COALESCE(SUM(gst_amount),0) gst,
-          COALESCE(SUM(CASE WHEN COALESCE(refund_mode,'Cash')='Cash' THEN refund_amount ELSE 0 END),0) refunded,
-          COALESCE(SUM(CASE WHEN refund_mode='Bank' THEN refund_amount ELSE 0 END),0) refunded_bank
+          COALESCE(SUM(CASE WHEN COALESCE(refund_cash,0)+COALESCE(refund_bank,0) > 0 THEN COALESCE(refund_cash,0)
+                            WHEN COALESCE(refund_mode,'Cash')='Cash' THEN refund_amount ELSE 0 END),0) refunded,
+          COALESCE(SUM(CASE WHEN COALESCE(refund_cash,0)+COALESCE(refund_bank,0) > 0 THEN COALESCE(refund_bank,0)
+                            WHEN refund_mode='Bank' THEN refund_amount ELSE 0 END),0) refunded_bank
           FROM sale_return WHERE against_sale_id = ? AND id != ?`)
           .get(h.against_sale_id, h.id || 0)
         // Per-line rounding across several lines can add up to more than the bill
@@ -4842,19 +4867,30 @@ const saleReturn = {
       const gst_pct = linkedQuote ? linkedQuote.gst_pct : num(h.gst_pct)
       const gst_amount = linkedQuote ? linkedQuote.gst_amount : calc.r2(bill_amount * (gst_pct / 100))
       const total_amount = calc.r2(bill_amount + gst_amount)
-      // A refund goes back the way the money came in: Cash out of the drawer, or
-      // Bank (UPI/card/NEFT) back to the customer. Each is capped by what came in
-      // that way on the original bill, less earlier refunds of the same kind.
-      const refund_mode = h.refund_mode === 'Bank' ? 'Bank' : 'Cash'
+      // A refund goes back the way the money came in: Cash out of the drawer,
+      // Bank (UPI/card/NEFT) back to the customer, or both legs on a split bill.
+      const hasLegs = (h.refund_cash !== undefined && h.refund_cash !== null && h.refund_cash !== '') ||
+        (h.refund_bank !== undefined && h.refund_bank !== null && h.refund_bank !== '')
+      let refund_cash, refund_bank, refund_amount, refund_mode
+      if (hasLegs) {
+        refund_cash = calc.r2(Math.max(0, num(h.refund_cash)))
+        refund_bank = calc.r2(Math.max(0, num(h.refund_bank)))
+        refund_amount = calc.r2(refund_cash + refund_bank)
+        refund_mode = refund_cash > 0 && refund_bank > 0 ? 'Split' : refund_bank > 0 ? 'Bank' : 'Cash'
+      } else {
+        refund_mode = h.refund_mode === 'Bank' ? 'Bank' : 'Cash'
+        refund_amount = calc.r2(Math.max(0, num(h.refund_amount)))
+        refund_cash = refund_mode === 'Cash' ? refund_amount : 0
+        refund_bank = refund_mode === 'Bank' ? refund_amount : 0
+      }
       const max_refund_cash = linkedQuote ? Math.min(total_amount, linkedQuote.paid) : total_amount
       const max_refund_bank = linkedQuote ? Math.min(total_amount, linkedQuote.paid_bank) : total_amount
       const max_refund = refund_mode === 'Bank' ? max_refund_bank : max_refund_cash
-      const refund_amount = Math.max(0, num(h.refund_amount))
       if (p.quoteOnly) {
         return {
           lines: lines.map(l => ({ sale_item_id: l.sale_item_id ?? null, tag_stock_id: l.tag_stock_id ?? null,
-            item_name: l.item_name, qty: num(l.qty), gross_wt: num(l.gross_wt), net_wt: num(l.net_wt),
-            purity: num(l.purity), fine_wt: num(l.final_wt), rate_per_gm: num(l.rate_per_gm),
+            item_name: l.item_name, qty: num(l.qty), gross_wt: num(l.gross_wt), stone_wt: num(l.stone_wt),
+            net_wt: num(l.net_wt), purity: num(l.purity), fine_wt: num(l.final_wt), rate_per_gm: num(l.rate_per_gm),
             goods: num(l.total_amount), making: num(l.mkg_amount) })),
           goods_amount, making_amount, bill_amount, gst_pct, gst_amount, total_amount, max_refund,
           max_refund_cash, max_refund_bank, refund_mode,
@@ -4862,13 +4898,21 @@ const saleReturn = {
           hallmark_credited: false,
         }
       }
-      if (refund_amount > max_refund + 0.005) {
-        throw new Error(max_refund < total_amount - 0.005
-          ? `The ${refund_mode === 'Bank' ? 'bank/UPI' : 'cash'} refund cannot be more than ₹${max_refund.toFixed(2)} — what was received that way on this bill. The rest stays on the customer's khata.`
+      if (refund_cash > max_refund_cash + 0.005) {
+        throw new Error(max_refund_cash < total_amount - 0.005
+          ? `The cash refund cannot be more than ₹${max_refund_cash.toFixed(2)} — what was received that way on this bill. The rest stays on the customer's khata.`
           : 'The cash refund cannot be more than the return credit.')
       }
+      if (refund_bank > max_refund_bank + 0.005) {
+        throw new Error(max_refund_bank < total_amount - 0.005
+          ? `The bank/UPI refund cannot be more than ₹${max_refund_bank.toFixed(2)} — what was received that way on this bill. The rest stays on the customer's khata.`
+          : 'The bank/UPI refund cannot be more than the return credit.')
+      }
+      if (refund_amount > total_amount + 0.005) {
+        throw new Error('The total refund cannot be more than the return credit.')
+      }
       // With no customer there is no khata to hold a credit note, so whatever is
-      // not refunded in cash would drop out of the books altogether.
+      // not refunded would drop out of the books altogether.
       if (!h.party_id && Math.abs(total_amount - refund_amount) >= 0.005) {
         throw new Error(
           `This return is worth ₹${total_amount.toFixed(2)}. Select the customer to credit it ` +
@@ -4904,7 +4948,7 @@ const saleReturn = {
         ...h, prefix: h.prefix || 'SR', return_no,
         return_date: h.return_date || today(),
         goods_amount, making_amount, gst_pct, gst_amount, bill_amount,
-        total_amount, refund_amount, refund_mode,
+        total_amount, refund_amount, refund_mode, refund_cash, refund_bank,
       }
 
       if (id) {
@@ -4914,17 +4958,19 @@ const saleReturn = {
            against_bill_no=@against_bill_no, reason=@reason, goods_amount=@goods_amount,
            making_amount=@making_amount, gst_pct=@gst_pct, gst_amount=@gst_amount,
            bill_amount=@bill_amount, total_amount=@total_amount, refund_amount=@refund_amount,
-           refund_mode=@refund_mode
+           refund_mode=@refund_mode, refund_cash=@refund_cash, refund_bank=@refund_bank
            WHERE id=@id`
         ).run(row)
       } else {
         id = db.prepare(
           `INSERT INTO sale_return (prefix, return_no, manual_no, return_date, party_id,
            party_name, against_sale_id, against_bill_no, reason, goods_amount, making_amount,
-           gst_pct, gst_amount, bill_amount, total_amount, refund_amount, refund_mode)
+           gst_pct, gst_amount, bill_amount, total_amount, refund_amount, refund_mode,
+           refund_cash, refund_bank)
            VALUES (@prefix,@return_no,@manual_no,@return_date,@party_id,@party_name,
            @against_sale_id,@against_bill_no,@reason,@goods_amount,@making_amount,
-           @gst_pct,@gst_amount,@bill_amount,@total_amount,@refund_amount,@refund_mode)`
+           @gst_pct,@gst_amount,@bill_amount,@total_amount,@refund_amount,@refund_mode,
+           @refund_cash,@refund_bank)`
         ).run(row).lastInsertRowid
       }
 
@@ -5007,10 +5053,16 @@ const saleReturn = {
             particulars: 'Sales Return', credit: total_amount,
           })
         }
-        if (refund_amount > 0) {
+        if (refund_cash > 0) {
           postLedger(db, {
             entry_date: row.return_date, party_id: row.party_id, doc_type: 'SALERET',
-            doc_id: id, doc_no: return_no, particulars: refund_mode === 'Bank' ? 'Bank Account' : 'Cash Account', debit: refund_amount,
+            doc_id: id, doc_no: return_no, particulars: 'Cash Account', debit: refund_cash,
+          })
+        }
+        if (refund_bank > 0) {
+          postLedger(db, {
+            entry_date: row.return_date, party_id: row.party_id, doc_type: 'SALERET',
+            doc_id: id, doc_no: return_no, particulars: 'Bank Account', debit: refund_bank,
           })
         }
         // Metal: they handed it back — one row per metal.
@@ -5032,11 +5084,18 @@ const saleReturn = {
             'Sales Return', calc.r3(fine))
         }
       }
-      if (refund_amount > 0) {
+      if (refund_cash > 0) {
         postLedger(db, {
-          entry_date: row.return_date, account_id: accountIdByName(db, refund_mode === 'Bank' ? 'Bank Account' : 'Cash Account'),
+          entry_date: row.return_date, account_id: accountIdByName(db, 'Cash Account'),
           doc_type: 'SALERET', doc_id: id, doc_no: return_no,
-          particulars: row.party_name || 'Sales Return', credit: refund_amount,
+          particulars: row.party_name || 'Sales Return', credit: refund_cash,
+        })
+      }
+      if (refund_bank > 0) {
+        postLedger(db, {
+          entry_date: row.return_date, account_id: accountIdByName(db, 'Bank Account'),
+          doc_type: 'SALERET', doc_id: id, doc_no: return_no,
+          particulars: row.party_name || 'Sales Return', credit: refund_bank,
         })
       }
 
@@ -5097,10 +5156,71 @@ const purchaseReturn = {
     const db = get()
     const tx = db.transaction(() => {
       const h = p.head || {}
-      const lines = (p.items || [])
-        .map((l) => ({ ...l, is_loose: isNonMetalLooseItem(db, l.item_id) ? 1 : 0,
-          is_counted_metal: isCountedMetalItem(db, l.item_id) ? 1 : 0 }))
-        .map((l) => purchaseReturnLine(l, h.metal))
+      if ((p.items || []).some(r => num(r.qty) < 0 || num(r.net_wt) < 0 || num(r.gross_wt) < 0 || num(r.stone_wt) < 0)) {
+        throw new Error('Quantities and weights on a return cannot be negative.')
+      }
+      const origPur = h.against_purchase_id
+        ? db.prepare(`SELECT * FROM purchase WHERE id = ?`).get(h.against_purchase_id)
+        : null
+      const origMetal = origPur?.metal || null
+      const origLines = h.against_purchase_id
+        ? db.prepare(`SELECT * FROM purchase_item WHERE purchase_id = ? ORDER BY line_no`).all(h.against_purchase_id)
+        : []
+      const previous = h.against_purchase_id
+        ? db.prepare(`SELECT ri.* FROM purchase_return_item ri JOIN purchase_return r ON r.id = ri.return_id
+            WHERE r.against_purchase_id = ? AND r.id != ?`).all(h.against_purchase_id, h.id || 0)
+        : []
+      const byIdentity = (r, s) => (r.item_id != null ? s.item_id === r.item_id : !s.item_id && s.item_name === r.item_name)
+      const origFor = (r) => num(r.purchase_line_no) > 0
+        ? origLines.filter(s => s.line_no === num(r.purchase_line_no) && s.direction !== 'OUT')
+        : origLines.filter(s => s.direction !== 'OUT' && byIdentity(r, s))
+      const usedOrig = new Set()
+
+      const lines = (p.items || []).map((raw, i) => {
+        const is_loose = isNonMetalLooseItem(db, raw.item_id) ? 1 : 0
+        const is_counted_metal = isCountedMetalItem(db, raw.item_id) ? 1 : 0
+        let l = { ...raw, is_loose, is_counted_metal }
+        if (is_counted_metal) {
+          const pieces = num(l.qty)
+          if (!(pieces > 0) || Math.abs(pieces - Math.round(pieces)) > 1e-9) {
+            throw new Error(`Line ${i + 1}: enter how many pieces are going back (whole pieces).`)
+          }
+          if (h.against_purchase_id) {
+            const candidates = origFor(l)
+            if (candidates.length !== 1 || usedOrig.has(candidates[0]?.id)) {
+              throw new Error(`Line ${i + 1}: cannot match this item to one line on the original purchase — pick the line from the purchase.`)
+            }
+            const orig = candidates[0]
+            usedOrig.add(orig.id)
+            const prior = previous.filter(r => { const f = origFor(r); return f.length === 1 && f[0].id === orig.id })
+            const sumPrior = (f) => prior.reduce((n, r) => n + num(r[f]), 0)
+            const origQty = num(orig.qty), origNet = num(orig.net_wt)
+            if (origQty > 0 && origNet > 0) {
+              const cumPieces = pieces + sumPrior('qty')
+              if (cumPieces > origQty + 0.000001) {
+                throw new Error(`Line ${i + 1}: the quantity exceeds what remains from the purchase.`)
+              }
+              const k = cumPieces / origQty
+              const origFine = calc.fineWeight(origNet, orig.purity)
+              l = {
+                ...l,
+                item_id: orig.item_id,
+                item_name: orig.item_name,
+                purchase_line_no: orig.line_no,
+                qty: pieces,
+                gross_wt: calc.r3(Math.max(0, calc.r3(num(orig.gross_wt) * k) - sumPrior('gross_wt'))),
+                stone_wt: calc.r3(Math.max(0, calc.r3(num(orig.stone_wt) * k) - sumPrior('stone_wt'))),
+                net_wt: calc.r3(Math.max(0, calc.r3(origNet * k) - sumPrior('net_wt'))),
+                purity: num(orig.purity),
+                wastage_pct: num(orig.wastage_pct),
+                rate_per_gm: num(l.rate_per_gm) > 0 ? num(l.rate_per_gm) : num(orig.rate),
+                counted_fine: calc.r3(Math.max(0, calc.r3(origFine * k) - sumPrior('final_wt'))),
+              }
+            }
+          }
+        }
+        return purchaseReturnLine(l, origMetal || h.metal)
+      })
 
       const goods_amount = calc.r2(lines.reduce((s, l) => s + num(l.total_amount), 0))
       const bill_amount = goods_amount
@@ -5118,6 +5238,7 @@ const purchaseReturn = {
 
       let id = h.id
       let return_no = h.return_no
+      const lotsOk = id ? guardLooseLots(db, 'PURRET', id) : () => {}
       if (id) {
         clearPostings(db, 'PURRET', id)
         db.prepare(`DELETE FROM purchase_return_item WHERE return_id = ?`).run(id)
@@ -5127,9 +5248,6 @@ const purchaseReturn = {
 
       // The returned metal follows the original purchase's metal; failing that,
       // whatever the caller passed, else Gold.
-      const origMetal = h.against_purchase_id
-        ? db.prepare(`SELECT metal FROM purchase WHERE id = ?`).get(h.against_purchase_id)?.metal
-        : null
       const row = {
         manual_no: '', party_name: '', against_purchase_id: null, against_invoice_no: '',
         reason: '', ...h, metal: origMetal || h.metal || 'Gold',
@@ -5160,15 +5278,16 @@ const purchaseReturn = {
 
       const insItem = db.prepare(
         `INSERT INTO purchase_return_item (return_id, line_no, item_id, item_name, qty, gross_wt,
-         stone_wt, net_wt, purity, final_wt, rate_per_gm, total_amount)
+         stone_wt, net_wt, purity, final_wt, rate_per_gm, total_amount, purchase_line_no)
          VALUES (@return_id,@line_no,@item_id,@item_name,@qty,@gross_wt,@stone_wt,@net_wt,@purity,
-         @final_wt,@rate_per_gm,@total_amount)`
+         @final_wt,@rate_per_gm,@total_amount,@purchase_line_no)`
       )
       let fineOut = 0
       lines.forEach((l, i) => {
         insItem.run({
           item_id: null, item_name: '', qty: 0, gross_wt: 0, stone_wt: 0, purity: 0,
           rate_per_gm: 0, ...l, return_id: id, line_no: i + 1,
+          purchase_line_no: num(l.purchase_line_no) || null,
         })
         // Beads going back to the supplier leave the lot by weight. There is no
         // tag to retire, so this row IS the stock movement — and the shop cannot
@@ -5187,16 +5306,17 @@ const purchaseReturn = {
             doc_type: 'PURRET', doc_id: id, doc_no: return_no, direction: 'OUT',
             entry_date: row.return_date,
           })
-          postCountedMetalStock(db, { ...l, doc_type: 'PURRET', doc_id: id, doc_no: return_no,
+          postCountedMetalStock(db, { ...l, counted_fine: l.final_wt, doc_type: 'PURRET', doc_id: id, doc_no: return_no,
             direction: 'OUT', entry_date: row.return_date })
         }
         fineOut += num(l.final_wt)
       })
 
-      // Stock: the metal leaves the shop. Loose lines are excluded — their grams
-      // are beads and were never in the metal pool to begin with.
+      // Stock: untagged metal leaves the untagged pool. Loose beads have no metal
+      // and counted-metal lots are already posted to the tagged bucket above.
       const metalLines = lines.filter((l) => !l.is_loose && !l.is_counted_metal)
-      if (fineOut > 0) {
+      const untaggedFineOut = calc.r3(metalLines.reduce((s, l) => s + num(l.final_wt), 0))
+      if (untaggedFineOut > 0) {
         db.prepare(
           `INSERT INTO loose_stock (metal, gross_wt, net_wt, fine_wt, doc_type, doc_id, doc_no,
            direction, entry_date) VALUES (?,?,?,?,'PURRET',?,?,'OUT',?)`
@@ -5204,7 +5324,7 @@ const purchaseReturn = {
           row.metal,
           calc.r3(metalLines.reduce((s, l) => s + num(l.gross_wt), 0)),
           calc.r3(metalLines.reduce((s, l) => s + num(l.net_wt), 0)),
-          calc.r3(fineOut), id, return_no, row.return_date
+          untaggedFineOut, id, return_no, row.return_date
         )
       }
 
@@ -5239,6 +5359,7 @@ const purchaseReturn = {
         })
       }
 
+      lotsOk()
       return { id, return_no }
     })
     return tx()
@@ -6727,12 +6848,23 @@ const reports = {
 
     // The video's Day Book carries return rows of its own; without them a day with
     // returns in it reads as more trade than actually happened.
-    const salesReturn = db
+    const salesReturnRow = db
       .prepare(
         `SELECT COALESCE(SUM(total_amount),0) amt, COALESCE(SUM(refund_amount),0) refunded,
+                COALESCE(SUM(CASE WHEN COALESCE(refund_cash,0)+COALESCE(refund_bank,0) > 0 THEN COALESCE(refund_cash,0)
+                                  WHEN COALESCE(refund_mode,'Cash')='Cash' THEN refund_amount ELSE 0 END),0) refunded_cash,
+                COALESCE(SUM(CASE WHEN COALESCE(refund_cash,0)+COALESCE(refund_bank,0) > 0 THEN COALESCE(refund_bank,0)
+                                  WHEN refund_mode='Bank' THEN refund_amount ELSE 0 END),0) refunded_bank,
                 COUNT(*) n FROM sale_return WHERE return_date BETWEEN @from AND @to`
       )
       .get(range)
+    const salesReturn = {
+      ...salesReturnRow,
+      amt: calc.r2(salesReturnRow.amt),
+      refunded: calc.r2(salesReturnRow.refunded),
+      refunded_cash: calc.r2(salesReturnRow.refunded_cash),
+      refunded_bank: calc.r2(salesReturnRow.refunded_bank),
+    }
 
     const purchaseReturnT = db
       .prepare(

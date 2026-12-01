@@ -261,8 +261,10 @@ function migrate() {
   // Which original bill line a sales-return row came from (stable line number;
   // sale_item ids change when a bill is re-saved). NULL on older returns.
   addCol('sale_return_item', 'sale_line_no', 'INTEGER')
-  // How a sales-return refund went out: 'Cash' (drawer) or 'Bank' (UPI/card/NEFT).
+  // How a sales-return refund went out: 'Cash' (drawer), 'Bank' (UPI/card/NEFT), or 'Split'.
   addCol('sale_return', 'refund_mode', "TEXT DEFAULT 'Cash'")
+  addCol('sale_return', 'refund_cash', 'REAL NOT NULL DEFAULT 0')
+  addCol('sale_return', 'refund_bank', 'REAL NOT NULL DEFAULT 0')
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS sale_client_key_unique ON sale(client_key) WHERE client_key IS NOT NULL`)
   // Making charged as a percentage of the metal value. Existing rows get 0, so a
   // bill priced per gram of making is unaffected.
@@ -407,6 +409,7 @@ function migrate() {
   // but a loose item's weight has to come off that item's own lot, so the return
   // has to say which item it was.
   addCol('purchase_return_item', 'item_id', 'INTEGER')
+  addCol('purchase_return_item', 'purchase_line_no', 'INTEGER')
 
   // Which bill an order became. Orders delivered before this column existed have
   // no way to say, so they stay NULL — cancelling one of those old bills still

@@ -135,7 +135,9 @@ const blankLine = () => ({
   tag: '', tag_stock_id: null as number | null, item_id: null as number | null,
   item_name: '', qty: '', gross_wt: '', stone_wt: '', net_wt: '', purity: '',
   rate_per_gm: '', mkg_per_gm: '',
+  is_counted_metal: false, orig_qty: 0, orig_gross_wt: 0, orig_stone_wt: 0, orig_net_wt: 0,
 })
+const r3 = (v: number) => Math.round(v * 1000) / 1000
 
 function ReturnModal({ kind, saleId, onClose, onSaved }: {
   kind: 'SALE' | 'PURCHASE'; saleId?: number; onClose: () => void; onSaved: () => void
@@ -144,14 +146,25 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   const [f, setF] = useState<any>({
     return_date: todayISO(), party_id: null, party_name: '',
     against_sale_id: null, against_bill_no: '', against_purchase_id: null,
-    against_invoice_no: '', reason: '', gst_pct: 3, refund_amount: '', received_amount: '',
+    against_invoice_no: '', reason: '', gst_pct: 3,
+    refund_cash: '', refund_bank: '', refund_amount: '', received_amount: '',
   })
   const [lines, setLines] = useState<any[]>([blankLine()])
   const run = useAction()
 
   const setLine = (i: number, patch: any) =>
     setLines((rs) => {
-      const next = rs.map((r, ix) => (ix === i ? { ...r, ...patch } : r))
+      const next = rs.map((r, ix) => {
+        if (ix !== i) return r
+        const updated = { ...r, ...patch }
+        if (patch.qty !== undefined && r.is_counted_metal && r.orig_qty > 0) {
+          const k = Math.max(0, num(patch.qty)) / r.orig_qty
+          updated.gross_wt = r3(r.orig_gross_wt * k)
+          updated.stone_wt = r3(r.orig_stone_wt * k)
+          updated.net_wt = r3(r.orig_net_wt * k)
+        }
+        return updated
+      })
       const last = next[next.length - 1]
       if (last && (last.item_name || num(last.gross_wt) > 0)) next.push(blankLine())
       return next
@@ -167,6 +180,7 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
       ...x,
       party_id: s.party_id, party_name: s.party_name,
       gst_pct: s.gst_pct ?? 3,
+      refund_cash: '', refund_bank: '', refund_amount: '', received_amount: '',
       ...(isSale
         ? { against_sale_id: s.id, against_bill_no: s.bill_no }
         : { against_purchase_id: s.id, against_invoice_no: s.invoice_no }),
@@ -177,9 +191,12 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
         item_name: l.item_name, qty: l.qty, gross_wt: l.gross_wt, stone_wt: l.stone_wt,
         net_wt: l.net_wt, purity: l.purity,
         rate_per_gm: l.rate_per_gm ?? l.rate ?? 0, mkg_per_gm: l.mkg_per_gm ?? 0,
+        is_counted_metal: Boolean(l.is_counted_metal),
+        orig_qty: num(l.qty), orig_gross_wt: num(l.gross_wt),
+        orig_stone_wt: num(l.stone_wt), orig_net_wt: num(l.net_wt),
         // The bill line this row came from — two lines of the same item can then
         // come back separately, each against its own price.
-        ...(isSale ? { sale_line_no: l.line_no } : {}),
+        ...(isSale ? { sale_line_no: l.line_no } : { purchase_line_no: l.line_no }),
       })),
       blankLine(),
     ])
@@ -195,6 +212,7 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
   // A return against a bill is valued by the server from that bill's own lines
   // (discounts, GST, weightwise metal) — the screen only shows the quote.
   const linked = isSale && !!f.against_sale_id
+  const linkedPurchase = !isSale && !!f.against_purchase_id
   const [quote, setQuote] = useState<any>(null)
   const [quoteErr, setQuoteErr] = useState('')
   const quoteKey = linked ? JSON.stringify([f.against_sale_id, f.party_id, f.id ?? null, filled]) : ''
@@ -303,6 +321,12 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
               const amt = linked
                 ? (q ? num(q.goods) + num(q.making) : 0)
                 : net * num(l.rate_per_gm) + (isSale ? net * num(l.mkg_per_gm) : 0)
+              const tagLocked = !!l.tag_stock_id
+              const countedLocked = (linked || linkedPurchase) && !!l.is_counted_metal && l.orig_qty > 0
+              const wtReadOnly = tagLocked || countedLocked
+              const wtTitle = countedLocked
+                ? 'Calculated from piece count'
+                : tagLocked ? 'Tagged piece comes back whole' : undefined
               return (
                 <tr key={i}>
                   <td className="cell-del"
@@ -311,14 +335,17 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
                   </td>
                   <td><input value={l.item_name}
                     onChange={(e) => setLine(i, { item_name: e.target.value })} /></td>
-                  <td><input className="right" value={l.qty ?? ''}
-                    title="Pieces coming back (coins and other counted items)"
+                  <td><input className="right" value={l.qty ?? ''} readOnly={tagLocked}
+                    title={tagLocked ? 'Tagged piece comes back whole' : 'Pieces coming back (coins and other counted items)'}
                     onChange={(e) => setLine(i, { qty: e.target.value })} /></td>
-                  <td><input className="right" value={l.gross_wt}
+                  <td><input className="right" readOnly={wtReadOnly} title={wtTitle}
+                    value={linked && q && l.is_counted_metal ? q.gross_wt : l.gross_wt}
                     onChange={(e) => setLine(i, { gross_wt: e.target.value, net_wt: e.target.value })} /></td>
-                  <td><input className="right" value={l.stone_wt}
+                  <td><input className="right" readOnly={wtReadOnly} title={wtTitle}
+                    value={linked && q && l.is_counted_metal ? (q.stone_wt ?? l.stone_wt) : l.stone_wt}
                     onChange={(e) => setLine(i, { stone_wt: e.target.value })} /></td>
-                  <td><input className="right" value={l.net_wt}
+                  <td><input className="right" readOnly={wtReadOnly} title={wtTitle}
+                    value={linked && q && l.is_counted_metal ? q.net_wt : l.net_wt}
                     onChange={(e) => setLine(i, { net_wt: e.target.value })} /></td>
                   <td><input className="right" value={l.purity}
                     onChange={(e) => setLine(i, { purity: e.target.value })} /></td>
@@ -344,31 +371,46 @@ function ReturnModal({ kind, saleId, onClose, onSaved }: {
           <Input className="right" style={{ width: 80 }} value={linked ? (quote?.gst_pct ?? '') : f.gst_pct}
             readOnly={linked} onChange={(e) => setF({ ...f, gst_pct: e.target.value })} />
         </Field>
-        {isSale && (
-          <Field label="Refund by">
-            <select value={f.refund_mode || 'Cash'} onChange={(e) => setF({ ...f, refund_mode: e.target.value })}>
-              <option value="Cash">Cash</option>
-              <option value="Bank">Bank / UPI / Card</option>
-            </select>
+        {isSale ? (
+          <>
+            <Field label="Cash refund"
+              hint={linked && quote
+                ? `Up to ₹${money(quote.max_refund_cash)} (cash received on this bill).`
+                : 'Cash paid back from the drawer.'}>
+              <Input className="right" style={{ width: 120 }}
+                value={f.refund_cash}
+                onChange={(e) => setF({ ...f, refund_cash: e.target.value })} />
+            </Field>
+            <Field label="Bank / UPI refund"
+              hint={linked && quote
+                ? `Up to ₹${money(quote.max_refund_bank)} (bank/UPI received on this bill).`
+                : 'Refund sent by UPI, card, or bank transfer.'}>
+              <Input className="right" style={{ width: 120 }}
+                value={f.refund_bank}
+                onChange={(e) => setF({ ...f, refund_bank: e.target.value })} />
+            </Field>
+          </>
+        ) : (
+          <Field label="Cash taken back"
+            hint="Leave blank to adjust against the khata instead.">
+            <Input className="right" style={{ width: 120 }}
+              value={f.received_amount}
+              onChange={(e) => setF({ ...f, received_amount: e.target.value })} />
           </Field>
         )}
-        <Field label={isSale ? 'Refund now' : 'Cash taken back'}
-          hint={linked && quote
-            ? `Up to ₹${money((f.refund_mode === 'Bank' ? quote.max_refund_bank : quote.max_refund_cash) ?? quote.max_refund)} ` +
-              `(${f.refund_mode === 'Bank' ? 'bank/UPI' : 'cash'} received on this bill). The rest stays on the khata.`
-            : 'Leave blank to adjust against the khata instead.'}>
-          <Input className="right" style={{ width: 120 }}
-            value={isSale ? f.refund_amount : f.received_amount}
-            onChange={(e) => setF(isSale
-              ? { ...f, refund_amount: e.target.value }
-              : { ...f, received_amount: e.target.value })} />
-        </Field>
         <span className="spacer" style={{ marginLeft: 'auto' }} />
         <div className="right">
           <div className="small muted">Goods ₹{money(goods)}{isSale && making > 0 ? ` · Making ₹${money(making)}` : ''}</div>
           <div className="small muted">GST ₹{money(gst)}</div>
           {linked && quote && quote.fine_back > 0 && goods === 0 && (
             <div className="small muted">Metal back to khata {wt(quote.fine_back)} g fine</div>
+          )}
+          {isSale && (
+            <div className="small muted">
+              {f.party_id
+                ? 'Unrefunded credit stays on the customer\'s khata.'
+                : 'Walk-in return: refund in full across cash and/or bank.'}
+            </div>
           )}
           {linked && quoteErr && <div className="small" style={{ color: 'var(--danger, #b42318)' }}>{quoteErr}</div>}
           <div className="strong" style={{ fontSize: 16 }}>
