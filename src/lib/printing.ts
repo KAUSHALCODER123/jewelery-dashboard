@@ -1,6 +1,7 @@
 import { invoiceHtml, type InvoiceConfig } from '../print/invoice'
 import { purchaseBillHtml } from '../print/purchase'
 import { urdBillHtml } from '../print/urd'
+import { withUpiQr } from '../print/upi'
 import {
   configForKind, kindForSalePrefix, loadTemplateStore,
   type BillKind, type TemplateStore,
@@ -45,7 +46,8 @@ export async function buildInvoice(saleId: number) {
   const data = await window.api.sale.forPrint({ id: saleId })
   if (!data) return null
   const cfg = await configFor({ kind: kindForSalePrefix(data.sale?.prefix) })
-  return { data, cfg, html: invoiceHtml(data, cfg) }
+  const html = await withUpiQr(invoiceHtml(data, cfg), data, await window.api.settings.all())
+  return { data, cfg, html }
 }
 
 export async function printInvoice(saleId: number) {

@@ -1,0 +1,23 @@
+const { app } = require('electron')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const assert = require('node:assert/strict')
+const { buildSync } = require('esbuild')
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-cp-print-'))
+app.setPath('userData', path.join(dir, 'profile'))
+app.whenReady().then(async () => {
+  const out = path.join(dir, 'upi.cjs')
+  buildSync({ entryPoints: [path.join(__dirname, '../src/print/upi.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'silent' })
+  const { upiLink, upiQrSvg, withUpiQr } = require(out)
+  const link = upiLink({ vpa: 'shop@bank', name: 'सोना & Sons', amount: 12.5, note: 'Bill A 1', ref: 'A&1' })
+  assert.equal(link, 'upi://pay?pa=shop%40bank&pn=%E0%A4%B8%E0%A5%8B%E0%A4%A8%E0%A4%BE%20%26%20Sons&am=12.50&cu=INR&tn=Bill%20A%201&tr=A%261')
+  assert.ok(!upiLink({ vpa: 'shop@bank', name: 'Shop', amount: 0 }).includes('am='))
+  assert.match(await upiQrSvg(link), /<svg/)
+  const data = { company: { name: 'Shop' }, sale: { bill_no: 'S1', net_balance: 12.5 } }
+  const settings = { upi_vpa: 'shop@bank', upi_qr_on: 'invoice' }
+  assert.match(await withUpiQr('bill', data, settings), /<svg/)
+  assert.equal(await withUpiQr('bill', { ...data, sale: { ...data.sale, net_balance: 0 } }, settings), 'bill')
+  assert.equal(await withUpiQr('bill', data, { ...settings, upi_vpa: '' }), 'bill')
+  assert.equal(await withUpiQr('bill', { ...data, sale: { ...data.sale, prefix: 'ESM' } }, settings), 'bill')
+  console.log('PASS: UPI encoding, optional amount and SVG')
+  app.exit(0)
+}).catch(e => { console.error(e); app.exit(1) })

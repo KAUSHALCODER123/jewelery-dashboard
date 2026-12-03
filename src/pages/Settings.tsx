@@ -14,6 +14,7 @@ import InvoiceLayoutEditor, { HeaderDesigner } from './InvoiceLayoutEditor'
 import Users from './Users'
 import GoogleDrive from './GoogleDrive'
 import MobileAccess from './MobileAccess'
+import PrintPaySettings from './settings/PrintPaySettings'
 
 /**
  * Making Master and Wastage Master — default making charges and wastage
@@ -303,6 +304,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
 
       {tab === 'company' && (
         <>
+          {isOwner && <PrintPaySettings companyName={form.name} />}
           <div className="card" style={{ marginBottom: 14 }}>
             <div className="card-head"><span className="card-title">Keyboard</span></div>
             <div className="card-body">
