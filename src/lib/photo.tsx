@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Modal } from './ui'
 
 type Owner = 'item' | 'tag' | 'order' | 'repair' | 'loan'
