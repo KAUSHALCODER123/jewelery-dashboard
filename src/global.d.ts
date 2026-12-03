@@ -69,6 +69,15 @@ declare global {
       }
       company: { read(): Promise<any>; save(p: any): Promise<any> }
       settings: { all(): Promise<Record<string, string>>; set(p: any): Promise<boolean> }
+      taxExport: {
+        tallyConfig(): Promise<{ fields: { id: string; label: string }[]; ledgerMap: Record<string, string> }>
+        tally(p: { from: string; to: string; include?: string[]; ledgerMap?: Record<string, string> }): Promise<{ saved: boolean; count?: number }>
+        gstr1Preview(p: { month: number; year: number }): Promise<{
+          review: string
+          problems: { code: string; document?: string; message: string; blocking: boolean }[]
+        }>
+        gstr1(p: { month: number; year: number; review: string }): Promise<{ saved: boolean }>
+      }
 
       itemType: { list(): Promise<any[]>; save(p: any): Promise<any>; remove(p: any): Promise<any> }
       itemGroup: { list(): Promise<any[]>; save(p: any): Promise<any>; remove(p: any): Promise<any> }

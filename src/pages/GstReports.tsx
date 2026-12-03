@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { ReportActions } from '../lib/grid'
 import { Input, Loading, Segmented, useAsync } from '../lib/ui'
 import { dmy, money, todayISO } from '../lib/format'
+import { Gstr1ExportButton, TallyExportButton } from './TaxExport'
 
 function fyStart(iso: string) {
   const d = new Date(iso)
@@ -36,6 +37,8 @@ export default function GstReports() {
         <Input type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
         <button className="btn btn-sm" onClick={() => { setFrom(fyStart(today)); setTo(today) }}>This FY</button>
         <span className="spacer" />
+        <TallyExportButton from={from} to={to} />
+        {tab === 'gstr1' && <Gstr1ExportButton to={to} />}
       </div>
 
       {tab === 'gstr1' && <Return key="out" direction="OUT" from={from} to={to} />}
