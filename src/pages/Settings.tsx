@@ -6,9 +6,9 @@ import { purchaseBillHtml } from '../print/purchase'
 import { urdBillHtml } from '../print/urd'
 import {
   BILL_KINDS, SETTINGS_KEY, MAX_TEMPLATES, configForBill, configForKind, normalizeTemplateStore, duplicateTemplate, newTemplateId,
-  removeTemplate, templateUseCount, type BillKind, type Template, type TemplateStore,
+  loadTemplateStore, removeTemplate, templateUseCount, type BillKind, type Template, type TemplateStore,
 } from '../print/templates'
-import { getTemplateStore } from '../lib/printing'
+import type { PrintSettings } from '../print/lang'
 import { num } from '../lib/calc'
 import InvoiceLayoutEditor, { HeaderDesigner } from './InvoiceLayoutEditor'
 import Users from './Users'
@@ -16,6 +16,7 @@ import GoogleDrive from './GoogleDrive'
 import MobileAccess from './MobileAccess'
 import { getBackupHealth } from '../lib/backupHealth'
 import ScaleSettings from './settings/ScaleSettings'
+import PrintPaySettings from './settings/PrintPaySettings'
 
 /**
  * Making Master and Wastage Master — default making charges and wastage
@@ -313,6 +314,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
 
       {tab === 'company' && (
         <>
+          {isOwner && <PrintPaySettings companyName={form.name} />}
           <div className="card" style={{ marginBottom: 14 }}>
             <div className="card-head"><span className="card-title">Keyboard</span></div>
             <div className="card-body">
@@ -331,6 +333,12 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
                 </Field>
                 <Field label="Address" className="span-2">
                   <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+                </Field>
+                <Field label="Company name in local script">
+                  <Input value={form.name_local || ''} onChange={(e) => setForm({ ...form, name_local: e.target.value })} />
+                </Field>
+                <Field label="Address in local script">
+                  <Input value={form.address_local || ''} onChange={(e) => setForm({ ...form, address_local: e.target.value })} />
                 </Field>
                 <Field label="Phone"><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
                 <Field label="GSTIN"><Input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} /></Field>
@@ -757,6 +765,7 @@ const SAMPLE = (company: any) => ({
 function InvoiceDesign({ company }: { company: any }) {
   const run = useAction()
   const [store, setStore] = useState<TemplateStore | null>(null)
+  const [printSettings, setPrintSettings] = useState<PrintSettings>()
   // Which template the design controls below are editing. The assignment table
   // picks which template each bill USES; this picks which one you are changing.
   const [editing, setEditing] = useState<string>('')
@@ -766,7 +775,9 @@ function InvoiceDesign({ company }: { company: any }) {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    getTemplateStore().then((s) => {
+    window.api.settings.all().then((settings) => {
+      const s = loadTemplateStore(settings)
+      setPrintSettings(settings)
       setStore(s)
       setEditing(s.templates[0]?.id || '')
     }).catch((e) => setLoadError(e?.message || 'Could not load invoice templates'))
@@ -781,17 +792,17 @@ function InvoiceDesign({ company }: { company: any }) {
     if (previewKind === 'oldgold') return urdBillHtml({ ...data, bill: {
       ...data.sale, bill_no: 'OG1', urds: data.sale.urds, purchase_amount: 10800,
       total_amount: 10800, amount_given: 8000, net_balance: 2800,
-    }, amount_in_words: 'Ten thousand eight hundred rupees only' }, design)
+    }, amount_in_words: 'Ten thousand eight hundred rupees only' }, design, printSettings)
     if (previewKind === 'purchase') return purchaseBillHtml({ ...data, bill: {
       invoice_no: 'PUR1', invoice_date: data.sale.bill_date, party_name: 'Sample Supplier',
       metal: 'Gold', bill_amount: 55080, paid_amount: 10000, net_balance: 45080,
       items: [{ item_name: 'Gold Ring', direction: 'IN', qty: 1, gross_wt: 12, net_wt: 12,
         purity: 91.6, fine_plus_wastage: 10.992, rate: 4590, amount: 55080 }],
     }, derived: { in_gross_wt: 12, in_net_wt: 12, in_fine_wt: 10.992 },
-    amount_in_words: 'Fifty five thousand eighty rupees only' }, design)
+    amount_in_words: 'Fifty five thousand eighty rupees only' }, design, printSettings)
     if (previewKind === 'estimate') data.sale = { ...data.sale, prefix: 'ESM', bill_no: 'ESM1' }
-    return invoiceHtml(data, design)
-  }, [cfg, company, previewKind])
+    return invoiceHtml(data, design, printSettings)
+  }, [cfg, company, previewKind, printSettings])
 
   if (loadError) return <div className="card card-body" role="alert">{loadError}</div>
   if (!store || !cfg) return <Loading rows={4} />

@@ -20,11 +20,13 @@ const company = {
     const db = get()
     const cur = db.prepare(`SELECT * FROM company WHERE id = 1`).get()
     const next = { ...cur, ...p, id: 1 }
+    next.name_local = String(next.name_local ?? '').trim()
+    next.address_local = String(next.address_local ?? '').trim()
     db.prepare(
       `UPDATE company SET name=@name, address=@address, phone=@phone, gstin=@gstin,
        state=@state, bank_name=@bank_name, account_no=@account_no, ifsc=@ifsc,
        branch=@branch, logo=@logo, fy_start=@fy_start, fy_end=@fy_end,
-       declaration=@declaration WHERE id = 1`
+       declaration=@declaration, name_local=@name_local, address_local=@address_local WHERE id = 1`
     ).run(next)
     return next
   },
@@ -36,6 +38,9 @@ const settings = {
     return Object.fromEntries(rows.map((r) => [r.key, r.value]))
   },
   set: ({ key, value }) => {
+    if (key === 'upi_vpa' && value !== '' && !/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(value)) {
+      throw new Error('Enter a valid UPI ID, such as shop@bank')
+    }
     get()
       .prepare(
         `INSERT INTO settings (key, value) VALUES (?,?)
@@ -44,6 +49,16 @@ const settings = {
       .run(key, String(value))
     return true
   },
+  savePrint: (values) => get().transaction(() => {
+    for (const key of [
+      'upi_vpa', 'upi_payee_name', 'upi_qr_on', 'print_language', 'print_bilingual',
+      'tag_print_mode', 'tspl_printer', 'tspl_dpi', 'tspl_width_mm', 'tspl_height_mm',
+      'tspl_gap_mm', 'tspl_offset_x_mm', 'tspl_offset_y_mm', 'tspl_code', 'tspl_density',
+    ]) {
+      if (Object.hasOwn(values, key)) settings.set({ key, value: values[key] })
+    }
+    return true
+  })(),
 }
 
 /* ───────────────────────────── Simple masters ───────────────────────────── */
@@ -81,22 +96,32 @@ const itemGroup = {
       .all(),
   save: (p) => {
     const db = get()
+    const print_name_local = p.print_name_local == null ? null : String(p.print_name_local).trim()
     if (p.id) {
       db.prepare(
-        `UPDATE item_group SET name=@name, item_type_id=@item_type_id, purity=@purity WHERE id=@id`
-      ).run(p)
+        `UPDATE item_group SET name=@name, item_type_id=@item_type_id, purity=@purity,
+           print_name_local=COALESCE(@print_name_local, print_name_local) WHERE id=@id`
+      ).run({ ...p, print_name_local })
       return p.id
     }
     return db
       .prepare(
-        `INSERT INTO item_group (name, item_type_id, purity) VALUES (@name, @item_type_id, @purity)`
+        `INSERT INTO item_group (name, item_type_id, purity, print_name_local)
+         VALUES (@name, @item_type_id, @purity, COALESCE(@print_name_local, ''))`
       )
-      .run(p).lastInsertRowid
+      .run({ ...p, print_name_local }).lastInsertRowid
   },
   remove: ({ id }) => {
     get().prepare(`DELETE FROM item_group WHERE id = ?`).run(id)
     return true
   },
+}
+
+function addPrintNames(db, lines) {
+  const find = db.prepare(`SELECT g.print_name_local FROM item i JOIN item_group g ON g.id = i.item_group_id WHERE i.id = ?`)
+  for (const line of lines) {
+    if (line.item_id) line.print_name_local = find.get(line.item_id)?.print_name_local || ''
+  }
 }
 
 /* ─────────────────────────── Branches & transfers ───────────────────────────
@@ -2901,6 +2926,7 @@ const sale = {
     const db = get()
     const head = sale.read({ id })
     if (!head) return null
+    addPrintNames(db, head.items)
     const comp = company.read()
     const p = head.party_id ? db.prepare(`SELECT * FROM party WHERE id=?`).get(head.party_id) : null
     const pending = head.party_id ? party.balance({ id: head.party_id }).balance : 0
@@ -3541,6 +3567,7 @@ const purchase = {
     const bill = purchase.read({ id })
     if (!bill) return null
     const rows = bill.items || []
+    addPrintNames(db, rows)
     const ins = rows.filter((l) => (l.direction || 'IN') !== 'OUT')
     const t = calc.purchaseTotals(bill, rows).totals
     return {
@@ -4022,6 +4049,14 @@ const order = {
 /* ───────────────────────────── Receipts / payments ───────────────────────────── */
 
 const voucher = {
+  forPrint: ({ id }) => {
+    const receipt = get().prepare(`
+      SELECT v.*, a.name AS account_name FROM voucher v LEFT JOIN account a ON a.id = v.account_id
+      WHERE v.id = ? AND v.kind = 'RECEIPT'
+    `).get(id)
+    return receipt ? { company: company.read(), receipt } : null
+  },
+
   list: ({ kind, from, to } = {}) => {
     const clauses = []
     if (kind) clauses.push(`kind = @kind`)

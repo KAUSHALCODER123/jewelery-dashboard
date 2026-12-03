@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('api', {
   photo: group('photo', ['add', 'list', 'get', 'remove']),
   dashboard: group('dashboard', ['summary', 'attention', 'leakage', 'ageing']),
   company: group('company', ['read', 'save']),
-  settings: group('settings', ['all', 'set']),
+  settings: group('settings', ['all', 'set', 'savePrint']),
 
   itemType: group('itemType', ['list', 'save', 'remove']),
   itemGroup: group('itemGroup', ['list', 'save', 'remove']),
@@ -54,7 +54,8 @@ contextBridge.exposeInMainWorld('api', {
   purchase: group('purchase', ['list', 'page', 'read', 'save', 'remove', 'tally', 'openForTagging', 'markTallied', 'forPrint']),
   refinery: group('refinery', ['list', 'page', 'read', 'save', 'remove']),
   order: group('order', ['list', 'page', 'read', 'save', 'setStatus', 'remove', 'toInvoice']),
-  voucher: group('voucher', ['list', 'page', 'save', 'remove']),
+  voucher: group('voucher', ['list', 'page', 'save', 'remove', 'forPrint']),
+  rawPrint: group('rawPrint', ['printers', 'tags', 'testTag']),
   karagir: group('karagir', ['ledger', 'issue', 'receive', 'removeIssue', 'removeReceive']),
   saleReturn: group('saleReturn', ['list', 'page', 'read', 'quote', 'save', 'remove']),
   purchaseReturn: group('purchaseReturn', ['list', 'page', 'read', 'quote', 'save', 'reconcilePlan', 'reconcile', 'remove']),
