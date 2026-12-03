@@ -41,6 +41,8 @@ import CustomerSummary from './pages/CustomerSummary'
 import Catalogue from './pages/Catalogue'
 import GoldLoans from './pages/GoldLoans'
 import StaffPayroll from './pages/StaffPayroll'
+import FollowUps from './pages/FollowUps'
+import ActivityLog from './pages/ActivityLog'
 
 export type Route = { name: string; params?: any }
 
@@ -49,6 +51,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
     group: 'Overview',
     items: [
       { key: 'dashboard', label: 'Dashboard', icon: Icon.dashboard },
+      { key: 'followups', label: 'Follow-ups', icon: Icon.whatsapp },
       { key: 'closing', label: 'Daily Closing', icon: Icon.chart },
     ],
   },
@@ -101,6 +104,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
       { key: 'sales-register', label: 'Sales Register', icon: Icon.book },
       { key: 'gst', label: 'GST Reports', icon: Icon.receipt },
       { key: 'mis', label: 'MIS & Scheme Reports', icon: Icon.report },
+      { key: 'activity', label: 'Activity History', icon: Icon.history },
       { key: 'branches', label: 'Branches & Transfer', icon: Icon.stock },
       { key: 'changeover', label: 'Changeover Check', icon: Icon.check },
     ],
@@ -113,6 +117,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
 
 const TITLES: Record<string, { title: string; sub?: string }> = {
   dashboard: { title: 'Dashboard' },
+  followups: { title: 'Follow-ups', sub: 'Dues, birthdays, anniversaries, schemes, orders, repairs & approval memos' },
   closing: { title: 'Daily Closing', sub: 'Cash count, settlement matching, day lock' },
   'sales.new': { title: 'Sales Invoice', sub: 'Create a new bill' },
   sales: { title: 'Sales Register' },
@@ -142,6 +147,7 @@ const TITLES: Record<string, { title: string; sub?: string }> = {
   changeover: { title: 'Changeover Check', sub: 'Your old books against this one — run both before you switch' },
   branches: { title: 'Branches & Transfer', sub: 'Where the stock is, and moving it between shops' },
   mis: { title: 'MIS & Scheme Reports', sub: 'Non-moving · quiet customers · top sellers · purity profit · gold scheme' },
+  activity: { title: 'Activity History', sub: 'Read-only audit log of edits, deletes, overrides and logins' },
   repairs: { title: 'Repairs', sub: 'Customer articles — intake, assess, assign, deliver' },
   reservations: { title: 'Reservations & Memos', sub: 'Customer holds, approval stock, supplier memo' },
   hallmarking: { title: 'Hallmarking', sub: 'Batch dispatch, receive, HUID, compliance' },
@@ -259,7 +265,7 @@ export default function App() {
           {NAV.map((g) => (
             <div key={g.group}>
               <div className="nav-group-label">{g.group}</div>
-              {g.items.filter((it) => it.key !== 'send-offer' || (edition === 'pro' && ['owner', 'manager'].includes(user.role))).filter((it) => it.key === 'sales-register' ? !perms.view_financials : perms.view_financials || !['ledger', 'books', 'registers', 'mis', 'changeover', 'daybook', 'oldgold.report', 'outstanding', 'gst'].includes(it.key)).map((it) => {
+              {g.items.filter((it) => it.key !== 'send-offer' || (edition === 'pro' && ['owner', 'manager'].includes(user.role))).filter((it) => it.key === 'sales-register' ? !perms.view_financials : perms.view_financials || !['ledger', 'books', 'registers', 'mis', 'activity', 'changeover', 'daybook', 'oldgold.report', 'outstanding', 'gst'].includes(it.key)).map((it) => {
                 const I = it.icon
                 const active =
                   route.name === it.key ||
@@ -326,20 +332,21 @@ export default function App() {
 
         <main className="content">
           <div className="page-enter" key={route.name + JSON.stringify(route.params ?? {})}>
-            <Page route={route} go={go} role={user.role} edition={edition} />
+            <Page route={route} go={go} role={user.role} edition={edition} perms={perms} />
           </div>
         </main>
       </div>
 
       <RateStrip promptOnly />
-      {paletteOpen && <Palette go={go} onClose={() => setPaletteOpen(false)} edition={edition} role={user.role} />}
+      {paletteOpen && <Palette go={go} onClose={() => setPaletteOpen(false)} edition={edition} role={user.role} viewFinancials={!!perms.view_financials} />}
     </div>
   )
 }
 
-function Page({ route, go, role, edition }: { route: Route; go: (n: string, p?: any) => void; role: string; edition: string }) {
+function Page({ route, go, role, edition, perms }: { route: Route; go: (n: string, p?: any) => void; role: string; edition: string; perms: any }) {
   switch (route.name) {
     case 'dashboard': return <Dashboard go={go} />
+    case 'followups': return <FollowUps go={go} role={role} />
     case 'closing': return <DailyClosing go={go} />
     case 'items': return <Items />
     case 'tags': return <TagStock purchaseId={route.params?.purchaseId} />
@@ -367,6 +374,7 @@ function Page({ route, go, role, edition }: { route: Route; go: (n: string, p?: 
     case 'sales-register': return <Registers salesOnly />
     case 'gst': return <GstReports />
     case 'mis': return <MisReports />
+    case 'activity': return perms?.view_financials ? <ActivityLog /> : <div>Restricted</div>
     case 'branches': return <Branches />
     case 'changeover': return <Changeover />
     case 'settings': return <Settings tab={route.params?.tab} role={role} edition={edition} />
@@ -382,14 +390,17 @@ function Page({ route, go, role, edition }: { route: Route; go: (n: string, p?: 
 
 /* ───────────────────────────── Command palette ───────────────────────────── */
 
-function Palette({ go, onClose, edition, role }: { go: (n: string, p?: any) => void; onClose: () => void; edition: string; role: string }) {
+function Palette({ go, onClose, edition, role, viewFinancials }: { go: (n: string, p?: any) => void; onClose: () => void; edition: string; role: string; viewFinancials: boolean }) {
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const [parties, setParties] = useState<any[]>([])
 
   const pages = useMemo(
-    () => NAV.flatMap((g) => g.items.filter(i => i.key !== 'send-offer' || (edition === 'pro' && ['owner', 'manager'].includes(role))).map((i) => ({ ...i, group: g.group }))),
-    []
+    () => NAV.flatMap((g) => g.items
+      .filter(i => i.key !== 'send-offer' || (edition === 'pro' && ['owner', 'manager'].includes(role)))
+      .filter(i => i.key === 'sales-register' ? !viewFinancials : viewFinancials || !['ledger', 'books', 'registers', 'mis', 'activity', 'changeover', 'daybook', 'oldgold.report', 'outstanding', 'gst'].includes(i.key))
+      .map((i) => ({ ...i, group: g.group }))),
+    [edition, role, viewFinancials]
   )
 
   useEffect(() => {

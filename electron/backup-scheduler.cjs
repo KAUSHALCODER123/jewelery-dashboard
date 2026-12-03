@@ -52,6 +52,12 @@ function createBackupScheduler({ userData, db, gdrive, clock = () => new Date(),
   return {
     run,
     status: () => ({ localAt: state.localAt || '', localPath: state.localPath && fs.existsSync(state.localPath) ? state.localPath : '', localError: state.localError || (state.localPath && !fs.existsSync(state.localPath) ? 'Local backup file is missing.' : ''), driveAt: gdrive.status().lastBackupAt || '', driveError: state.driveError || '' }),
+    markManualBackup: (filePath, at = clock().toISOString()) => {
+      state.localAt = at
+      state.localPath = filePath
+      state.localError = ''
+      save()
+    },
     start: () => { void run(); timer = setInterval(run, 6 * 60 * 60 * 1000) },
     stop: () => clearInterval(timer),
   }

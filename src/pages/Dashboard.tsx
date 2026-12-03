@@ -1,7 +1,8 @@
 import React from 'react'
 import { RateStrip } from '../lib/RateStrip'
 import { dmy, money, wt } from '../lib/format'
-import { Empty, Loading, useAsync } from '../lib/ui'
+import { Empty, Loading, useAction, useAsync } from '../lib/ui'
+import { getBackupHealth } from '../lib/backupHealth'
 
 type Go = (name: string, params?: any) => void
 const rupees = (n: number) => `₹${money(n)}`
@@ -14,16 +15,23 @@ function Tile({ title, value, children, onClick }: { title: string; value: strin
 }
 
 export default function Dashboard({ go }: { go: Go }) {
+  const run = useAction()
   const { data, loading, error, reload } = useAsync(async () => {
     if (!window.api.dashboard) throw new Error('Dashboard data unavailable')
-    const [permissions, summary, attention] = await Promise.all([
-      window.api.auth.permissions(), window.api.dashboard.summary(), window.api.dashboard.attention(),
+    const [permissions, summary, attention, followUpSummary] = await Promise.all([
+      window.api.auth.permissions(),
+      window.api.dashboard.summary(),
+      window.api.dashboard.attention(),
+      window.api.followups?.summary?.().catch(() => null) ?? Promise.resolve(null),
     ])
     const privileged = (permissions.role === 'owner' || permissions.role === 'manager') && (summary.role === 'owner' || summary.role === 'manager')
-    const [leakage, ageing] = privileged
-      ? await Promise.all([window.api.dashboard.leakage(), window.api.dashboard.ageing()])
-      : [null, null]
-    return { summary, attention, leakage, ageing, privileged }
+    const canBackup = !!permissions.restore_backup
+    const [leakage, ageing, backupStatus] = await Promise.all([
+      privileged ? window.api.dashboard.leakage() : Promise.resolve(null),
+      privileged ? window.api.dashboard.ageing() : Promise.resolve(null),
+      canBackup ? (window.api.backup?.status?.().catch(() => null) ?? Promise.resolve(null)) : Promise.resolve(null),
+    ])
+    return { summary, attention, leakage, ageing, privileged, followUpSummary, canBackup, backupStatus }
   }, [])
 
   React.useEffect(() => {
@@ -34,7 +42,8 @@ export default function Dashboard({ go }: { go: Go }) {
   if (loading) return <Loading rows={6} />
   if (error) return <Empty title={error === 'Dashboard data unavailable' ? error : 'Could not load dashboard'} action={<button className="btn" onClick={reload}>Try again</button>}>{error !== 'Dashboard data unavailable' && error}</Empty>
   if (!data) return <Empty title="Dashboard data unavailable" />
-  const { summary: rawSummary, attention, leakage, ageing, privileged } = data
+  const { summary: rawSummary, attention, leakage, ageing, privileged, followUpSummary, canBackup, backupStatus } = data
+  const backupHealth = canBackup ? getBackupHealth(backupStatus) : null
   const s = rawSummary as Omit<typeof rawSummary, 'stock'> & { collected: { estimateDeposits: number }; stock: (typeof rawSummary.stock[number] & { countedFineWt: number; bhavBasis?: { group_name: string; purity: number; date: string } | null })[] }
   const modes = [ ['Cash', s.collected.cash], ['UPI', s.collected.upi], ['Card', s.collected.card], ['Cheque', s.collected.cheque], ['NEFT', s.collected.neft], ['Other', s.collected.other] ] as const
   return <div className="content-narrow">
@@ -58,6 +67,7 @@ export default function Dashboard({ go }: { go: Go }) {
       <button className="btn" onClick={() => go('receipts')}>Receipt (F4)</button>
       <button className="btn" onClick={() => go('orders')}>Order (F5)</button>
       <button className="btn" onClick={() => go('closing')}>Daily closing</button>
+      <button className="btn" onClick={() => go('followups')}>Follow-ups today: {count(followUpSummary?.today ?? 0)}</button>
     </div>
     <div className="card" style={{ marginBottom: 18 }}><div className="card-head"><span className="card-title">Stock by metal</span></div><div className="card-body">
       {s.stock.length === 0 ? <Empty title="No stock to show" /> : <div className="stat-grid">{s.stock.map(stock => <Tile key={stock.metal} title={stock.metal} value={`${wt(stock.fineWt)} g fine`} onClick={() => go('stock')}>
@@ -86,5 +96,31 @@ export default function Dashboard({ go }: { go: Go }) {
         {s.health ? <>Local backup: {s.health.lastLocalBackup ? dmy(s.health.lastLocalBackup) : 'Never'} · Drive backup: {s.health.lastDriveBackup ? dmy(s.health.lastDriveBackup) : 'Never'} · Unclosed days: {count(s.health.unclosedDays)} · {s.health.defaultPassword ? 'Default password is active' : 'Password changed'}</> : 'Health data unavailable'}
       </div></div>
     </>}
+    {backupHealth && (
+      <div className="card" style={{ marginTop: 18 }}>
+        <div className="card-head">
+          <span className="card-title">Backup health</span>
+          <span className={`badge ${backupHealth.badgeClass}`}>{backupHealth.state}</span>
+          <span className="spacer" />
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={async () => {
+              await run(async () => {
+                const res = await window.api.backup.create()
+                if (!res?.ok && !res?.canceled) throw new Error(res?.error || 'Backup failed')
+                return res
+              }, 'Backup saved')
+              reload()
+            }}
+          >
+            Back up now
+          </button>
+        </div>
+        <div className="card-body">
+          Last local backup: <strong>{backupHealth.localText}</strong> · Last Drive upload: <strong>{backupHealth.driveText}</strong>
+          {backupHealth.errorText ? <span style={{ color: 'var(--danger)' }}> · Error: {backupHealth.errorText}</span> : null}
+        </div>
+      </div>
+    )}
   </div>
 }

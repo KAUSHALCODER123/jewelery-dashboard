@@ -251,6 +251,7 @@ const CLEAR_TABLES = [
   'reservation', 'memo_doc', 'hallmark_batch', 'hallmark_item', 'hallmark_event',
   // Loans point at party and voucher, and payroll at voucher, so they go with them.
   'gold_loan', 'gold_loan_payment', 'staff_attendance', 'staff_payroll',
+  'followup_done',
 ]
 
 /**
