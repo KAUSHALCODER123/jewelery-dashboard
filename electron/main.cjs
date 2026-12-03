@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { execFile } = require('node:child_process')
+const { createHash } = require('node:crypto')
 
 const db = require('./db.cjs')
 const api = require('./api.cjs')
@@ -16,6 +17,7 @@ const { waBroadcast } = require('./wa-broadcast.cjs')
 const photo = require('./photos.cjs')
 const { followups } = require('./followups.cjs')
 const { createBackupScheduler } = require('./backup-scheduler.cjs')
+const { buildTallyExport, buildGstr1, tallyConfig, validateTallyMap } = require('./tax-export.cjs')
 let backupScheduler
 
 const isDev = process.env.NODE_ENV === 'development'
@@ -174,6 +176,10 @@ const CHANNEL_PERMISSION = {
   'reports:outstanding': 'view_financials',
   'reports:gstRegister': 'view_financials',
   'reports:gstReturn': 'view_financials',
+  'taxExport:tallyConfig': 'view_financials',
+  'taxExport:tally': 'view_financials',
+  'taxExport:gstr1Preview': 'view_financials',
+  'taxExport:gstr1': 'view_financials',
   'reports:gstSummary': 'view_financials',
   'reports:hsnSummary': 'view_financials',
   'reports:tcsTds': 'view_financials',
@@ -311,6 +317,75 @@ const PUBLIC_CHANNELS = new Set(['auth:login', 'auth:status', 'auth:logout', 'au
  */
 const PERSONAL_SETTINGS = new Set(['theme', 'scale_port'])
 
+function prepareGstr1(period) {
+  const { json, problems } = buildGstr1(db.get(), api.reports, period)
+  const contents = JSON.stringify(json, null, 2)
+  const review = createHash('sha256').update(contents).update(JSON.stringify(problems)).digest('hex')
+  return { json, contents, problems, review }
+}
+
+async function chooseExportFile(title, defaultPath, extension) {
+  const options = { title, defaultPath, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] }
+  const { canceled, filePath } = await (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options))
+  return canceled ? undefined : filePath
+}
+
+async function saveExportFiles(files) {
+  // Stage all files beside their destinations before replacing either output.
+  const staged = []
+  let saved = 0
+  try {
+    for (const { destination, contents } of files) {
+      const dir = await fs.promises.mkdtemp(path.join(path.dirname(destination), '.parivar-export-'))
+      const source = path.join(dir, 'export')
+      staged.push({ source, destination, dir })
+      await fs.promises.writeFile(source, contents, 'utf8')
+    }
+    for (const { source, destination } of staged) {
+      await fs.promises.rename(source, destination)
+      saved++
+    }
+  } catch (error) {
+    if (saved) throw new Error(`Saved ${path.basename(staged[0].destination)}. Could not save the second file. Try the export again. ${error.message}`)
+    throw error
+  } finally {
+    await Promise.allSettled(staged.map(async ({ source, dir }) => {
+      await fs.promises.rm(source, { force: true })
+      await fs.promises.rmdir(dir)
+    }))
+  }
+}
+
+const taxExport = {
+  tallyConfig: () => tallyConfig(db.get()),
+  tally: async (options) => {
+    const { masters, vouchers, documents } = buildTallyExport(db.get(), options)
+    if (!documents.length) throw new Error('There are no vouchers to export for these dates.')
+    const mastersPath = await chooseExportFile('Save Tally ledgers', `tally-masters-${options.from}_${options.to}.xml`, 'xml')
+    if (!mastersPath) return { saved: false }
+    const vouchersPath = await chooseExportFile('Save Tally vouchers',
+      path.join(path.dirname(mastersPath), `tally-vouchers-${options.from}_${options.to}.xml`), 'xml')
+    if (!vouchersPath) return { saved: false }
+    const normalized = file => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file)
+    if (normalized(mastersPath) === normalized(vouchersPath)) throw new Error('Choose different files for ledgers and vouchers.')
+    await saveExportFiles([{ destination: mastersPath, contents: masters }, { destination: vouchersPath, contents: vouchers }])
+    return { saved: true, count: documents.length }
+  },
+  gstr1Preview: (period) => {
+    const { problems, review } = prepareGstr1(period)
+    return { problems, review }
+  },
+  gstr1: async (period) => {
+    const { json, contents, problems, review } = prepareGstr1(period)
+    if (review !== period.review) throw new Error('The GST report changed. Review the filing month again before saving.')
+    if (problems.some(problem => problem.blocking)) throw new Error('Fix the items marked Fix before saving.')
+    const destination = await chooseExportFile('Save GSTR-1 JSON', `GSTR1_${json.gstin}_${json.fp}.json`, 'json')
+    if (!destination) return { saved: false }
+    await saveExportFiles([{ destination, contents }])
+    return { saved: true }
+  },
+}
+
 function guard(channel, payload) {
   if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword', 'app:edition'].includes(channel) && auth.status().defaultPassword) {
     throw new Error('Please sign in as admin and change the default password before continuing')
@@ -328,6 +403,14 @@ function guard(channel, payload) {
   if (channel === 'settings:set' && String(payload?.key || '').startsWith('wa_')) throw new Error('WhatsApp settings are reserved')
   if (channel === 'settings:set' && !PERSONAL_SETTINGS.has(payload?.key)) {
     session.require('manage_settings')
+    if (payload.key === 'tally_ledger_map') {
+      const mapping = JSON.parse(payload.value)
+      if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping) ||
+          Object.values(mapping).some(value => typeof value !== 'string')) {
+        throw new Error('Enter valid Tally ledger names.')
+      }
+      validateTallyMap(tallyConfig(db.get(), mapping).ledgerMap)
+    }
     return
   }
   session.require(CHANNEL_PERMISSION[channel] ?? 'daily')
@@ -346,7 +429,7 @@ function registerIpc() {
     }
     return fn(event, payload)
   })
-  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo, followups })) {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo, followups, taxExport })) {
     for (const [name, fn] of Object.entries(methods)) {
       handle(`${group}:${name}`, async (_evt, payload) => {
         try {

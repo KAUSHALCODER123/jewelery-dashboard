@@ -554,8 +554,42 @@ function localISODate(d = new Date()) {
   const pad = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
+const GST_STATES = {
+  '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh',
+  '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan',
+  '09': 'Uttar Pradesh', 10: 'Bihar', 11: 'Sikkim', 12: 'Arunachal Pradesh',
+  13: 'Nagaland', 14: 'Manipur', 15: 'Mizoram', 16: 'Tripura', 17: 'Meghalaya',
+  18: 'Assam', 19: 'West Bengal', 20: 'Jharkhand', 21: 'Odisha', 22: 'Chhattisgarh',
+  23: 'Madhya Pradesh', 24: 'Gujarat', 25: 'Daman and Diu',
+  26: 'Dadra and Nagar Haveli and Daman and Diu', 27: 'Maharashtra', 28: 'Andhra Pradesh (Old)',
+  29: 'Karnataka', 30: 'Goa', 31: 'Lakshadweep', 32: 'Kerala', 33: 'Tamil Nadu',
+  34: 'Puducherry', 35: 'Andaman and Nicobar Islands', 36: 'Telangana',
+  37: 'Andhra Pradesh', 38: 'Ladakh', 97: 'Other Territory',
+}
+const stateKey = (name) => String(name ?? '').trim().toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '')
+const gstStateCodes = new Map(Object.entries(GST_STATES).map(([code, name]) => [stateKey(name), code]))
+for (const [name, code] of Object.entries({
+  orissa: '21', uttaranchal: '05', pondicherry: '34', telengana: '36',
+  dadraandnagarhaveli: '26', newdelhi: '07', nctofdelhi: '07', tamilnadu: '33',
+})) gstStateCodes.set(name, code)
+function gstStateCode(value) {
+  const text = String(value ?? '').trim()
+  return (/^\d{1,2}$/.test(text) && GST_STATES[text.padStart(2, '0')])
+    ? text.padStart(2, '0') : gstStateCodes.get(stateKey(text))
+}
 function isIntraState(place, companyState) {
-  return (place || '').trim().toLowerCase() === (companyState || '').trim().toLowerCase()
+  const code = gstStateCode(place)
+  const home = gstStateCode(companyState)
+  return code && home ? code === home : stateKey(place) === stateKey(companyState)
+}
+
+function gstSplit(amount, intra) {
+  const n = num(amount)
+  const paise = Math.round(Math.abs(n) * 100)
+  if (!intra) return { cgst: 0, sgst: 0, igst: Math.sign(n) * paise / 100 }
+  // Give the odd paisa to CGST and use the same split when reversing a supply.
+  const sign = Math.sign(n)
+  return { cgst: sign * Math.ceil(paise / 2) / 100, sgst: sign * Math.floor(paise / 2) / 100, igst: 0 }
 }
 
 /** Payment modes that land in the cash drawer. */
@@ -580,7 +614,7 @@ function advanceOffLegs(legs, advance) {
 
 module.exports = {
   CASH_MODES, advanceOffLegs,
-  localISODate, isIntraState,
+  localISODate, GST_STATES, gstStateCode, isIntraState, gstSplit,
   r2, r3, num, nn,
   netWeight, fineWeight, rateBasis, GOLD_RATE_PURITY,
   saleLine, allocateDirectTotal, urdLine, urdTotals, saleTotals, metalSettlement,

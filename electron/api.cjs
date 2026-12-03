@@ -2890,7 +2890,12 @@ const sale = {
         `UPDATE order_booking SET status='RECEIVED', sale_id=NULL WHERE sale_id = ?`
       ).run(id)
       for (const o of reopened) postOrderUrd(db, o.id)
+      const before = db.prepare(`SELECT prefix, bill_no, bill_date, gst_not_required FROM sale WHERE id = ?`).get(id)
       db.prepare(`DELETE FROM sale WHERE id = ?`).run(id)
+      if (before) require('./audit.cjs').recordStrict(db, {
+        actor: require('./auth.cjs').session.get()?.username, entity: 'sale', entity_id: id,
+        operation: 'remove', business_date: before.bill_date, before,
+      })
       return true
     })
     return tx()
@@ -5166,7 +5171,7 @@ const saleReturn = {
   remove: ({ id }) => {
     const db = get()
     const tx = db.transaction(() => {
-      const was = db.prepare(`SELECT against_sale_id FROM sale_return WHERE id = ?`).get(id)
+      const was = db.prepare(`SELECT against_sale_id, prefix, return_no, return_date FROM sale_return WHERE id = ?`).get(id)
       for (const l of db.prepare(
         `SELECT tag_stock_id FROM sale_return_item WHERE return_id = ?`).all(id)) {
         // Undoing the return puts the piece back to sold, on the bill that sold
@@ -5182,6 +5187,10 @@ const saleReturn = {
       clearPostings(db, 'SALERET', id)
       lotsOk()
       db.prepare(`DELETE FROM sale_return WHERE id = ?`).run(id)
+      if (was) require('./audit.cjs').recordStrict(db, {
+        actor: require('./auth.cjs').session.get()?.username, entity: 'sale_return', entity_id: id,
+        operation: 'remove', business_date: was.return_date, before: was,
+      })
       return true
     })
     return tx()
@@ -6295,8 +6304,13 @@ const stockSettlement = {
   remove: ({ id }) => {
     const db = get()
     const tx = db.transaction(() => {
+      const before = db.prepare(`SELECT prefix, settle_no, settle_date, direction, gst_amount FROM stock_settlement WHERE id=?`).get(id)
       clearPostings(db, 'SETTLE', id)
       db.prepare(`DELETE FROM stock_settlement WHERE id = ?`).run(id)
+      if (before?.direction === 'IN' && before.gst_amount > 0) require('./audit.cjs').recordStrict(db, {
+        actor: require('./auth.cjs').session.get()?.username, entity: 'stock_settlement', entity_id: id,
+        operation: 'remove', business_date: before.settle_date, before,
+      })
       return true
     })
     return tx()
@@ -8078,13 +8092,16 @@ const reports = {
           `SELECT s.bill_date AS date, s.bill_no AS doc_no, 'Sales invoice' AS doc_type, s.party_name,
                   MAX(0, s.bill_amount - s.bill_discount - s.making_discount - s.loyalty_discount) AS taxable,
                   s.gst_amount, s.total_amount AS total,
-                  s.state AS place_of_supply, p.gstin
+                  s.state AS place_of_supply, p.gstin,
+                  'sale' AS source, s.id AS source_id, s.gst_pct AS rate, s.party_id,
+                  NULL AS original_total, NULL AS original_date
            FROM sale s LEFT JOIN party p ON p.id = s.party_id
            WHERE s.bill_date BETWEEN @from AND @to AND s.gst_amount > 0
            UNION ALL
            SELECT sr.return_date, sr.return_no, 'Sales return (credit note)', sr.party_name,
                   -sr.bill_amount, -sr.gst_amount, -sr.total_amount,
-                  COALESCE(s.state, p.state, '') AS place_of_supply, p.gstin
+                  COALESCE(s.state, p.state, '') AS place_of_supply, p.gstin,
+                  'sale_return', sr.id, sr.gst_pct, sr.party_id, s.total_amount, s.bill_date
            FROM sale_return sr
            LEFT JOIN sale s ON s.id = sr.against_sale_id
            LEFT JOIN party p ON p.id = sr.party_id
@@ -8092,7 +8109,8 @@ const reports = {
            UNION ALL
            SELECT ss.settle_date, ss.settle_no, 'Metal settlement', ss.party_name,
                   ss.amount, ss.gst_amount, ss.bill_amount,
-                  COALESCE(p.state, '') AS place_of_supply, p.gstin
+                  COALESCE(p.state, '') AS place_of_supply, p.gstin,
+                  'settlement', ss.id, ss.gst_pct, ss.party_id, NULL, NULL
            FROM stock_settlement ss LEFT JOIN party p ON p.id = ss.party_id
            WHERE ss.direction = 'IN' AND ss.settle_date BETWEEN @from AND @to AND ss.gst_amount > 0
            ORDER BY date, doc_no`).all(range)
@@ -8103,11 +8121,9 @@ const reports = {
       return {
         ...r,
         taxable: calc.r2(r.taxable), gst_amount: calc.r2(gst), total: calc.r2(r.total),
-        cgst: intra ? calc.r2(gst / 2) : 0,
-        sgst: intra ? calc.r2(gst / 2) : 0,
-        igst: intra ? 0 : calc.r2(gst),
+        ...calc.gstSplit(gst, intra),
         supply: intra ? 'Intra' : 'Inter',
-        segment: r.gstin ? 'B2B' : 'B2C',
+        segment: String(r.gstin || '').trim() ? 'B2B' : 'B2C',
       }
     })
     const sub = (pred) => {
@@ -8156,7 +8172,7 @@ const reports = {
    * HSN-wise summary — sale lines grouped by HSN code, with taxable value and the
    * tax on it (apportioned from the bill's GST rate). Required in the GST return.
    */
-  hsnSummary: ({ from, to } = {}) => {
+  hsnSummary: ({ from, to, detail = false } = {}) => {
     const db = get()
     const range = reportRange(from, to)
     // Each line takes its share of the bill's taxable value and GST, as the
@@ -8164,32 +8180,42 @@ const reports = {
     // making discounts (so the HSN summary came out higher than the invoices
     // it summarises) and, on a weightwise bill, the metal actually settled.
     const lines = db.prepare(
-      `SELECT COALESCE(NULLIF(i.hsn,''),'—') AS hsn, i.qty, i.item_total,
+      `SELECT COALESCE(NULLIF(TRIM(i.hsn),''),'—') AS hsn, i.qty, i.item_total,
+              i.gross_wt, i.net_wt, s.id AS source_id,
               MAX(0, s.bill_amount - s.bill_discount - s.making_discount - s.loyalty_discount)
                 AS bill_taxable,
               s.gst_amount,
               (SELECT SUM(i2.item_total) FROM sale_item i2 WHERE i2.sale_id = s.id) AS bill_lines
        FROM sale_item i JOIN sale s ON s.id = i.sale_id
-       WHERE s.bill_date BETWEEN @from AND @to AND s.gst_not_required = 0`).all(range)
+       WHERE s.bill_date BETWEEN @from AND @to AND s.gst_not_required = 0
+       ORDER BY s.id, i.line_no`).all(range)
     // A credit note reverses the original taxable supply.  Its individual
     // return lines do not persist tax columns, so apportion the document's
     // taxable value and GST by the value of the goods returned on each line,
     // exactly as invoice lines are apportioned above.
     const returns = db.prepare(
-      `SELECT COALESCE(NULLIF(i.hsn,''),'—') AS hsn, ri.qty, ri.total_amount,
+      `SELECT COALESCE(NULLIF(TRIM(si.hsn),''),NULLIF(TRIM(i.hsn),''),'—') AS hsn,
+              ri.qty, ri.total_amount, ri.gross_wt, ri.net_wt, sr.id AS source_id,
               sr.bill_amount AS bill_taxable, sr.gst_amount,
               (SELECT SUM(ri2.total_amount) FROM sale_return_item ri2
                WHERE ri2.return_id = sr.id) AS bill_lines
        FROM sale_return_item ri
        JOIN sale_return sr ON sr.id = ri.return_id
+       LEFT JOIN sale_item si ON si.sale_id = sr.against_sale_id AND si.line_no = ri.sale_line_no
        LEFT JOIN item i ON i.id = ri.item_id
-       WHERE sr.return_date BETWEEN @from AND @to AND sr.gst_amount > 0`).all(range)
+       WHERE sr.return_date BETWEEN @from AND @to AND sr.gst_amount > 0
+       ORDER BY sr.id, ri.line_no`).all(range)
     // Fine metal sold in a settlement is on GSTR-1 as an outward supply, so it
     // belongs here too, under the bullion heading for its metal.
     const BULLION_HSN = { Gold: '7108', Silver: '7106', Platinum: '7110' }
     const settlements = db.prepare(
-      `SELECT metal, amount, gst_amount FROM stock_settlement
+      `SELECT id AS source_id, metal, amount, gst_amount, fine_wt AS net_wt FROM stock_settlement
        WHERE direction = 'IN' AND settle_date BETWEEN @from AND @to AND gst_amount > 0`).all(range)
+    if (detail) return [
+      ...lines.map(l => ({ ...l, source: 'sale', value: l.item_total })),
+      ...returns.map(l => ({ ...l, source: 'sale_return', value: l.total_amount })),
+      ...settlements.map(s => ({ ...s, source: 'settlement', value: s.amount, hsn: BULLION_HSN[s.metal] || '—' })),
+    ]
     const byHsn = new Map()
     for (const s of settlements) {
       const hsn = BULLION_HSN[s.metal] || '—'
