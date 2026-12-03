@@ -225,7 +225,7 @@ const KEEP_TABLES = [
   'company', 'settings', 'app_user', 'branch', 'grid_pref',
   'item_type', 'item_group', 'design', 'item', 'rate_master', 'metal_rate',
   'account', 'voucher_series', 'gss_scheme',
-  'category', 'item_alias', 'catalogue_batch', 'migration_log',
+  'category', 'item_alias', 'catalogue_batch', 'migration_log', 'photo',
   // The staff list is setup, like logins; their attendance and pay are not.
   'staff_employee',
   // The audit trail outlives a clear: it is the record that the clear happened.
@@ -272,6 +272,7 @@ async function clearEntriesUnlocked({ dataDir, db, stamp }) {
     // Checked once at commit, not row by row, so the order tables are emptied
     // in does not matter — only that nothing kept still points at them.
     live.pragma('defer_foreign_keys = ON')
+    if (present.has('photo')) removed.photo = live.prepare("DELETE FROM photo WHERE owner_type != 'item'").run().changes
     for (const t of tables) removed[t] = live.prepare(`DELETE FROM ${t}`).run().changes
     live.prepare(`UPDATE voucher_series SET next_no = 1`).run()
     if (present.has('sqlite_sequence')) {

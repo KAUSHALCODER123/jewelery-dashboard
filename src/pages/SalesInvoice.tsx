@@ -1,3 +1,4 @@
+import { PhotoThumb } from '../lib/photo'
 import { nextRate } from '../lib/ratePrefill'
 import { RateStrip, type RateBoard } from '../lib/RateStrip'
 import calc from '../../electron/calc.cjs'
@@ -872,6 +873,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                         )
                         case 'item_name': return (
                           <td key={c.key} style={{ position: 'relative' }}>
+                            {r.tag_stock_id && <PhotoThumb ownerType="tag" ownerId={r.tag_stock_id} />}
                             <ItemCell row={r} onPick={(ts) => applyTag(i, ts)}
                               onPickLoose={(it) => applyLoose(i, it)}
                               // Typing over a picked item unpicks it. item_id has

@@ -1,3 +1,4 @@
+import { PhotoStrip } from '../lib/photo'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { InventoryFilters, Pagination, SavedViews } from '../lib/inventory'
 import { Icon } from '../lib/icons'
@@ -99,6 +100,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
   // Reprint protection: "Not printed" lists only pieces whose label has never
   // been run, so a batch can be finished without labelling anything twice.
   const [printedFilter, setPrintedFilter] = useState('ALL')
+  const [photoTag, setPhotoTag] = useState<any>(null)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [labelling, setLabelling] = useState<any[] | null>(null)
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
@@ -761,7 +763,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                         <input type="checkbox" checked={selected.has(r.id)}
                           onChange={() => toggleOne(r.id)} style={{ accentColor: 'var(--gold)' }} />
                       </td>
-                      <td className="mono strong">{r.tag}</td>
+                      <td className="mono strong"><button className="btn btn-sm" onClick={() => setPhotoTag(r)}>{r.tag}</button></td>
                       <td>{r.item_name}</td>
                       <td>{r.group_name || '—'}</td>
                       <td className="r num">{wt(r.gross_wt)}</td>
@@ -801,6 +803,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
         </div>
       </div>
 
+      {photoTag && <Modal title={`Tag ${photoTag.tag} photos`} onClose={() => setPhotoTag(null)}><PhotoStrip ownerType="tag" ownerId={photoTag.id} /></Modal>}
       {importing && (
         <ImportCsv defaults={defaults} onClose={() => setImporting(false)}
           onImport={(parsed) => {

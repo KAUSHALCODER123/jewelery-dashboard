@@ -64,6 +64,7 @@ function open(userDataDir, { skipRestoreRecovery = false } = {}) {
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8')
   db.exec(schema)
   migrate()
+  db.exec(`CREATE TABLE IF NOT EXISTS photo (id INTEGER PRIMARY KEY, owner_type TEXT NOT NULL CHECK(owner_type IN ('item','tag','order','repair','loan')), owner_id INTEGER NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, bytes BLOB NOT NULL, thumb BLOB NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP, actor TEXT); CREATE INDEX IF NOT EXISTS idx_photo_owner ON photo(owner_type, owner_id);`)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_stock_discovery ON tag_stock(status,item_id,net_wt);
     CREATE INDEX IF NOT EXISTS idx_stock_location ON tag_stock(location,shelf_tray,status);
     CREATE INDEX IF NOT EXISTS idx_stock_huid ON tag_stock(huid COLLATE NOCASE);
