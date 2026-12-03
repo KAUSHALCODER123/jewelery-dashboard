@@ -80,7 +80,9 @@ window.__t = {
     b.click()
   },
   clickIn(rootSel, text) {
-    const root = document.querySelector(rootSel) || document
+    // The last match is the topmost (most recently opened) modal.
+    const root = [...document.querySelectorAll(rootSel)].pop()
+    if (!root) throw new Error('not on screen: ' + rootSel)
     this.click(text, root)
   },
 
@@ -103,11 +105,57 @@ window.__t = {
     for (let i = 0; i < values.length; i++) await this.typeInto(ins[i], values[i][0])
   },
 
+  /* The input or select inside the .field whose label starts with this text. */
+  field(label) {
+    const f = [...document.querySelectorAll('.field')]
+      .find(x => x.querySelector('.label')?.textContent.trim().startsWith(label))
+    return f && f.querySelector('select, input, textarea')
+  },
+  async fill(label, value) {
+    const el = this.field(label)
+    if (!el) throw new Error('field not found: ' + label)
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    await this.wait(300)
+    if (el.tagName === 'SELECT') { this.cursorAt(el); this.setSelect(el, String(value)) }
+    else await this.typeInto(el, String(value))
+  },
+  /* Settings and report pages use tab buttons, not the sidebar. */
+  tab(text) {
+    const b = [...document.querySelectorAll('.tab, [role="tab"], .tabs button, .seg button, button')]
+      .find(x => x.textContent.trim() === text)
+    if (!b) throw new Error('tab not found: ' + text)
+    this.cursorAt(b)
+    b.click()
+  },
+  closePrint() { document.getElementById('__demo_print')?.remove() },
+  /* Every Modal has an × in its header labelled "Close". */
+  closeModal() {
+    const b = [...document.querySelectorAll('.modal button[aria-label="Close"]')].pop()
+    if (b) { this.cursorAt(b); b.click() }
+  },
+
   pickSelect(sel, index, value) {
     const el = document.querySelectorAll(sel)[index]
     if (!el) return
     this.cursorAt(el)
     this.setSelect(el, String(value))
+  },
+
+  /* A long option list renders as a searchable combobox, not a <select>:
+     type into the one with this placeholder and take the first match. */
+  async pickCombo(placeholderStart, query) {
+    const box = [...document.querySelectorAll('.ac input[role="combobox"]')]
+      .find(i => (i.placeholder || '').startsWith(placeholderStart))
+    if (!box) throw new Error('combobox not found: ' + placeholderStart)
+    box.focus()
+    box.dispatchEvent(new FocusEvent('focus'))
+    await this.typeInto(box, query, 90)
+    await this.wait(700)
+    const opt = [...document.querySelectorAll('.ac-list .ac-item')]
+      .find(o => o.textContent.trim().toLowerCase().startsWith(query.toLowerCase()))
+    if (!opt) throw new Error('no option for: ' + query)
+    this.cursorAt(opt); opt.click()
+    await this.wait(500)
   },
 
   /* The page's own search box. */

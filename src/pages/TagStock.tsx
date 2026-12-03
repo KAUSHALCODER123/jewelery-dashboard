@@ -651,7 +651,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                             {c.key === 'gross_wt' ? (
                               <div className="row" style={{ gap: 2 }}>
                                 <input className="right" inputMode="decimal" value={(r as any)[c.key] ?? ''}
-                                  style={{ minWidth: 0, flex: 1 }}
+                                  style={{ minWidth: 72, flex: 1 }}
                                   {...scaleWeightProps((g) => setCell(i, 'gross_wt', String(g)))}
                                   onChange={(e) => {
                                     const t = e.target.value
