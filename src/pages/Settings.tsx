@@ -14,6 +14,7 @@ import InvoiceLayoutEditor, { HeaderDesigner } from './InvoiceLayoutEditor'
 import Users from './Users'
 import GoogleDrive from './GoogleDrive'
 import MobileAccess from './MobileAccess'
+import ScaleSettings from './settings/ScaleSettings'
 
 /**
  * Making Master and Wastage Master — default making charges and wastage
@@ -202,7 +203,7 @@ function LoyaltySettings() {
 export default function Settings({ tab: initialTab, role, edition }: { tab?: string; role?: string; edition?: string } = {}) {
   const run = useAction()
   const [tab, setTab] = useState<
-    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'whatsapp'
+    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'scale' | 'whatsapp'
   >((initialTab as any) || 'company')
   const [tabNavigation, setTabNavigation] = useState(() => localStorage.getItem('tab-list-navigation') === 'true')
   const [form, setForm] = useState<any>(null)
@@ -293,6 +294,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
           ['users', 'Users'],
           ['data', 'Data & Backup'],
           ['mobile', 'Mobile View'],
+          ['scale', 'Weighing Scale'],
           ...(role === 'owner' && edition === 'pro' ? [['whatsapp', 'WhatsApp Offers (Pro)'] as const] : []),
         ] as const).map(([k, label]) => (
           <button key={k} className="tab" aria-selected={tab === k} onClick={() => setTab(k as any)}>
@@ -492,6 +494,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
       {tab === 'users' && <Users />}
 
       {tab === 'mobile' && <MobileAccess />}
+      {tab === 'scale' && <ScaleSettings />}
       {tab === 'whatsapp' && role === 'owner' && edition === 'pro' && <WhatsAppSettings />}
 
       {tab === 'data' && (

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { Icon } from '../lib/icons'
 import { Autocomplete, Empty, Field, Input, Loading, Modal, Segmented, Select, useAction, useAsync, useDebounced } from '../lib/ui'
 import { dmy, money, todayISO } from '../lib/format'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
 const n = (v: any) => Number(v) || 0
 const gm = (v: any) => `${n(v).toFixed(3)} g`
@@ -82,7 +83,15 @@ function CreateLoan({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
       <Field label="Locker location"><Input value={f.locker_location} onChange={e => set('locker_location', e.target.value)} placeholder="Locker / tray" /></Field>
       <Field label="Appraiser"><Input value={f.appraiser} onChange={e => set('appraiser', e.target.value)} /></Field>
       <Field label="Articles" required className="span-3"><Input value={f.article_description} onChange={e => set('article_description', e.target.value)} placeholder="2 bangles, 1 chain; identifying marks…" /></Field>
-      <Field label="Gross weight (g)" required><Input className="right" type="number" min="0" step="0.001" value={f.gross_wt || ''} onChange={e => { const gross = n(e.target.value); setF(x => ({ ...x, gross_wt: gross, net_wt: Math.max(0, gross - n(x.stone_wt)) })) }} /></Field>
+      <Field label="Gross weight (g)" required>
+        <div className="row" style={{ gap: 6 }}>
+          <Input className="right" type="number" min="0" step="0.001" value={f.gross_wt || ''}
+            style={{ flex: 1 }}
+            {...scaleWeightProps((gross) => setF(x => ({ ...x, gross_wt: gross, net_wt: Math.max(0, gross - n(x.stone_wt)) })))}
+            onChange={e => { const gross = n(e.target.value); setF(x => ({ ...x, gross_wt: gross, net_wt: Math.max(0, gross - n(x.stone_wt)) })) }} />
+          <ScaleButton onWeight={(gross) => setF(x => ({ ...x, gross_wt: gross, net_wt: Math.max(0, gross - n(x.stone_wt)) }))} />
+        </div>
+      </Field>
       <Field label="Stone/non-gold (g)"><Input className="right" type="number" min="0" step="0.001" value={f.stone_wt || ''} onChange={e => { const stone = n(e.target.value); setF(x => ({ ...x, stone_wt: stone, net_wt: Math.max(0, n(x.gross_wt) - stone) })) }} /></Field>
       <Field label="Net gold (g)" required><Input className="right" type="number" min="0" step="0.001" value={f.net_wt || ''} onChange={e => set('net_wt', n(e.target.value))} /></Field>
       <Field label="Purity %" required><Input className="right" type="number" min="0" max="100" step="0.1" value={f.purity || ''} onChange={e => set('purity', n(e.target.value))} /></Field>

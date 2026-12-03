@@ -2,6 +2,7 @@ import { RateStrip } from './lib/RateStrip'
 import { useListNavigation } from './lib/listNavigation'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon, Logo } from './lib/icons'
+import { ScaleProvider } from './lib/scale'
 import { useAsync } from './lib/ui'
 import { dmy, todayISO } from './lib/format'
 
@@ -246,6 +247,7 @@ export default function App() {
   }
 
   return (
+    <ScaleProvider>
     <div className="shell" data-collapsed={collapsed}>
       <aside className="sidebar">
         <div className="brand">
@@ -334,6 +336,7 @@ export default function App() {
       <RateStrip promptOnly />
       {paletteOpen && <Palette go={go} onClose={() => setPaletteOpen(false)} edition={edition} role={user.role} />}
     </div>
+    </ScaleProvider>
   )
 }
 

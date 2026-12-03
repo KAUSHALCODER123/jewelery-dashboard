@@ -13,6 +13,7 @@ import { pdfInvoice, printInvoice, shareInvoice } from '../lib/printing'
 import { ShareHint, useBillShare } from '../lib/share'
 import { GridSettingsButton, Rate10Cell, useGridCols, type GridCol } from '../lib/grid'
 import { Pagination } from '../lib/inventory'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
 const OVER_SETTLED = 'Settling more metal than is owed — check the Balance Weight rows.'
 
@@ -63,7 +64,7 @@ const ITEM_COLS: GridCol[] = [
   // was sold out of. A tagged piece already knows its purchase.
   { key: 'purchase_id', label: 'From Purchase', width: 150 },
   { key: 'qty', label: 'Qty', width: 54 },
-  { key: 'gross_wt', label: 'Gross Wt', width: 78 },
+  { key: 'gross_wt', label: 'Gross Wt', width: 98 },
   { key: 'purity', label: 'Purity', width: 66 },
   { key: 'stone_wt', label: 'Stone Wt', width: 70 },
   { key: 'stone_rate', label: 'Stone Rate', width: 74 },
@@ -884,7 +885,12 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                           </td>
                         )
                         // Weight changes invalidate the net weight so it re-derives.
-                        case 'gross_wt': case 'stone_wt': case 'diamond_wt': return (
+                        case 'gross_wt': return (
+                          <NumCell key={c.key} v={r.gross_wt}
+                            on={(v) => setItem(i, { gross_wt: v, net_wt: '' })}
+                            onScale={!r.tag_stock_id ? (g) => setItem(i, { gross_wt: String(g), net_wt: '' }) : undefined} />
+                        )
+                        case 'stone_wt': case 'diamond_wt': return (
                           <NumCell key={c.key} v={r[c.key]} on={(v) => setItem(i, { [c.key]: v, net_wt: '' })} />
                         )
                         // Rate is typed per ten grams; the line keeps per gram.
@@ -954,7 +960,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                     <th style={{ width: 28 }}></th>
                     <th style={{ width: 130 }}>Name</th>
                     <th style={{ minWidth: 150 }}>Description</th>
-                    <th style={{ width: 84, textAlign: 'right' }}>Gross Wt</th>
+                    <th style={{ width: 100, textAlign: 'right' }}>Gross Wt</th>
                     <th style={{ width: 84, textAlign: 'right' }}>Net Wt</th>
                     <th style={{ width: 76, textAlign: 'right' }}>Purity %</th>
                     <th style={{ width: 88, textAlign: 'right' }}>Rate</th>
@@ -969,7 +975,8 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                       </td>
                       <td><input value={u.name} onChange={(e) => setUrdRow(i, { name: e.target.value })} /></td>
                       <td><input value={u.description} onChange={(e) => setUrdRow(i, { description: e.target.value })} /></td>
-                      <NumCell v={u.gross_wt} on={(v) => setUrdRow(i, { gross_wt: v, net_wt: v })} />
+                      <NumCell v={u.gross_wt} on={(v) => setUrdRow(i, { gross_wt: v, net_wt: v })}
+                        onScale={(g) => setUrdRow(i, { gross_wt: String(g), net_wt: String(g) })} />
                       <NumCell v={u.net_wt} on={(v) => setUrdRow(i, { net_wt: v })} />
                       <NumCell v={u.purity} on={(v) => setUrdRow(i, { purity: v })} />
                       {/* Fine weight is still what the old gold is priced, stocked
@@ -1458,7 +1465,24 @@ function W({ label, v }: { label: string; v: any }) {
   )
 }
 
-function NumCell({ v, on }: { v: any; on: (v: string) => void }) {
+function NumCell({ v, on, onScale }: { v: any; on: (v: string) => void; onScale?: (g: number) => void }) {
+  if (onScale) {
+    return (
+      <td>
+        <div className="row" style={{ gap: 2 }}>
+          <input className="right" inputMode="decimal" value={v ?? ''}
+            style={{ minWidth: 0, flex: 1 }}
+            onChange={(e) => {
+              const t = e.target.value
+              if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
+              on(t)
+            }}
+            {...scaleWeightProps(onScale, (e) => e.target.select())} />
+          <ScaleButton compact onWeight={onScale} />
+        </div>
+      </td>
+    )
+  }
   return (
     <td>
       <input className="right" inputMode="decimal" value={v ?? ''}

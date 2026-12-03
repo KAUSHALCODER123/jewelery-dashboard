@@ -7,6 +7,7 @@ import {
 import { num } from '../lib/calc'
 import { dmy, money, todayISO, wt } from '../lib/format'
 import { Pagination } from '../lib/inventory'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
 /**
  * T10 — Customer repair register.
@@ -175,7 +176,13 @@ export default function Repairs(_: { go: (n: string, p?: any) => void }) {
               <Input value={editing.description} readOnly={locked} onChange={e => set({ description: e.target.value })} />
             </Field>
             <Field label="Gross Wt (g)">
-              <Input className="right" inputMode="decimal" value={editing.gross_wt} readOnly={locked} onChange={e => set({ gross_wt: e.target.value })} />
+              <div className="row" style={{ gap: 6 }}>
+                <Input className="right" inputMode="decimal" value={editing.gross_wt} readOnly={locked}
+                  style={{ flex: 1 }}
+                  {...(!locked ? scaleWeightProps((g) => set({ gross_wt: String(g) })) : {})}
+                  onChange={e => set({ gross_wt: e.target.value })} />
+                {!locked && <ScaleButton onWeight={(g) => set({ gross_wt: String(g) })} />}
+              </div>
             </Field>
             <Field label="Net Wt (g)">
               <Input className="right" inputMode="decimal" value={editing.net_wt} readOnly={locked} onChange={e => set({ net_wt: e.target.value })} />

@@ -112,6 +112,7 @@ app.whenReady().then(() => {
   backupScheduler.start()
   initMobile()         // read-only phone view, only if the owner switched it on
   registerIpc()
+  require('./scale.cjs').init({ isDev })
   sweepSharedBills()   // keeps the folder of bills shared over WhatsApp in check
   createWindow()
 
@@ -293,7 +294,7 @@ const PUBLIC_CHANNELS = new Set(['auth:login', 'auth:status', 'auth:logout', 'au
  * and was writable by any staff login through settings:set, which also let
  * them switch on the owner-only phone view by writing its key directly.
  */
-const PERSONAL_SETTINGS = new Set(['theme'])
+const PERSONAL_SETTINGS = new Set(['theme', 'scale_port'])
 
 function guard(channel, payload) {
   if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword', 'app:edition'].includes(channel) && auth.status().defaultPassword) {
