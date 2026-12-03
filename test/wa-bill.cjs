@@ -127,7 +127,7 @@ app.whenReady().then(async () => {
   buildSync({
     entryPoints: [path.join(__dirname, '../src/lib/printing.ts')],
     bundle: true, platform: 'node', format: 'cjs', outfile: bundle,
-    loader: { '.jpeg': 'dataurl', '.png': 'dataurl', '.ts': 'ts' },
+    loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl', '.png': 'dataurl', '.ts': 'ts' },
     logLevel: 'silent',
   })
   const printing = require(bundle)

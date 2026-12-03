@@ -69,7 +69,11 @@ declare global {
         permissions(): Promise<Record<string, boolean> & { role: string | null }>
       }
       company: { read(): Promise<any>; save(p: any): Promise<any> }
-      settings: { all(): Promise<Record<string, string>>; set(p: any): Promise<boolean> }
+      settings: {
+        all(): Promise<Record<string, string>>
+        set(p: any): Promise<boolean>
+        savePrint(p: Record<string, string>): Promise<boolean>
+      }
       taxExport: {
         tallyConfig(): Promise<{ fields: { id: string; label: string }[]; ledgerMap: Record<string, string> }>
         tally(p: { from: string; to: string; include?: string[]; ledgerMap?: Record<string, string> }): Promise<{ saved: boolean; count?: number }>
@@ -201,7 +205,12 @@ declare global {
         remove(p: any): Promise<any>
         toInvoice(p: any): Promise<any>
       }
-      voucher: { list(p?: any): Promise<any[]>; page(p?: any): Promise<any>; save(p: any): Promise<any>; remove(p: any): Promise<any> }
+      voucher: { list(p?: any): Promise<any[]>; page(p?: any): Promise<any>; save(p: any): Promise<any>; remove(p: any): Promise<any>; forPrint(p: { id: number }): Promise<any> }
+      rawPrint: {
+        printers(): Promise<string[]>
+        tags(p: { tagIds: number[]; copies: number }): Promise<{ marked: number; at: string }>
+        testTag(p: Record<string, string>): Promise<void>
+      }
       karagir: {
         ledger(p?: any): Promise<any>
         issue(p: any): Promise<any>

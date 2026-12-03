@@ -14,12 +14,12 @@ app.whenReady().then(async () => {
   const bundle = path.join(dir, 'invoice.cjs')
   buildSync({ entryPoints: [path.join(__dirname, '../src/print/invoice.ts')],
     bundle: true, platform: 'node', format: 'cjs', outfile: bundle,
-    loader: { '.jpeg': 'dataurl', '.png': 'dataurl' }, logLevel: 'silent' })
+    loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl', '.png': 'dataurl' }, logLevel: 'silent' })
   const { invoiceHtml } = require(bundle)
   const urdBundle = path.join(dir, 'urd.cjs')
   buildSync({ entryPoints: [path.join(__dirname, '../src/print/urd.ts')],
     bundle: true, platform: 'node', format: 'cjs', outfile: urdBundle,
-    loader: { '.jpeg': 'dataurl', '.png': 'dataurl' }, logLevel: 'silent' })
+    loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl', '.png': 'dataurl' }, logLevel: 'silent' })
   const { urdBillHtml } = require(urdBundle)
   const data = { company: { name: 'Parivar Jewellers', address: 'Test shop address', phone: '0000000000' },
     sale: { bill_no: 'TEST-1', bill_date: '2026-09-21', party_name: 'Print test customer',

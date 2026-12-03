@@ -57,7 +57,7 @@ app.whenReady().then(async () => {
   buildSync({
     entryPoints: [path.join(__dirname, '../src/print/purchase.ts')],
     bundle: true, platform: 'node', format: 'cjs', outfile: bundle,
-    loader: { '.jpeg': 'dataurl', '.png': 'dataurl' }, logLevel: 'silent',
+    loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl', '.png': 'dataurl' }, logLevel: 'silent',
   })
   const { purchaseBillHtml } = require(bundle)
 

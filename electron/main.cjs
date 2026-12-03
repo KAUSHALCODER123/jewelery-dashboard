@@ -22,6 +22,10 @@ let backupScheduler
 
 const isDev = process.env.NODE_ENV === 'development'
 let win = null
+const rawPrint = require('./raw-print.cjs').createRawPrint({
+  api,
+  getPrinters: () => win?.webContents.getPrintersAsync() ?? [],
+})
 
 function createWindow() {
   win = new BrowserWindow({
@@ -143,6 +147,11 @@ app.on('window-all-closed', () => {
  */
 const CHANNEL_PERMISSION = {
   'photo:add': 'daily', 'photo:list': 'daily', 'photo:get': 'daily', 'photo:remove': 'edit_saved',
+  'rawPrint:printers': 'manage_settings',
+  'rawPrint:testTag': 'manage_settings',
+  'rawPrint:tags': 'daily',
+  'voucher:forPrint': 'daily',
+  'settings:savePrint': 'manage_settings',
   ...Object.fromEntries(['settings','saveSettings','test'].map(name => [`waBroadcast:${name}`, 'manage_settings'])),
   ...Object.fromEntries(['ready','preview','setConsent','start','status','retryFailed','resendUnknown','resume','list','pickImage'].map(name => [`waBroadcast:${name}`, 'irreversible_stock'])),
   'dashboard:summary': 'daily',
@@ -311,7 +320,7 @@ const PUBLIC_CHANNELS = new Set(['auth:login', 'auth:status', 'auth:logout', 'au
 
 /**
  * Settings a signed-in user may change for themselves. Every other key is shop
- * configuration — loyalty rates, the phone view, Google Drive, self-approval —
+ * configuration — including the UPI destination, bill language and tag printer —
  * and was writable by any staff login through settings:set, which also let
  * them switch on the owner-only phone view by writing its key directly.
  */
@@ -429,7 +438,7 @@ function registerIpc() {
     }
     return fn(event, payload)
   })
-  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo, followups, taxExport })) {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo, followups, taxExport, rawPrint })) {
     for (const [name, fn] of Object.entries(methods)) {
       handle(`${group}:${name}`, async (_evt, payload) => {
         try {

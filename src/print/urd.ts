@@ -1,4 +1,5 @@
 import { money, wt, dmy } from '../lib/format'
+import { printLanguage, type PrintSettings } from './lang'
 import shopLogo from '../assets/parivar-jewellers.jpeg?inline'
 import { DEFAULT_INVOICE_CONFIG, type InvoiceConfig } from './invoice'
 
@@ -13,14 +14,16 @@ const esc = (s: any) =>
  * table is the old-gold table, and the money reads the other way round: what
  * the shop owes, what it paid, what it still owes.
  */
-export function urdBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
+export function urdBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>, settings?: PrintSettings) {
   const cfg: InvoiceConfig = { ...DEFAULT_INVOICE_CONFIG, ...(cfgIn || {}) }
   const { company: c, bill: b, party: p, pending_balance, amount_in_words } = data
+  const { label, title, value, css } = printLanguage(settings)
+  const address = value(c?.address, c?.address_local)
   const lines: any[] = b.urds || []
 
   const rows = lines.map((u, i) => `<tr>
       <td class="c">${i + 1}</td>
-      <td>${esc(u.name)}${u.description ? ` <span class="tag">${esc(u.description)}</span>` : ''}</td>
+      <td>${label(String(u.name ?? ''))}${u.description ? ` <span class="tag">${esc(u.description)}</span>` : ''}</td>
       <td class="r">${wt(u.gross_wt)}</td>
       <td class="r">${wt(u.net_wt)}</td>
       <td class="r">${money(u.purity)}</td>
@@ -38,7 +41,7 @@ export function urdBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
 
   return `<!doctype html>
 <meta charset="utf-8">
-<title>Old Gold ${esc(b.bill_no)}</title>
+<title>${title('Old Gold')} ${esc(b.bill_no)}</title>
 <style>
   @page { size: A4; margin: 10mm; }
   * { box-sizing: border-box; }
@@ -83,42 +86,42 @@ export function urdBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
   .sign .s1, .sign .s2 { border-right: 1px solid #000; }
   .sign .s3 { text-align: right; font-weight: 600; }
   .note { padding: 4px 8px; border-top: 1px solid #000; font-size: 9.5px; text-align: center; }
-</style>
+${css}</style>
 <div class="sheet">
   <div class="hd">
     ${cfg.showLogo ? `<img class="shop-logo" src="${shopLogo}" alt="Parivar Jewellers">` : ''}
-    <div class="co">${esc(c?.name || 'Demo')}</div>
-    ${c?.address ? `<div class="co-sub">${esc(c.address)}</div>` : ''}
-    <div class="co-sub">Contact No.: ${esc(c?.phone || '')} ${c?.gstin ? `&nbsp;&nbsp; GST No: ${esc(c.gstin)}` : ''}</div>
-    <div class="ti">${esc(cfg.title && cfg.title !== DEFAULT_INVOICE_CONFIG.title ? cfg.title : 'OLD GOLD PURCHASE')}</div>
+    <div class="co">${value(c?.name || 'Demo', c?.name_local)}</div>
+    ${address ? `<div class="co-sub">${address}</div>` : ''}
+    <div class="co-sub">${label('Contact No.')}: ${esc(c?.phone || '')} ${c?.gstin ? `&nbsp;&nbsp; ${label('GST No')}: ${esc(c.gstin)}` : ''}</div>
+    <div class="ti">${label(cfg.title && cfg.title !== DEFAULT_INVOICE_CONFIG.title ? cfg.title : 'OLD GOLD PURCHASE')}</div>
   </div>
 
   <div class="meta">
     <div class="l">
-      <div><b>Name</b>: ${esc(b.party_name || 'Cash Customer')}</div>
-      <div><b>Address</b>: ${esc(b.address || p?.address || '')}</div>
-      <div><b>Phone</b>: ${esc(b.mobile || p?.mobile || '')}</div>
-      ${b.by_hand ? `<div><b>By Hand</b>: ${esc(b.by_hand)}</div>` : ''}
+      <div><b>${label('Name')}</b>: ${b.party_name ? esc(b.party_name) : label('Cash Customer')}</div>
+      <div><b>${label('Address')}</b>: ${esc(b.address || p?.address || '')}</div>
+      <div><b>${label('Phone')}</b>: ${esc(b.mobile || p?.mobile || '')}</div>
+      ${b.by_hand ? `<div><b>${label('By Hand')}</b>: ${esc(b.by_hand)}</div>` : ''}
     </div>
     <div class="r2">
-      <div><b>Bill No</b>: ${esc(b.bill_no)}</div>
-      <div><b>Date</b>: ${dmy(b.bill_date)}</div>
-      <div><b>Paid By</b>: ${esc(b.payment_mode || 'Cash')}</div>
-      ${b.manual_no ? `<div><b>Manual No</b>: ${esc(b.manual_no)}</div>` : ''}
+      <div><b>${label('Bill No')}</b>: ${esc(b.bill_no)}</div>
+      <div><b>${label('Date')}</b>: ${dmy(b.bill_date)}</div>
+      <div><b>${label('Paid By')}</b>: ${label(b.payment_mode || 'Cash')}</div>
+      ${b.manual_no ? `<div><b>${label('Manual No')}</b>: ${esc(b.manual_no)}</div>` : ''}
     </div>
   </div>
 
   <table class="items">
     <thead><tr>
-      <th style="width:22px">NO</th><th>Description</th>
-      <th style="width:60px">Gr.Wt</th><th style="width:60px">Nt.Wt</th>
-      <th style="width:48px">Purity</th>
-      <th style="width:64px">Rate/g</th><th style="width:76px">Amount</th>
+      <th style="width:22px">${label('NO')}</th><th>${label('Description')}</th>
+      <th style="width:60px">${label('Gr.Wt')}</th><th style="width:60px">${label('Nt.Wt')}</th>
+      <th style="width:48px">${label('Purity')}</th>
+      <th style="width:64px">${label('Rate/g')}</th><th style="width:76px">${label('Amount')}</th>
     </tr></thead>
     <tbody>
       ${rows}${filler}
       <tr class="tot-row">
-        <td></td><td class="r">Total</td>
+        <td></td><td class="r">${label('Total')}</td>
         <td class="r">${wt(sum('gross_wt'))}</td><td class="r">${wt(sum('net_wt'))}</td>
         <td></td><td></td>
         <td class="r">${money(b.purchase_amount)}</td>
@@ -128,21 +131,21 @@ export function urdBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
 
   <div class="split">
     <div class="left">
-      <div class="words"><b>Amount In Words:</b> ${esc(amount_in_words)}</div>
+      <div class="words"><b>${label('Amount In Words')}:</b> ${esc(amount_in_words)}</div>
       ${b.narration ? `<div class="narr">${esc(b.narration)}</div>` : ''}
       <div class="narr" style="margin-top:6px">
-        The above old gold has been received from the customer and valued on its weight and purity
-        at the rate agreed on the day.
+        ${label('The above old gold has been received from the customer and valued on its weight and purity at the rate agreed on the day.', {}, `The above old gold has been received from the customer and valued on its weight and purity
+        at the rate agreed on the day.`)}
       </div>
     </div>
     <div class="right">
       <table class="tot">
-        ${line('Old Gold Value:', money(b.purchase_amount))}
-        ${Number(b.discount) ? line('Less Deduction:', money(b.discount)) : ''}
-        ${Number(b.other_amount) ? line('Other Amount:', money(b.other_amount)) : ''}
-        ${line('Payable to Customer:', money(b.total_amount), 'grand')}
-        ${line('Paid Now:', money(b.amount_given))}
-        ${line('Balance Due to Customer:', money(b.net_balance), 'bal')}
+        ${line(label('Old Gold Value') + ':', money(b.purchase_amount))}
+        ${Number(b.discount) ? line(label('Less Deduction') + ':', money(b.discount)) : ''}
+        ${Number(b.other_amount) ? line(label('Other Amount') + ':', money(b.other_amount)) : ''}
+        ${line(label('Payable to Customer') + ':', money(b.total_amount), 'grand')}
+        ${line(label('Paid Now') + ':', money(b.amount_given))}
+        ${line(label('Balance Due to Customer') + ':', money(b.net_balance), 'bal')}
       </table>
     </div>
   </div>
@@ -150,9 +153,9 @@ export function urdBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
   ${cfg.footerNote ? `<div class="note">${esc(cfg.footerNote)}</div>` : ''}
 
   ${cfg.showSignature ? `<div class="sign">
-    <div class="s1">Customer Sign</div>
-    <div class="s2">${cfg.showPendingBalance && p ? `Khata Balance: ${money(Math.abs(pending_balance))} ${pending_balance >= 0 ? 'Dr' : 'Cr'}` : ''}</div>
-    <div class="s3">For ${esc(c?.name || 'Demo')}</div>
+    <div class="s1">${label('Customer Sign')}</div>
+    <div class="s2">${cfg.showPendingBalance && p ? `${label('Khata Balance')}: ${money(Math.abs(pending_balance))} ${label(pending_balance >= 0 ? 'Dr' : 'Cr')}` : ''}</div>
+    <div class="s3">${label('For')} ${value(c?.name || 'Demo', c?.name_local)}</div>
   </div>` : ''}
 </div>`
 }

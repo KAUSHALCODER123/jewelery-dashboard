@@ -1,7 +1,7 @@
 /** Regression for the WhatsApp report: All loose metal must show what is left
  * to label, including after conversion and when switching purchases/metals.
  * Runs against a temporary database, never the shop's data.
- * npm run build && electron test/tag-summary.cjs
+ * Point PARIVAR_TEST_DIST_DIR at a scratch Vite build, then run with Electron.
  */
 const { app, BrowserWindow, ipcMain } = require('electron')
 const path = require('node:path')
@@ -10,6 +10,7 @@ const os = require('node:os')
 const assert = require('node:assert/strict')
 // Also run against release/win-unpacked/resources/app.asar to check packaging.
 const appRoot = process.env.PARIVAR_TEST_APP_DIR || path.join(__dirname, '..')
+const dist = process.env.PARIVAR_TEST_DIST_DIR || path.join(appRoot, 'dist')
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-tag-summary-'))
 app.setPath('userData', path.join(temp, 'profile'))
@@ -20,16 +21,26 @@ app.whenReady().then(async () => {
   const api = require(path.join(appRoot, 'electron/api.cjs'))
   const { auth, bootstrap } = require(path.join(appRoot, 'electron/auth.cjs'))
   bootstrap()
-  for (const [group, methods] of Object.entries({ ...api, auth })) {
+  const rawJobs = []
+  const rawPrint = require(path.join(appRoot, 'electron/raw-print.cjs')).createRawPrint({
+    api, getPrinters: async () => [{ name: 'Test TSPL printer' }],
+    send: async (_printer, bytes) => rawJobs.push(bytes.toString('ascii')),
+  })
+  const { dashboard } = require(path.join(appRoot, 'electron/dashboard.cjs'))
+  const { followups } = require(path.join(appRoot, 'electron/followups.cjs'))
+  for (const [group, methods] of Object.entries({ ...api, auth, dashboard, followups, rawPrint })) {
     for (const [name, fn] of Object.entries(methods)) {
-      ipcMain.handle(`${group}:${name}`, (_event, params) => {
-        try { return { ok: true, data: fn(params ?? {}) } }
+      ipcMain.handle(`${group}:${name}`, async (_event, params) => {
+        try { return { ok: true, data: await fn(params ?? {}) } }
         catch (e) { return { ok: false, error: e.message } }
       })
     }
   }
   ipcMain.handle('app:info', () => ({ version: 'test', dataDir: temp }))
+  ipcMain.handle('app:edition', () => ({ edition: 'pro' }))
+  ipcMain.handle('backup:status', () => ({}))
   const groups = api.itemGroup.list()
+  api.metalRate.save({ rates: [{ item_group_id: groups.find(g => g.name === '22K Gold').id, rate_per_gm: 6000 }] })
   const makeItem = (name, group) => api.item.save({
     name, item_type_id: group.item_type_id, item_group_id: group.id, design_id: null,
     weight_mode: 'WEIGHT', stock_mode: 'TAG', uom: 'GRAM', hsn: '7113', image: '',
@@ -63,9 +74,25 @@ app.whenReady().then(async () => {
       if (await js(code)) return
       await new Promise(resolve => setTimeout(resolve, 50))
     }
-    throw new Error(`Timed out: ${code}`)
+    const error = await js("document.querySelector('.toast-error')?.textContent || ''")
+    const modal = await js("document.querySelector('.modal')?.textContent || ''")
+    throw new Error(`Timed out: ${code}\n${[error, modal, ...errors].filter(Boolean).join('\n')}`)
   }
-  await win.loadFile(path.join(appRoot, 'dist/index.html'))
+  const printDirect = async () => {
+    const selector = '[aria-label="Print labels"]'
+    await waitFor(`document.querySelector('${selector}')?.textContent.includes('will print directly to Test TSPL printer')`)
+    assert.equal(await js("!!document.querySelector('iframe[title=\"Label preview\"]')"), false)
+    const clicked = await js(`(() => {
+      const button = document.querySelector('${selector} .modal-foot .btn-primary')
+      if (!button || button.disabled) return document.querySelector('${selector}')?.textContent || 'Modal missing'
+      button.click()
+      return true
+    })()`)
+    assert.equal(clicked, true)
+    await waitFor(`!document.querySelector('${selector}') || !!document.querySelector('.toast-error')`)
+    assert.equal(await js("document.querySelector('.toast-error')?.textContent || ''"), '')
+  }
+  await win.loadFile(path.join(dist, 'index.html'))
   await waitFor("document.querySelector('.login-brand img')?.naturalWidth > 0")
   await screenshot('login.png')
   auth.login({ username: 'admin', password: 'admin' })
@@ -193,6 +220,60 @@ app.whenReady().then(async () => {
   assert.equal(await js("document.querySelector('.brand img').naturalWidth > 0"), true)
   await waitFor("document.documentElement.dataset.theme === 'dark'")
   await screenshot('dark-collapsed.png')
+  api.settings.savePrint({ tag_print_mode: 'tspl', tspl_printer: 'Test TSPL printer' })
+  await js("test.click('Print labels')")
+  await printDirect()
+  assert.equal(rawJobs.length, 1)
+  assert.match(rawJobs[0], /PRINT 1,1/)
+  console.log('PASS: Tag Stock sends labels to the configured TSPL printer')
+
+  await js("document.querySelector('[aria-label=\"Toggle sidebar\"]').click()")
+  await js("test.click('Purchase')")
+  await waitFor("document.querySelector('.toolbar input[type=date]')")
+  await js(`{
+    const from = document.querySelector('.toolbar input[type=date]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(from, '2026-09-01')
+    from.dispatchEvent(new Event('input', { bubbles: true }))
+  }`)
+  const purchaseNo = JSON.stringify(purchase.invoice_no)
+  await waitFor(`[...document.querySelectorAll('.data tbody tr')].some(row => row.textContent.includes(${purchaseNo}))`)
+  await js(`[...document.querySelectorAll('.data tbody tr')].find(row => row.textContent.includes(${purchaseNo})).click()`)
+  await waitFor("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Print labels')")
+  await js("test.click('Print labels')")
+  await printDirect()
+  assert.equal(rawJobs.length, 2)
+  const tags = api.purchase.tally({ id: purchase.id }).tags
+  for (const { tag } of tags) assert.ok(rawJobs[1].includes(`"${tag}"`), tag)
+  console.log('PASS: Purchase sends its linked tags to the same TSPL printer')
+
+  api.settings.savePrint({ tag_print_mode: 'driver' })
+  await js("test.click('Print labels')")
+  await waitFor("document.querySelector('iframe[title=\"Label preview\"]')?.contentDocument?.querySelector('.shop-logo')?.naturalWidth > 0")
+  await js("test.click('Cancel')")
+  assert.equal(rawJobs.length, 2)
+  console.log('PASS: Purchase opens the driver label preview in driver mode')
+
+  await js("test.click('Settings')")
+  await waitFor("document.body.textContent.includes('Payments and printing')")
+  await js("test.select('Direct TSPL', 'tspl')")
+  await waitFor("[...document.querySelectorAll('select option')].some(o => o.textContent === 'Test TSPL printer')")
+  for (const [preset, width, height] of [['Dumbbell 95×12', 95, 12], ['Dumbbell 100×15', 100, 15], ['Rectangle 50×25', 50, 25]]) {
+    await js(`test.click(${JSON.stringify(preset)})`)
+    const size = await js(`['Width (mm)', 'Height (mm)'].map(label =>
+      [...document.querySelectorAll('.field')].find(e => e.querySelector('.label')?.textContent.trim() === label)
+        ?.querySelector('input')?.valueAsNumber)`)
+    assert.deepEqual(size, [width, height])
+  }
+  await js("test.click('Print test tag')")
+  await waitFor("[...document.querySelectorAll('.toast-ok')].some(t => t.textContent.includes('Test tag sent to the printer'))")
+  assert.match(rawJobs[2], /^SIZE 50 mm,25 mm\r\n[\s\S]*TEST001/)
+  assert.equal(api.settings.all().tag_print_mode, 'driver')
+  await js("test.click('Save print settings')")
+  await waitFor("[...document.querySelectorAll('.toast-ok')].some(t => t.textContent.includes('Print settings saved'))")
+  assert.equal(api.settings.all().tspl_height_mm, '25')
+  assert.equal(api.settings.all().tag_print_mode, 'tspl')
+  console.log('PASS: Settings applies all three presets, sends a test tag with unsaved values and saves the selection')
+
   assert.deepEqual(errors, [])
   console.log('PASS: branding loads on login and collapsed/dark sidebar; no console errors')
   console.log('Screenshots: ' + temp)

@@ -10,6 +10,7 @@ import { ShareHint, useBillShare } from '../lib/share'
 import { num, purchaseTotals } from '../lib/calc'
 import { dmy, money, monthStartISO, todayISO, wt } from '../lib/format'
 import { ScaleButton, scaleWeightProps } from '../lib/scale'
+import { PrintLabels } from './TagStock'
 
 const blankLine = () => ({
   // A loose item (mani, fuli) is priced by the gram at a flat rate and carries no
@@ -55,16 +56,35 @@ function ReceivingList({ go }: { go?: (name: string, params?: any) => void }) {
   const [selected, setSelected] = useState<number | null>(null)
   const list = useAsync(() => window.api.purchase.list({}), [])
   const detail = useAsync(() => selected ? window.api.purchase.read({ id: selected }) : Promise.resolve(null), [selected])
+  const tally = useAsync(() => selected ? window.api.purchase.tally({ id: selected }) : Promise.resolve(null), [selected])
   return <div className="card"><div className="card-head"><span className="card-title">Goods received</span></div>
     <div className="card-body">
       {selected && <button className="btn" onClick={() => setSelected(null)}>Back to purchases</button>}
       {selected ? <><h3>{detail.data?.invoice_no}</h3><table className="data"><thead><tr><th>Item</th><th>Direction</th><th>Pieces</th><th>Gross</th><th>Net</th><th>Fine</th></tr></thead><tbody>
         {(detail.data?.items || []).map((item: any) => <tr key={item.id}><td>{item.item_name}</td><td>{item.direction}</td><td>{item.qty}</td><td>{wt(item.gross_wt)}</td><td>{wt(item.net_wt)}</td><td>{wt(item.fine_plus_wastage)}</td></tr>)}
-      </tbody></table>{go && <button className="btn" onClick={() => go('tags', { purchaseId: selected })}>Make labels</button>}</> :
+      </tbody></table>
+        {go && <button className="btn" onClick={() => go('tags', { purchaseId: selected })}>Make labels</button>}
+        {!tally.loading && <PrintPurchaseLabels tags={tally.data?.tags} />}
+      </> :
       <table className="data"><thead><tr><th>Invoice</th><th>Date</th><th>Supplier</th><th>Gross</th><th>Net</th><th>Fine</th></tr></thead><tbody>
         {(list.data || []).map((row: any) => <tr key={row.id} className="clickable" onClick={() => setSelected(row.id)}><td>{row.invoice_no}</td><td>{dmy(row.invoice_date)}</td><td>{row.party_name}</td><td>{wt(row.in_gross_wt)}</td><td>{wt(row.in_net_wt)}</td><td>{wt(row.in_fine_wt)}</td></tr>)}
       </tbody></table>}
     </div></div>
+}
+
+function PrintPurchaseLabels({ tags }: { tags?: any[] }) {
+  const [labelling, setLabelling] = useState<any[] | null>(null)
+  const run = useAction()
+  const ids = (tags || []).filter(t => t.status === 'IN_STOCK').map(t => t.id)
+  if (!ids.length && !labelling) return null
+  const open = async () => {
+    const rows = await run(() => window.api.tagStock.list({ ids, status: 'IN_STOCK' }))
+    if (rows?.length) setLabelling(rows)
+  }
+  return <>
+    <button className="btn" onClick={open}><Icon.print /> Print labels</button>
+    {labelling && <PrintLabels tags={labelling} onClose={() => setLabelling(null)} onPrinted={() => {}} />}
+  </>
 }
 
 function PurchaseList({ onNew, onOpen, go }: {
@@ -837,6 +857,7 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                     <W label="Accepted difference (audit)" v={Math.abs(tally.data.tally_adjustment_net)} />
                   )}
                   <span className="spacer" />
+                  <PrintPurchaseLabels tags={tally.data.tags} />
                   {tally.data.status === 'PENDING' && go && (
                     <button className="btn btn-primary" style={{ alignSelf: 'center' }}
                       onClick={() => go('tags', { purchaseId: head.id })}>

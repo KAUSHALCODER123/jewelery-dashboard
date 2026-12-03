@@ -5,6 +5,7 @@ import {
   useAction, useAsync,
 } from '../lib/ui'
 import { drcr, dmy, money, monthStartISO, todayISO, wt } from '../lib/format'
+import { printReceipt } from '../lib/printing'
 
 const blank = () => ({
   kind: 'RECEIPT',
@@ -110,6 +111,9 @@ export default function Receipts({ partyId, voucherKind }: { partyId?: number; v
                       )}
                       <td className="r num strong">₹{money(isSettle ? r.bill_amount : r.amount)}</td>
                       <td className="r">
+                        {kind === 'RECEIPT' && <button className="btn btn-ghost btn-icon btn-sm"
+                          aria-label={`Print receipt ${r.voucher_no}`} title="Print receipt"
+                          onClick={() => run(() => printReceipt(r.id))}><Icon.print /></button>}
                         <button className="btn btn-ghost btn-icon btn-sm" aria-label="Delete"
                           onClick={async () => {
                             await run(() => (isSettle

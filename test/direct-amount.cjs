@@ -112,7 +112,7 @@ app.whenReady().then(() => {
     const bundle = path.join(tmp, 'invoice.cjs')
     require('esbuild').buildSync({
       entryPoints: [path.join(__dirname, '../src/print/invoice.ts')], bundle: true,
-      platform: 'node', format: 'cjs', outfile: bundle, loader: { '.jpeg': 'dataurl' },
+      platform: 'node', format: 'cjs', outfile: bundle, loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl' },
     })
     const { invoiceHtml } = require(bundle)
     const html = invoiceHtml({ company: api.company.read(), sale: gst, party: null,

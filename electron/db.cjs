@@ -376,6 +376,9 @@ function migrate() {
   // Barcode reprint protection: when a piece's label was last printed, and how
   // many times. A tag never printed has an empty date, which is what the
   // "Not Printed Only" filter looks for.
+  addCol('company', 'name_local', "TEXT NOT NULL DEFAULT ''")
+  addCol('company', 'address_local', "TEXT NOT NULL DEFAULT ''")
+  addCol('item_group', 'print_name_local', "TEXT NOT NULL DEFAULT ''")
   addCol('tag_stock', 'label_printed_at', "TEXT DEFAULT ''")
   addCol('tag_stock', 'label_print_count', 'INTEGER NOT NULL DEFAULT 0')
 

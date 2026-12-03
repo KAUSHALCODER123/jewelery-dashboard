@@ -1116,9 +1116,51 @@ function OpeningMetalModal({ onClose, onSaved }: { onClose: () => void; onSaved:
 
 /* ───────────────────────────── label printing ───────────────────────────── */
 
-export function PrintLabels({ tags, onClose, onPrinted }: {
+type PrintLabelsProps = {
   tags: any[]; onClose: () => void; onPrinted: () => void
-}) {
+}
+
+export function PrintLabels(props: PrintLabelsProps) {
+  const settings = useAsync(() => window.api.settings.all(), [])
+  if (!settings.data) return <Modal title="Print labels" onClose={props.onClose}>
+    {settings.error ? <p>{settings.error}</p> : <Loading rows={2} />}
+  </Modal>
+  if (settings.data.tag_print_mode === 'tspl') {
+    return <DirectPrintLabels {...props} printer={settings.data.tspl_printer} />
+  }
+  return <DriverPrintLabels {...props} />
+}
+
+function DirectPrintLabels({ tags, onClose, onPrinted, printer }: PrintLabelsProps & { printer?: string }) {
+  const [copies, setCopies] = useState('1')
+  const [busy, setBusy] = useState(false)
+  const run = useAction()
+  const count = Number(copies)
+  const print = async () => {
+    setBusy(true)
+    try {
+      const result = await run(() => window.api.rawPrint.tags({
+        tagIds: tags.map(t => t.id), copies: count,
+      }), 'Labels sent to the printer')
+      if (result) {
+        onPrinted()
+        onClose()
+      }
+    } finally { setBusy(false) }
+  }
+  return <Modal title="Print labels" onClose={busy ? () => {} : onClose} footer={<>
+    <span className="spacer" />
+    <button className="btn" disabled={busy} onClick={onClose}>Cancel</button>
+    <button className="btn btn-primary" disabled={busy || !printer || !Number.isInteger(count) || count < 1 || count > 100}
+      onClick={print}><Icon.print /> Print</button>
+  </>}>
+    <p>{printer ? `${tags.length} tags will print directly to ${printer}.` : 'Ask the owner to select a tag printer in Settings.'}</p>
+    <Field label="Copies each"><Input type="number" min={1} max={100} value={copies}
+      onChange={e => setCopies(e.target.value)} /></Field>
+  </Modal>
+}
+
+function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
   const company = useAsync(() => window.api.company.read(), [])
   const [size, setSize] = useState<LabelSize>('tsc-100x15')
   const [copies, setCopies] = useState(1)
