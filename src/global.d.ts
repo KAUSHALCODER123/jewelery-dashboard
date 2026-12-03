@@ -318,7 +318,44 @@ declare global {
         setEnabled(p: { enabled: boolean }): Promise<any>
         setPort(p: { port: number }): Promise<any>
       }
-      audit: { list(p?: any): Promise<any> }
+      audit: {
+        list(p?: any): Promise<any>
+        facets?(): Promise<{ actors: string[]; operations: string[]; entities: string[] }>
+      }
+      followups?: {
+        list(p?: { window?: 'today' | 'week'; asOf?: string }): Promise<{
+          window: 'today' | 'week'
+          asOf: string
+          cutoff: string
+          canViewFinancials: boolean
+          counts: Record<string, number>
+          total: number
+          defaultLang: 'en' | 'hi'
+          items: {
+            kind: 'payment_due' | 'birthday' | 'anniversary' | 'scheme' | 'order' | 'repair' | 'memo'
+            ref_id: number
+            party_id: number | null
+            period_key: string
+            name: string
+            phone: string
+            reason: string
+            amount: number | null
+            order_no: string
+            due_date: string
+          }[]
+        }>
+        summary(p?: { asOf?: string }): Promise<{ today: number; counts: Record<string, number> }>
+        markDone(p: { kind: string; ref_id: number; period_key: string }): Promise<{ ok: boolean }>
+        templates(): Promise<{
+          dueDays: number
+          memoDays: number
+          defaultLang: 'en' | 'hi'
+          templates: { en: Record<string, string>; hi: Record<string, string> }
+        }>
+        buildMessage(p: { item: any; lang?: 'en' | 'hi'; customText?: string }): Promise<{
+          text: string; url: string; phone: string
+        }>
+      }
       approvals: {
         request(p: any): Promise<any>
         decide(p: any): Promise<any>

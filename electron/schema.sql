@@ -1265,3 +1265,16 @@ CREATE TABLE IF NOT EXISTS migration_log (
   name TEXT NOT NULL UNIQUE, applied_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   detail TEXT DEFAULT ''
 );
+
+-- ─────────────────────────── Follow-ups (Stream D) ───────────────────────────
+CREATE TABLE IF NOT EXISTS followup_done (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL,
+  ref_id     INTEGER NOT NULL,
+  period_key TEXT NOT NULL,
+  actor      TEXT DEFAULT '',
+  done_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  UNIQUE (kind, ref_id, period_key)
+);
+CREATE INDEX IF NOT EXISTS idx_followup_done_lookup ON followup_done(kind, ref_id, period_key);
+

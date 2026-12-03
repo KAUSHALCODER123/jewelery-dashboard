@@ -14,6 +14,7 @@ const clipFile = require('./clipFile.cjs')
 const { digits, phoneE164 } = require('./phone.cjs')
 const { waBroadcast } = require('./wa-broadcast.cjs')
 const photo = require('./photos.cjs')
+const { followups } = require('./followups.cjs')
 const { createBackupScheduler } = require('./backup-scheduler.cjs')
 let backupScheduler
 
@@ -151,6 +152,12 @@ const CHANNEL_PERMISSION = {
   'rateMaster:save': 'edit_saved',
   'tagStock:updateRows': 'edit_saved',
   'audit:list': 'view_financials',
+  'audit:facets': 'view_financials',
+  'followups:list': 'daily',
+  'followups:summary': 'daily',
+  'followups:markDone': 'daily',
+  'followups:templates': 'daily',
+  'followups:buildMessage': 'daily',
   'approvals:list': 'view_financials',
   'purchase:forPrint': 'view_financials',
   'purchase:save': 'view_financials',
@@ -282,8 +289,9 @@ const CHANNEL_PERMISSION = {
  * that sent actor: 'user' left an audit trail that named nobody, and let
  * anyone approve their own request by typing a different name.
  */
+const READ_ONLY_IDENTITY_SKIP = new Set(['audit:list', 'followups:list', 'followups:summary'])
 function stampIdentity(channel, payload) {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || PUBLIC_CHANNELS.has(channel)) return payload
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || PUBLIC_CHANNELS.has(channel) || READ_ONLY_IDENTITY_SKIP.has(channel)) return payload
   const who = session.get()?.username || ''
   const out = { ...payload, actor: who }
   if (channel === 'approvals:request') out.requester = who
@@ -337,7 +345,7 @@ function registerIpc() {
     }
     return fn(event, payload)
   })
-  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo })) {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo, followups })) {
     for (const [name, fn] of Object.entries(methods)) {
       handle(`${group}:${name}`, async (_evt, payload) => {
         try {
@@ -529,6 +537,7 @@ function registerIpc() {
     })
     if (canceled || !filePath) return { ok: false, cancelled: true }
     await backups.exclusive(() => backups.snapshot(db.get(), filePath))
+    backupScheduler?.markManualBackup?.(filePath)
     shell.showItemInFolder(filePath)
     return { ok: true, filePath }
   })

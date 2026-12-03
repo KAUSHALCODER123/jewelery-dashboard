@@ -14,6 +14,7 @@ import InvoiceLayoutEditor, { HeaderDesigner } from './InvoiceLayoutEditor'
 import Users from './Users'
 import GoogleDrive from './GoogleDrive'
 import MobileAccess from './MobileAccess'
+import { getBackupHealth } from '../lib/backupHealth'
 
 /**
  * Making Master and Wastage Master — default making charges and wastage
@@ -202,7 +203,7 @@ function LoyaltySettings() {
 export default function Settings({ tab: initialTab, role, edition }: { tab?: string; role?: string; edition?: string } = {}) {
   const run = useAction()
   const [tab, setTab] = useState<
-    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'whatsapp'
+    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'whatsapp' | 'followups'
   >((initialTab as any) || 'company')
   const [tabNavigation, setTabNavigation] = useState(() => localStorage.getItem('tab-list-navigation') === 'true')
   const [form, setForm] = useState<any>(null)
@@ -218,11 +219,17 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
     if (ok !== undefined) company.reload()
   }
 
-  const backupStatus = useAsync(() => window.api.backup.status(), [])
+  const perms = useAsync(() => window.api.auth.permissions(), [])
+  const isOwner = perms.data?.restore_backup === true
+  const backupStatus = useAsync(
+    () => (role && role !== 'owner' ? Promise.resolve(null) : window.api.backup.status().catch(() => null)),
+    [role]
+  )
   useEffect(() => {
+    if (role && role !== 'owner') return
     const timer = window.setInterval(() => backupStatus.reload(), 10000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [role])
   const backup = async () => {
     try {
       const res = await window.api.backup.create()
@@ -261,8 +268,6 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
   // let the main process back up, clear and restart.
   // Owner only. The main process refuses anyone else regardless; this just
   // keeps the button off a manager's or staff member's screen.
-  const perms = useAsync(() => window.api.auth.permissions(), [])
-  const isOwner = perms.data?.restore_backup === true
   const [clearing, setClearing] = useState<any>(null)
   const [clearWord, setClearWord] = useState('')
   const [clearBusy, setClearBusy] = useState(false)
@@ -281,6 +286,8 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
 
   if (!form) return <Loading rows={6} />
 
+  const backupHealth = getBackupHealth(backupStatus.data)
+
   return (
     <div className="content-narrow">
       <div className="tabs">
@@ -293,6 +300,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
           ['users', 'Users'],
           ['data', 'Data & Backup'],
           ['mobile', 'Mobile View'],
+          ...(role === 'owner' ? [['followups', 'Follow-ups'] as const] : []),
           ...(role === 'owner' && edition === 'pro' ? [['whatsapp', 'WhatsApp Offers (Pro)'] as const] : []),
         ] as const).map(([k, label]) => (
           <button key={k} className="tab" aria-selected={tab === k} onClick={() => setTab(k as any)}>
@@ -492,10 +500,44 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
       {tab === 'users' && <Users />}
 
       {tab === 'mobile' && <MobileAccess />}
+      {tab === 'followups' && role === 'owner' && <FollowUpSettings />}
       {tab === 'whatsapp' && role === 'owner' && edition === 'pro' && <WhatsAppSettings />}
 
       {tab === 'data' && (
         <>
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="card-head">
+            <span className="card-title">Backup Health</span>
+            <span className={`badge ${backupHealth.badgeClass}`}>{backupHealth.state}</span>
+            <span className="spacer" />
+            {isOwner && (
+              <button className="btn btn-primary btn-sm" onClick={backup}>
+                <Icon.download width={14} height={14} /> Back up now
+              </button>
+            )}
+          </div>
+          <div className="card-body">
+            <div className="row wrap" style={{ gap: 24 }}>
+              <div>
+                <div className="small muted">Status</div>
+                <div className="strong">{backupHealth.hint}</div>
+              </div>
+              <div>
+                <div className="small muted">Last local backup</div>
+                <div className="strong">{backupHealth.localText}</div>
+              </div>
+              <div>
+                <div className="small muted">Last Google Drive upload</div>
+                <div className="strong">{backupHealth.driveText}</div>
+              </div>
+            </div>
+            {backupHealth.errorText && (
+              <div className="small" style={{ color: 'var(--danger)', marginTop: 8 }}>
+                Last error: {backupHealth.errorText}
+              </div>
+            )}
+          </div>
+        </div>
         <div className="card">
           <div className="card-head"><span className="card-title">Data &amp; Backup</span></div>
           <div className="card-body">
@@ -1116,3 +1158,149 @@ function WhatsAppSettings() {
     <p><button className="btn" disabled={busy || !mobile.trim() || !image} onClick={test}>Send test to my number</button></p>
   </div></div>
 }
+
+const FOLLOWUP_KIND_LABELS: { key: string; label: string; hasAmount?: boolean }[] = [
+  { key: 'payment_due', label: 'Payment Due', hasAmount: true },
+  { key: 'birthday', label: 'Birthday Wishes' },
+  { key: 'anniversary', label: 'Anniversary Wishes' },
+  { key: 'scheme', label: 'Scheme Instalment Due', hasAmount: true },
+  { key: 'order', label: 'Order Ready / Overdue', hasAmount: true },
+  { key: 'repair', label: 'Repair Ready' },
+  { key: 'memo', label: 'Approval Memo Out' },
+]
+
+function FollowUpSettings() {
+  const run = useAction()
+  const [dueDays, setDueDays] = useState('15')
+  const [memoDays, setMemoDays] = useState('7')
+  const [defaultLang, setDefaultLang] = useState<'en' | 'hi'>('en')
+  const [editLang, setEditLang] = useState<'en' | 'hi'>('en')
+  const [tpls, setTpls] = useState<{ en: Record<string, string>; hi: Record<string, string> }>({ en: {}, hi: {} })
+  const [loaded, setLoaded] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (!window.api.followups) { setLoaded(true); return }
+    window.api.followups.templates().then((cfg) => {
+      setDueDays(String(cfg.dueDays ?? 15))
+      setMemoDays(String(cfg.memoDays ?? 7))
+      setDefaultLang(cfg.defaultLang === 'hi' ? 'hi' : 'en')
+      setTpls(cfg.templates || { en: {}, hi: {} })
+      setLoaded(true)
+    }).catch(() => setLoaded(true))
+  }, [])
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      await run(async () => {
+        const d = Math.max(0, Math.trunc(Number(dueDays) || 0))
+        const m = Math.max(0, Math.trunc(Number(memoDays) || 0))
+        await window.api.settings.set({ key: 'followup_due_days', value: String(d) })
+        await window.api.settings.set({ key: 'followup_memo_days', value: String(m) })
+        await window.api.settings.set({ key: 'followup_default_lang', value: defaultLang })
+        for (const lang of ['en', 'hi'] as const) {
+          for (const k of FOLLOWUP_KIND_LABELS) {
+            await window.api.settings.set({
+              key: `followup_tpl_${k.key}_${lang}`,
+              value: tpls[lang]?.[k.key] || '',
+            })
+          }
+        }
+        return true
+      }, 'Follow-up templates & rules saved')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!loaded) return <Loading rows={4} />
+
+  return (
+    <>
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <span className="card-title">Follow-up Thresholds &amp; Language</span>
+        </div>
+        <div className="card-body">
+          <div className="form-grid cols-3">
+            <Field label="Payment due after (days)" hint="Customers with no activity for more than N days (default 15)">
+              <Input
+                className="right"
+                inputMode="numeric"
+                value={dueDays}
+                onChange={(e) => setDueDays(e.target.value)}
+              />
+            </Field>
+            <Field label="Approval memo out after (days)" hint="Unsettled customer approval memos older than N days (default 7)">
+              <Input
+                className="right"
+                inputMode="numeric"
+                value={memoDays}
+                onChange={(e) => setMemoDays(e.target.value)}
+              />
+            </Field>
+            <Field label="Default WhatsApp language">
+              <Segmented
+                value={defaultLang}
+                onChange={(v) => setDefaultLang(v as 'en' | 'hi')}
+                options={[
+                  { value: 'en', label: 'English' },
+                  { value: 'hi', label: 'हिन्दी' },
+                ]}
+              />
+            </Field>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <span className="card-title">WhatsApp Message Templates</span>
+          <span className="spacer" />
+          <Segmented
+            value={editLang}
+            onChange={(v) => setEditLang(v as 'en' | 'hi')}
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'hi', label: 'हिन्दी' },
+            ]}
+          />
+        </div>
+        <div className="card-body">
+          <p className="small muted" style={{ marginBottom: 12 }}>
+            Placeholders: <code className="mono">{'{name}'}</code>, <code className="mono">{'{shop}'}</code>,{' '}
+            <code className="mono">{'{amount}'}</code>, <code className="mono">{'{order_no}'}</code>,{' '}
+            <code className="mono">{'{due_date}'}</code>. Birthday &amp; anniversary messages never include amounts,
+            and staff without financial access never see rupee amounts. Messages open in WhatsApp for you to review and press Send.
+          </p>
+          <div className="col" style={{ gap: 12 }}>
+            {FOLLOWUP_KIND_LABELS.map((k) => (
+              <Field key={k.key} label={k.label}>
+                <textarea
+                  className="textarea"
+                  rows={2}
+                  value={tpls[editLang]?.[k.key] || ''}
+                  onChange={(e) =>
+                    setTpls((prev) => ({
+                      ...prev,
+                      [editLang]: { ...prev[editLang], [k.key]: e.target.value },
+                    }))
+                  }
+                />
+              </Field>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="sticky-actions">
+        <span className="spacer" />
+        <button className="btn btn-primary" disabled={saving} onClick={save}>
+          <Icon.save /> {saving ? 'Saving…' : 'Save Follow-up Settings'}
+        </button>
+      </div>
+    </>
+  )
+}
+
