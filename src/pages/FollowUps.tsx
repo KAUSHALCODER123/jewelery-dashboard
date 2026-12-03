@@ -38,6 +38,7 @@ export default function FollowUps({ go, role }: { go?: (n: string, p?: any) => v
     item: FollowUpRow
     lang: 'en' | 'hi'
     text: string
+    phone: string
     busy?: boolean
   } | null>(null)
 
@@ -78,20 +79,20 @@ export default function FollowUps({ go, role }: { go?: (n: string, p?: any) => v
   const openWhatsAppPreview = async (item: FollowUpRow, lang?: 'en' | 'hi') => {
     const useLang = lang || data?.defaultLang || 'en'
     const res = await run(() => window.api.followups!.buildMessage({ item, lang: useLang }))
-    if (res) setPreview({ item, lang: useLang, text: res.text })
+    if (res) setPreview({ item, lang: useLang, text: res.text, phone: res.phone })
   }
 
   const switchLang = async (nextLang: 'en' | 'hi') => {
     if (!preview) return
     const res = await run(() => window.api.followups!.buildMessage({ item: preview.item, lang: nextLang }))
-    if (res) setPreview({ ...preview, lang: nextLang, text: res.text })
+    if (res) setPreview({ ...preview, lang: nextLang, text: res.text, phone: res.phone })
   }
 
   const sendInWhatsApp = async () => {
-    if (!preview) return
+    if (!preview?.phone) return
     setPreview((p) => (p ? { ...p, busy: true } : null))
     try {
-      const res = await window.api.send.whatsapp({ mobile: preview.item.phone, text: preview.text })
+      const res = await window.api.send.whatsapp({ mobile: preview.phone, text: preview.text })
       if (!res?.ok) {
         push('error', res?.error || 'Could not open WhatsApp')
         setPreview((p) => (p ? { ...p, busy: false } : null))
@@ -292,7 +293,7 @@ export default function FollowUps({ go, role }: { go?: (n: string, p?: any) => v
               <button className="btn" onClick={() => setPreview(null)}>Cancel</button>
               <button
                 className="btn btn-primary"
-                disabled={preview.busy || !preview.text.trim() || !preview.item.phone}
+                disabled={preview.busy || !preview.text.trim() || !preview.phone}
                 onClick={sendInWhatsApp}
               >
                 <Icon.whatsapp width={15} height={15} /> Send in WhatsApp

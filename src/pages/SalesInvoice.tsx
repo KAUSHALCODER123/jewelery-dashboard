@@ -279,6 +279,8 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   const cardFee = t.card_charge_customer
   // Same half-and-half the printed invoice uses.
   const halfPct = (num(t.gst_pct) / 2).toFixed(2).replace(/\.?0+$/, '')
+  const intra = calc.isIntraState(head.state, companyState)
+  const gst = calc.gstSplit(t.gst_amount, intra)
   const gssReturn = Math.max(0, Math.min(
     num(head.gss_return), (gssBal?.redeem_value ?? 0) - t.gss_amount))
 
@@ -1288,9 +1290,9 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                 v={money(t.bill_amount)} cls="sep" />
               {(t.bill_discount > 0 || t.making_discount > 0) &&
                 <Row k="Discount" v={`− ${money(t.bill_discount + t.making_discount)}`} />}
-              {t.gst_amount > 0 && (calc.isIntraState(head.state, companyState) ? <>
-                <Row k={`CGST @ ${halfPct}%`} v={money(t.gst_amount / 2)} />
-                <Row k={`SGST @ ${halfPct}%`} v={money(t.gst_amount / 2)} />
+              {t.gst_amount > 0 && (intra ? <>
+                <Row k={`CGST @ ${halfPct}%`} v={money(gst.cgst)} />
+                <Row k={`SGST @ ${halfPct}%`} v={money(gst.sgst)} />
               </> : <Row k={`IGST @ ${num(t.gst_pct)}%`} v={money(t.gst_amount)} />)}
               {t.other_amount > 0 && <Row k="Other" v={money(t.other_amount)} />}
               {cardPct > 0 && (

@@ -1,4 +1,3 @@
-import { PhotoThumb } from '../lib/photo'
 import React, { useMemo, useState } from 'react'
 import { Icon } from '../lib/icons'
 import {
@@ -29,7 +28,12 @@ const fetchItems = async (q: string) => (await window.api.item.page({ search: q,
 export default function Catalogue() {
   const [photoSearch, setPhotoSearch] = useState('')
   const photoQuery = useDebounced(photoSearch, 250)
-  const photoItems = useAsync(() => fetchItems(photoQuery), [photoQuery])
+  const photoItems = useAsync(async () => {
+    const items: Target[] = await fetchItems(photoQuery)
+    const rows = await window.api.photo.firstThumbs({ ownerType: 'item', ownerIds: items.map((item: Target) => item.id) })
+    const thumbs = new Map(rows.map(row => [row.ownerId, row.thumb]))
+    return items.map((item: Target) => ({ ...item, thumb: thumbs.get(item.id) }))
+  }, [photoQuery])
   const run = useAction()
   const { push } = useToast()
 
@@ -119,7 +123,7 @@ export default function Catalogue() {
     if (r) {
       const lines = Object.values(r.moved || {}).reduce((a: number, n: any) => a + Number(n), 0)
       push('ok', `Merged — ${lines} record(s) now point to ${merge.into.name}`)
-      setMerge(null); aliases.reload()
+      setMerge(null); aliases.reload(); photoItems.reload()
     }
   }
   const itemLabel = (it: any) => <><span className="strong">{it.name}</span> <span className="muted">{it.type_name || ''} · {it.stock_mode === 'LOOSE_WT' ? `${wt(it.loose_wt)} g loose` : `${it.in_stock_count} pcs`}</span></>
@@ -129,7 +133,12 @@ export default function Catalogue() {
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head"><span className="card-title">Item photos</span></div>
         <div className="card-body"><input className="input" placeholder="Find items?" value={photoSearch} onChange={e => setPhotoSearch(e.target.value)} />
-          <div className="row wrap" style={{gap:12, marginTop:12}}>{(photoItems.data || []).map((item: any) => <div key={item.id} className="card" style={{padding:8, minWidth:120}}><PhotoThumb ownerType="item" ownerId={item.id} /><div>{item.name}</div></div>)}</div>
+          <div className="row wrap" style={{gap:12, marginTop:12}}>{(photoItems.data || []).map(item => (
+            <div key={item.id} className="card" style={{padding:8, minWidth:120}}>
+              {item.thumb && <img src={item.thumb} alt={item.name} style={{ width:42, height:42, objectFit:'cover', borderRadius:4 }} />}
+              <div>{item.name}</div>
+            </div>
+          ))}</div>
         </div>
       </div>
       {/* ── Categories ── */}

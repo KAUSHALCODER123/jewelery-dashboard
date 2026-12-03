@@ -3,6 +3,7 @@ const { app, BrowserWindow, dialog, ipcMain } = require('electron')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { buildSync } = require('esbuild')
 const { buildTallyXml, buildTallyExport, buildGstr1 } = require('../electron/tax-export.cjs')
 const voucher = { type: 'Sales', docType: 'sale', id: 7, date: '2026-07-21', number: 'S&1', party: 'A < B', entries: [
   { ledger: 'A < B', amount: -103.01, parent: 'Sundry Debtors' },
@@ -97,13 +98,39 @@ app.whenReady().then(async () => {
     })
     api.urd.save({ head: { bill_date: day, payment_mode: 'Cash' },
       urds: [{ name: 'Old Gold', gross_wt: 1, net_wt: 1, purity: 100, rate: 2000 }] })
-    api.voucher.save({ kind: 'RECEIPT', voucher_date: day, party_id: buyer, amount: 300, payment_type: 'Bank' })
+    const receipt = api.voucher.save({ kind: 'RECEIPT', voucher_date: day, party_id: buyer, amount: 300, payment_type: 'Bank' })
     const expense = api.account.list().find(a => a.name === 'Shop Expenses')
     api.voucher.save({ kind: 'PAYMENT', voucher_date: day, account_id: expense.id, amount: 200, payment_type: 'Cash' })
 
     const paise = x => Math.round(x * 100)
     const total = (rows, fn) => rows.reduce((sum, r) => sum + paise(fn(r)), 0)
     let tally
+    check('legacy invoice tax rows reprint as issued, while new invoices split odd paise exactly', () => {
+      const { outputFiles } = buildSync({
+        entryPoints: [path.join(__dirname, '../src/print/invoice.ts')], bundle: true, platform: 'node',
+        format: 'cjs', write: false, loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl' }, logLevel: 'silent',
+      })
+      const mod = { exports: {} }
+      new Function('module', 'exports', 'require', outputFiles[0].text)(mod, mod.exports, require)
+      const { invoiceHtml } = mod.exports
+      for (const paper of ['A4', 'THERMAL']) {
+        const payload = api.sale.forPrint({ id: smallLocal.id })
+        const options = { paper, showLogo: false }
+        const taxRows = html => html.match(/(?:[CIS]GST)[^<]*(?:<[^>]+>)+[^<]+/g) || []
+        const current = invoiceHtml(payload, options)
+        assert.match(current, /75\.31/)
+        assert.match(current, /75\.30/)
+        // Older databases contain no saved tax classification. The old exact
+        // state comparison treated a code versus a state name as inter-state.
+        const legacy = { ...payload, sale: { ...payload.sale, gst_intra: null, state: '27' } }
+        const oldInter = invoiceHtml({ ...legacy, sale: { ...legacy.sale, state: 'Gujarat' } }, options)
+        assert.deepEqual(taxRows(invoiceHtml(legacy, options)), taxRows(oldInter))
+        assert.match(invoiceHtml(legacy, options), /IGST/)
+        const oldLocal = invoiceHtml({ ...legacy, sale: { ...legacy.sale, state: 'Maharashtra' } }, options)
+        assert.match(oldLocal, /CGST/)
+        assert.doesNotMatch(oldLocal, /75\.30/)
+      }
+    })
     check('Tally maps all documents from saved postings', () => {
       tally = buildTallyExport(db.get(), range)
       const sales = tally.documents.find(v => v.docType === 'sale' && v.id === sale.id)
@@ -154,6 +181,41 @@ app.whenReady().then(async () => {
       assert.equal(named('Shop Expenses'), balance('Shop Expenses'))
       assert.equal(tb.difference, 0)
       console.log('Trial balance reconciliation', JSON.stringify({ dr: tb.drTotal, cr: tb.crTotal, difference: tb.difference }))
+    })
+    const ledgerAmounts = (docType, id, type) => {
+      const document = tally.documents.find(v => v.docType === docType && v.id === id)
+      assert.equal(document.type, type)
+      assert.equal(total(document.entries, e => e.amount), 0)
+      return Object.fromEntries(document.entries.map(e => [e.ledger, e.amount]))
+    }
+    check('inter-state sale posts IGST only', () => {
+      const amounts = ledgerAmounts('sale', large.id, 'Sales')
+      assert.equal(amounts['Output IGST'], api.sale.read({ id: large.id }).gst_amount)
+      assert.equal(amounts['Output CGST'], undefined)
+      assert.equal(amounts['Output SGST'], undefined)
+    })
+    check('credit note reverses both output GST legs', () => {
+      const amounts = ledgerAmounts('sale-return', credit.id, 'Credit Note')
+      assert.equal(paise(amounts['Output CGST']) + paise(amounts['Output SGST']), -paise(api.saleReturn.read({ id: credit.id }).gst_amount))
+      assert.ok(amounts['Output CGST'] < 0 && amounts['Output SGST'] < 0)
+    })
+    check('purchase posts input CGST and SGST as debits', () => {
+      const amounts = ledgerAmounts('purchase', purchase.id, 'Purchase')
+      const savedTax = paise(api.purchase.read({ id: purchase.id }).gst_amount)
+      assert.equal(paise(amounts['Input CGST']), -Math.ceil(savedTax / 2))
+      assert.equal(paise(amounts['Input SGST']), -Math.floor(savedTax / 2))
+      assert.equal(amounts['Input IGST'], undefined)
+    })
+    check('receipt debits bank and credits the customer', () => {
+      const amounts = ledgerAmounts('receipt', receipt.id, 'Receipt')
+      assert.deepEqual(amounts, { Bank: -300, 'A & B Jewellers': 300 })
+    })
+    check('successful invoice and credit-note deletes write cancellation audit rows', () => {
+      assert.equal(api.sale.read({ id: voidSale.id }), null)
+      assert.equal(api.saleReturn.read({ id: voidNote.id }), null)
+      const audit = db.get().prepare("SELECT entity, business_date, before_json FROM audit_event WHERE operation='remove' ORDER BY id").all()
+      assert.deepEqual(audit.map(r => [r.entity, r.business_date, JSON.parse(r.before_json).return_no || JSON.parse(r.before_json).bill_no]),
+        [['sale_return', day, voidNote.return_no], ['sale', day, voidSale.bill_no]])
     })
     check('GSTR-1 classifies invoices, notes, HSN grams and cancelled numbers', () => {
       const { json, problems } = buildGstr1(db.get(), api.reports, period)
@@ -319,6 +381,21 @@ app.whenReady().then(async () => {
       assert.equal(json.hsn.hsn_b2b[0].qty, 10)
       assert.equal(json.doc_issue.doc_det[0].docs[0].cancel, 1)
       assert.ok(problems.some(p => p.code === 'cancelled' && p.document === voidSettlement.settle_no))
+    })
+    check('GST-free sale and return numbers do not enter the tax document counts', () => {
+      const day = '2026-09-01'
+      const makeEstimateReturn = () => {
+        const sale = sell(buyer, '27', 1, { head: { bill_date: day, gst_not_required: 1 } })
+        return api.saleReturn.save({
+          head: { return_date: day, against_sale_id: sale.id, party_id: buyer, refund_amount: 0 },
+          items: [{ sale_line_no: 1, item_id: itemId, gross_wt: 1, net_wt: 1 }],
+        })
+      }
+      makeEstimateReturn()
+      const removed = makeEstimateReturn()
+      api.saleReturn.remove({ id: removed.id })
+      const { json } = buildGstr1(db.get(), api.reports, { month: 9, year: 2026 })
+      assert.deepEqual(json.doc_issue.doc_det, [])
     })
   } catch (error) {
     fail++

@@ -1,6 +1,7 @@
 const path = require('node:path')
 const fs = require('node:fs')
 const Database = require('better-sqlite3')
+const PHOTO_OWNER_TABLES = Object.freeze({ item: 'item', tag: 'tag_stock', order: 'order_booking', repair: 'repair_job', loan: 'gold_loan' })
 
 let db = null
 
@@ -65,6 +66,10 @@ function open(userDataDir, { skipRestoreRecovery = false } = {}) {
   db.exec(schema)
   migrate()
   db.exec(`CREATE TABLE IF NOT EXISTS photo (id INTEGER PRIMARY KEY, owner_type TEXT NOT NULL CHECK(owner_type IN ('item','tag','order','repair','loan')), owner_id INTEGER NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, bytes BLOB NOT NULL, thumb BLOB NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP, actor TEXT); CREATE INDEX IF NOT EXISTS idx_photo_owner ON photo(owner_type, owner_id);`)
+  for (const [type, table] of Object.entries(PHOTO_OWNER_TABLES)) {
+    db.exec(`CREATE TRIGGER IF NOT EXISTS photo_after_delete_${table} AFTER DELETE ON ${table}
+      BEGIN DELETE FROM photo WHERE owner_type='${type}' AND owner_id=OLD.id; END;`)
+  }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_stock_discovery ON tag_stock(status,item_id,net_wt);
     CREATE INDEX IF NOT EXISTS idx_stock_location ON tag_stock(location,shelf_tray,status);
     CREATE INDEX IF NOT EXISTS idx_stock_huid ON tag_stock(huid COLLATE NOCASE);
@@ -297,6 +302,7 @@ function migrate() {
     if (!/^\+[1-9]\d{9,14}$/.test(row.phone)) db.prepare("UPDATE wa_broadcast SET status='ARCHIVED' WHERE id=?").run(row.broadcast_id)
   }
   addCol('sale', 'client_key', 'TEXT')
+  addCol('sale', 'gst_intra', 'INTEGER')
   // Which original bill line a sales-return row came from (stable line number;
   // sale_item ids change when a bill is re-saved). NULL on older returns.
   addCol('sale_return_item', 'sale_line_no', 'INTEGER')
@@ -379,6 +385,7 @@ function migrate() {
   addCol('company', 'name_local', "TEXT NOT NULL DEFAULT ''")
   addCol('company', 'address_local', "TEXT NOT NULL DEFAULT ''")
   addCol('item_group', 'print_name_local', "TEXT NOT NULL DEFAULT ''")
+  addCol('item', 'print_name_local', "TEXT NOT NULL DEFAULT ''")
   addCol('tag_stock', 'label_printed_at', "TEXT DEFAULT ''")
   addCol('tag_stock', 'label_print_count', 'INTEGER NOT NULL DEFAULT 0')
 
@@ -826,4 +833,4 @@ function peekDocNo(docType, prefix) {
   return `${prefix}${row ? row.next_no : 1}`
 }
 
-module.exports = { open, get, close, nextDocNo, peekDocNo, defaultFyStart, oldestOpenPurchase }
+module.exports = { open, get, close, nextDocNo, peekDocNo, defaultFyStart, oldestOpenPurchase, PHOTO_OWNER_TABLES }

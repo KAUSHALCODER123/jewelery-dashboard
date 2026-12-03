@@ -10,6 +10,7 @@ import {
 const BLANK = {
   id: null as number | null,
   name: '',
+  print_name_local: '',
   tag_prefix: '',
   item_type_id: '',
   item_group_id: '',
@@ -187,6 +188,10 @@ export default function Items() {
             <Field label="Item Name" required className="span-2">
               <Input autoFocus value={editing.name} placeholder="e.g. Ring"
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+            </Field>
+
+            <Field label="Item name in local script" hint="Optional. Uses the group’s print name when blank.">
+              <Input value={editing.print_name_local || ''} onChange={e => setEditing({ ...editing, print_name_local: e.target.value })} />
             </Field>
 
             <Field label="Item Type" required>

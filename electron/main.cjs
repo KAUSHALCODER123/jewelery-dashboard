@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
 const path = require('node:path')
+const { pathToFileURL } = require('node:url')
 const fs = require('node:fs')
 const { execFile } = require('node:child_process')
 const { createHash } = require('node:crypto')
@@ -21,6 +22,7 @@ const { buildTallyExport, buildGstr1, tallyConfig, validateTallyMap } = require(
 let backupScheduler
 
 const isDev = process.env.NODE_ENV === 'development'
+const rendererFile = path.join(__dirname, '..', 'dist', 'index.html')
 let win = null
 const rawPrint = require('./raw-print.cjs').createRawPrint({
   api,
@@ -51,7 +53,7 @@ function createWindow() {
   if (isDev) {
     win.loadURL('http://localhost:5173')
   } else {
-    win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+    win.loadFile(rendererFile)
   }
 
   // External links open in the real browser, never inside the app shell.
@@ -120,14 +122,9 @@ app.whenReady().then(() => {
   backupScheduler.start()
   initMobile()         // read-only phone view, only if the owner switched it on
   registerIpc()
-  require('./scale.cjs').init({ isDev })
+  require('./scale.cjs').init({ isDev, appUrl: pathToFileURL(rendererFile).href, getAppContents: () => win?.webContents })
   sweepSharedBills()   // keeps the folder of bills shared over WhatsApp in check
   createWindow()
-  require('electron').session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    const url = details.requestingUrl || contents?.getURL() || ''
-    const allowed = contents === win?.webContents && (isDev ? url.startsWith('http://localhost:5173/') : url === require('node:url').pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href)
-    callback(permission === 'media' && allowed && (!details.mediaTypes || details.mediaTypes.every(type => type === 'video')))
-  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -146,7 +143,7 @@ app.on('window-all-closed', () => {
  * enforced only in the renderer can be bypassed from developer tools.
  */
 const CHANNEL_PERMISSION = {
-  'photo:add': 'daily', 'photo:list': 'daily', 'photo:get': 'daily', 'photo:remove': 'edit_saved',
+  'photo:add': 'daily', 'photo:list': 'daily', 'photo:firstThumbs': 'daily', 'photo:get': 'daily', 'photo:remove': 'edit_saved',
   'rawPrint:printers': 'manage_settings',
   'rawPrint:testTag': 'manage_settings',
   'rawPrint:tags': 'daily',
@@ -168,7 +165,7 @@ const CHANNEL_PERMISSION = {
   'followups:list': 'daily',
   'followups:summary': 'daily',
   'followups:markDone': 'daily',
-  'followups:templates': 'daily',
+  'followups:templates': 'manage_settings',
   'followups:buildMessage': 'daily',
   'approvals:list': 'view_financials',
   'purchase:forPrint': 'view_financials',

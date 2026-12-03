@@ -1,5 +1,5 @@
 /** Headless UI check: mounts the built app, visits every screen, reports console errors. */
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, nativeImage } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -30,10 +30,12 @@ app.whenReady().then(async () => {
   const { dashboard } = require('../electron/dashboard.cjs')
   const { followups } = require('../electron/followups.cjs')
   const photo = require('../electron/photos.cjs')
+  const thumbnailRequests = []
   const { waBroadcast } = require('../electron/wa-broadcast.cjs')
   for (const [g, ms] of Object.entries({ ...api, auth, dashboard, followups, photo, waBroadcast }))
     for (const [n, fn] of Object.entries(ms))
       ipcMain.handle(`${g}:${n}`, async (_e, p) => {
+        if (g === 'photo') thumbnailRequests.push({ method: n, payload: p })
         try { return { ok: true, data: await fn(p ?? {}) } }
         catch (e) { return { ok: false, error: e.message } }
       })
@@ -60,6 +62,12 @@ app.whenReady().then(async () => {
     name: 'Ring', item_type_id: g22.item_type_id, item_group_id: g22.id,
     design_id: null, weight_mode: 'WEIGHT', uom: 'GRAM', hsn: '7113', image: '',
   })
+  const otherItem = api.item.save({
+    name: 'Bangle', item_type_id: g22.item_type_id, item_group_id: g22.id,
+    design_id: null, weight_mode: 'WEIGHT', uom: 'GRAM', hsn: '7113', image: '',
+  })
+  const dataUrl = nativeImage.createFromBuffer(Buffer.alloc(16, 200), { width: 2, height: 2 }).toDataURL()
+  for (const ownerId of [otherItem, itemId]) await photo.add({ ownerType: 'item', ownerId, source: 'camera', dataUrl })
   api.tagStock.saveBatch({ itemId, rows: [{ gross_wt: 12, purity: 91.6 }, { gross_wt: 12, purity: 91.6 }] })
   const partyId = api.party.save({ party_type: 'CUSTOMER', name: 'Sandip Jain', opening_balance: 9500, opening_dr_cr: 'Dr', metals: [] })
   api.party.save({ party_type: 'SUPPLIER', name: 'Mahavir Gold', metals: [] })
@@ -144,6 +152,19 @@ app.whenReady().then(async () => {
     assert.match(html, /class="print-en"/)
     console.log(`PASS: ${testName} printed a bilingual UPI QR through the app`)
   }
+  thumbnailRequests.length = 0
+  await nav('Catalogue')
+  const thumbnails = await w.webContents.executeJavaScript(`(async () => {
+    for (let i = 0; i < 100; i++) {
+      const images = [...document.querySelectorAll('img[alt="Ring"], img[alt="Bangle"]')]
+      if (images.length === 2 && images.every(img => img.naturalWidth)) return images.length
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    return 0
+  })()`)
+  assert.equal(thumbnails, 2)
+  assert.deepEqual(thumbnailRequests, [{ method: 'firstThumbs', payload: { ownerType: 'item', ownerIds: [otherItem, itemId] } }])
+  console.log('PASS: Catalogue loads both photos through one thumbnail request')
   await nav('Sales Register')
   await salePrint(sale.bill_no)
   await verifyPrint('invoice', /Scan to pay ₹1,?200\.00 with any UPI app/)
@@ -154,6 +175,6 @@ app.whenReady().then(async () => {
   await verifyPrint('receipt', /Scan with any UPI app for future payments/)
   console.log('ERRORS ' + JSON.stringify(errors.slice(0, 10), null, 1))
   const failures = results.filter(r => !r.found || !r.nodes || r.newErrors).length
-  console.log(`${results.length - failures + 3} passed, ${failures} failed`)
+  console.log(`${results.length - failures + 4} passed, ${failures} failed`)
   process.exit(errors.length || failures ? 1 : 0)
 })

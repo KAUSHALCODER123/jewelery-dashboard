@@ -256,6 +256,7 @@ const auth = {
       role: r ?? null,
       edit_saved: can(r, 'edit_saved'),
       view_financials: can(r, 'view_financials'),
+      manage_settings: can(r, 'manage_settings'),
       manage_users: can(r, 'manage_users'),
       permanent_delete: can(r, 'permanent_delete'),
       irreversible_stock: can(r, 'irreversible_stock'),

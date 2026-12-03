@@ -205,7 +205,7 @@ function LoyaltySettings() {
 export default function Settings({ tab: initialTab, role, edition }: { tab?: string; role?: string; edition?: string } = {}) {
   const run = useAction()
   const [tab, setTab] = useState<
-    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'scale' | 'whatsapp' | 'followups'
+    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'scale' | 'whatsapp' | 'followups' | 'print'
   >((initialTab as any) || 'company')
   const [tabNavigation, setTabNavigation] = useState(() => localStorage.getItem('tab-list-navigation') === 'true')
   const [form, setForm] = useState<any>(null)
@@ -223,6 +223,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
 
   const perms = useAsync(() => window.api.auth.permissions(), [])
   const isOwner = perms.data?.restore_backup === true
+  const canConfigure = perms.data?.manage_settings ?? (role === 'owner')
   const backupStatus = useAsync(
     () => (role && role !== 'owner' ? Promise.resolve(null) : window.api.backup.status().catch(() => null)),
     [role]
@@ -296,13 +297,14 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
         {([
           ['company', 'Company'],
           ['invoice', 'Invoice Design'],
+          ...(canConfigure ? [['print', 'Print & Pay'] as const] : []),
           ['series', 'Bill Numbering'],
           ['accounts', 'Accounts'],
           ['rates', 'Making & Wastage'],
           ['users', 'Users'],
           ['data', 'Data & Backup'],
           ['mobile', 'Mobile View'],
-          ...(role === 'owner' ? [['followups', 'Follow-ups'] as const] : []),
+          ...(canConfigure ? [['followups', 'Follow-ups'] as const] : []),
           ['scale', 'Weighing Scale'],
           ...(role === 'owner' && edition === 'pro' ? [['whatsapp', 'WhatsApp Offers (Pro)'] as const] : []),
         ] as const).map(([k, label]) => (
@@ -314,7 +316,6 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
 
       {tab === 'company' && (
         <>
-          {isOwner && <PrintPaySettings companyName={form.name} />}
           <div className="card" style={{ marginBottom: 14 }}>
             <div className="card-head"><span className="card-title">Keyboard</span></div>
             <div className="card-body">
@@ -383,6 +384,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
       )}
 
       {tab === 'invoice' && <InvoiceDesign company={company.data} />}
+      {tab === 'print' && canConfigure && <PrintPaySettings companyName={form.name} />}
 
       {tab === 'series' && (
         <div className="card">
@@ -510,7 +512,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
       {tab === 'users' && <Users />}
 
       {tab === 'mobile' && <MobileAccess />}
-      {tab === 'followups' && role === 'owner' && <FollowUpSettings />}
+      {tab === 'followups' && canConfigure && <FollowUpSettings />}
       {tab === 'scale' && <ScaleSettings />}
       {tab === 'whatsapp' && role === 'owner' && edition === 'pro' && <WhatsAppSettings />}
 
@@ -1178,7 +1180,8 @@ const FOLLOWUP_KIND_LABELS: { key: string; label: string; hasAmount?: boolean }[
   { key: 'birthday', label: 'Birthday Wishes' },
   { key: 'anniversary', label: 'Anniversary Wishes' },
   { key: 'scheme', label: 'Scheme Instalment Due', hasAmount: true },
-  { key: 'order', label: 'Order Ready / Overdue', hasAmount: true },
+  { key: 'order', label: 'Order Ready', hasAmount: true },
+  { key: 'order_due', label: 'Order Due / Overdue', hasAmount: true },
   { key: 'repair', label: 'Repair Ready' },
   { key: 'memo', label: 'Approval Memo Out' },
 ]

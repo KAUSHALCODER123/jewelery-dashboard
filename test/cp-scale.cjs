@@ -231,6 +231,7 @@ function runParserTests() {
 async function runElectronTests() {
   const { app, session, BrowserWindow, ipcMain } = require('electron')
   app.on('window-all-closed', () => {})
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
   const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-scale-profile-'))
   app.setPath('userData', userDir)
 
@@ -276,29 +277,61 @@ async function runElectronTests() {
   // Spy on session permission handlers installed by scale.init()
   let capturedCheckHandler = null
   let capturedDeviceHandler = null
+  let capturedRequestHandler = null
+  const mediaChecks = []
+  const appUrl = 'file:///app/dist/index.html'
+  const mockContents = { getURL: () => appUrl }
+  let appContents = mockContents
   const origSetPerm = session.defaultSession.setPermissionCheckHandler.bind(session.defaultSession)
   const origSetDev = session.defaultSession.setDevicePermissionHandler.bind(session.defaultSession)
+  const origSetRequest = session.defaultSession.setPermissionRequestHandler.bind(session.defaultSession)
   session.defaultSession.setPermissionCheckHandler = (fn) => {
     capturedCheckHandler = fn
-    return origSetPerm(fn)
+    return origSetPerm((contents, permission, origin, details) => {
+      const allowed = fn(contents, permission, origin, details)
+      if (permission === 'media') mediaChecks.push({ phase: 'check', appWindow: contents === appContents, origin, details, allowed })
+      return allowed
+    })
   }
   session.defaultSession.setDevicePermissionHandler = (fn) => {
     capturedDeviceHandler = fn
     return origSetDev(fn)
   }
+  session.defaultSession.setPermissionRequestHandler = (fn) => {
+    capturedRequestHandler = fn
+    return origSetRequest((contents, permission, callback, details) => fn(contents, permission, allowed => {
+      if (permission === 'media') mediaChecks.push({ phase: 'request', appWindow: contents === appContents, details, allowed })
+      callback(allowed)
+    }, details))
+  }
 
-  init({ isDev: false })
+  init({ isDev: false, appUrl, getAppContents: () => appContents })
   check('setPermissionCheckHandler registered', typeof capturedCheckHandler === 'function')
   check('setDevicePermissionHandler registered', typeof capturedDeviceHandler === 'function')
 
   if (capturedCheckHandler) {
-    check('checkHandler allows serial for file://', capturedCheckHandler(null, 'serial', 'file://', { requestingUrl: 'file:///app/dist/index.html', isMainFrame: true }) === true)
+    check('checkHandler allows serial for the app file', capturedCheckHandler(mockContents, 'serial', 'file://', { requestingUrl: appUrl, isMainFrame: true }) === true)
+    check('checkHandler denies serial from another file', capturedCheckHandler(mockContents, 'serial', 'file://', { requestingUrl: 'file:///other.html', isMainFrame: true }) === false)
     check('checkHandler denies serial for https://evil.com', capturedCheckHandler(null, 'serial', 'https://evil.com', { requestingUrl: 'https://evil.com/', isMainFrame: true }) === false)
     check('checkHandler denies serial for http://localhost:5173 in prod', capturedCheckHandler(null, 'serial', 'http://localhost:5173', { requestingUrl: 'http://localhost:5173/', isMainFrame: true }) === false)
-    check('checkHandler preserves media/other permissions', capturedCheckHandler(null, 'media', 'file://', { isMainFrame: true }) === true)
+    for (const permission of ['media', 'geolocation', 'notifications', 'clipboard-read']) {
+      check(`checkHandler denies ${permission} from other windows`, capturedCheckHandler(null, permission, 'file://', { isMainFrame: true }) === false)
+    }
   }
+  const permitted = (permission, mediaType, contents = mockContents) =>
+    capturedCheckHandler(contents, permission, 'file://', { requestingUrl: appUrl, isMainFrame: true, mediaType })
+  check('app video and copy checks allowed', permitted('media', 'video') && permitted('clipboard-sanitized-write'))
+  check('app audio and unrelated checks denied', !permitted('media', 'audio') && !permitted('geolocation'))
+  const requested = (permission, mediaTypes, contents = mockContents, isMainFrame = true) => {
+    let allowed
+    capturedRequestHandler(contents, permission, value => { allowed = value }, { requestingUrl: appUrl, mediaTypes, isMainFrame })
+    return allowed
+  }
+  check('serial and camera requests coexist for the app', requested('serial') && requested('media', ['video']))
+  check('audio, other windows and subframes cannot request camera', !requested('media', ['audio', 'video']) &&
+    !requested('media', ['video'], {}) && !requested('media', ['video'], mockContents, false))
   if (capturedDeviceHandler) {
-    check('deviceHandler allows serial for file://', capturedDeviceHandler({ deviceType: 'serial', origin: 'file://', device: ports[1] }) === true)
+    check('deviceHandler does not pre-grant a port before selection', capturedDeviceHandler({ deviceType: 'serial', origin: 'file://', device: ports[1] }) === false)
     check('deviceHandler denies serial for evil origin', capturedDeviceHandler({ deviceType: 'serial', origin: 'https://evil.com', device: ports[1] }) === false)
     check('deviceHandler denies non-serial deviceType (usb)', capturedDeviceHandler({ deviceType: 'usb', origin: 'file://', device: {} }) === false)
   }
@@ -308,21 +341,38 @@ async function runElectronTests() {
     .run('scale_port', JSON.stringify({ portId: 'p3', vendorId: 1027, productId: 24577 }))
   let chosenPort = null
   const mockEvent = { preventDefaultCalled: false, preventDefault() { this.preventDefaultCalled = true } }
-  session.defaultSession.emit('select-serial-port', mockEvent, ports, null, (id) => { chosenPort = id })
+  session.defaultSession.emit('select-serial-port', mockEvent, ports, mockContents, (id) => { chosenPort = id })
   check('select-serial-port calls event.preventDefault()', mockEvent.preventDefaultCalled === true)
   eq('select-serial-port selects saved port from settings', chosenPort, 'p3')
+  check('only the selected serial port is granted', capturedDeviceHandler({ deviceType: 'serial', origin: 'file://', device: ports[2] }) &&
+    !capturedDeviceHandler({ deviceType: 'serial', origin: 'file://', device: ports[1] }))
+  session.defaultSession.emit('select-serial-port', mockEvent, ports, {}, (id) => { chosenPort = id })
+  eq('select-serial-port refuses a different window', chosenPort, '')
 
   // Real BrowserWindow check: file:// origin can call navigator.serial.getPorts(), data: origin cannot
   const tmpHtml = path.join(os.tmpdir(), `scale-origin-test-${Date.now()}.html`)
   fs.writeFileSync(tmpHtml, '<!doctype html><html><body>ok</body></html>', 'utf8')
   const w = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: false } })
   try {
+    appContents = w.webContents
+    init({ isDev: false, appUrl: require('node:url').pathToFileURL(tmpHtml).href, getAppContents: () => appContents })
     await w.loadFile(tmpHtml)
     const fileOk = await w.webContents.executeJavaScript(`(async () => {
       try { const p = await navigator.serial.getPorts(); return { ok: true, len: p.length } }
       catch (e) { return { ok: false, err: e.name + ':' + e.message } }
     })()`)
     check('BrowserWindow file:// origin permits navigator.serial.getPorts()', fileOk.ok === true, JSON.stringify(fileOk))
+    const camera = await w.webContents.executeJavaScript(`(async () => {
+      const tryMedia = async constraints => {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia(constraints)
+          stream.getTracks().forEach(track => track.stop())
+          return 'allowed'
+        } catch (error) { return error.name }
+      }
+      return { video: await tryMedia({ video: true }), audio: await tryMedia({ audio: true }) }
+    })()`)
+    check('app obtains a video stream but cannot open audio', camera.video === 'allowed' && camera.audio === 'NotAllowedError', JSON.stringify({ camera, mediaChecks }))
 
     await w.loadURL('data:text/html,<html><body>untrusted</body></html>')
     const dataBlocked = await w.webContents.executeJavaScript(`(async () => {
