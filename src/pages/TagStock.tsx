@@ -10,6 +10,7 @@ import { fineWeight, netWeight, num, r3 } from '../lib/calc'
 import { dmy, money, toCsv, wt } from '../lib/format'
 import { LABEL_SIZES, labelSheetHtml, type LabelSize } from '../print/barcode'
 import { GridSettingsButton, useGridCols, type GridCol } from '../lib/grid'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
 type Row = {
   id?: number
@@ -647,12 +648,26 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                         <td style={{ paddingLeft: 8, color: 'var(--text-3)', fontSize: 12 }}>{i + 1}</td>
                         {cols.map((c) => (
                           <td key={c.key}>
-                            <input className="right" inputMode="decimal" value={(r as any)[c.key] ?? ''}
-                              onChange={(e) => {
-                                const t = e.target.value
-                                if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
-                                setCell(i, c.key as keyof Row, t)
-                              }} />
+                            {c.key === 'gross_wt' ? (
+                              <div className="row" style={{ gap: 2 }}>
+                                <input className="right" inputMode="decimal" value={(r as any)[c.key] ?? ''}
+                                  style={{ minWidth: 0, flex: 1 }}
+                                  {...scaleWeightProps((g) => setCell(i, 'gross_wt', String(g)))}
+                                  onChange={(e) => {
+                                    const t = e.target.value
+                                    if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
+                                    setCell(i, c.key as keyof Row, t)
+                                  }} />
+                                <ScaleButton compact onWeight={(g) => setCell(i, 'gross_wt', String(g))} />
+                              </div>
+                            ) : (
+                              <input className="right" inputMode="decimal" value={(r as any)[c.key] ?? ''}
+                                onChange={(e) => {
+                                  const t = e.target.value
+                                  if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
+                                  setCell(i, c.key as keyof Row, t)
+                                }} />
+                            )}
                           </td>
                         ))}
                         <td><input className="right" readOnly value={r.net_wt ? wt(r.net_wt) : ''} /></td>

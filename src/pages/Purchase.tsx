@@ -9,6 +9,7 @@ import { pdfPurchaseBill, printPurchaseBill, sharePurchaseBill } from '../lib/pr
 import { ShareHint, useBillShare } from '../lib/share'
 import { num, purchaseTotals } from '../lib/calc'
 import { dmy, money, monthStartISO, todayISO, wt } from '../lib/format'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
 const blankLine = () => ({
   // A loose item (mani, fuli) is priced by the gram at a flat rate and carries no
@@ -579,7 +580,7 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                   <th style={{ width: 28 }}></th>
                   <th style={{ minWidth: 210 }}>Item</th>
                   <th style={{ width: 54, textAlign: 'right' }}>Qty</th>
-                  <th style={{ width: 80, textAlign: 'right' }}>Gross Wt</th>
+                  <th style={{ width: 98, textAlign: 'right' }}>Gross Wt</th>
                   <th style={{ width: 74, textAlign: 'right' }}>Black B.</th>
                   <th style={{ width: 74, textAlign: 'right' }}>Stone Wt</th>
                   <th style={{ width: 80, textAlign: 'right' }}>Net Wt</th>
@@ -650,7 +651,8 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                       </div>
                     </td>
                     <N v={r.qty} on={(v) => setLine(i, { qty: v })} />
-                    <N v={r.gross_wt} on={(v) => setLine(i, { gross_wt: v, net_wt: '' })} />
+                    <N v={r.gross_wt} on={(v) => setLine(i, { gross_wt: v, net_wt: '' })}
+                      onScale={(g) => setLine(i, { gross_wt: String(g), net_wt: '' })} />
                     <N v={r.black_beads} on={(v) => setLine(i, { black_beads: v, net_wt: '' })} />
                     <N v={r.stone_wt} on={(v) => setLine(i, { stone_wt: v, net_wt: '' })} />
                     <N v={r.net_wt} on={(v) => setLine(i, { net_wt: v })} />
@@ -1003,7 +1005,20 @@ function W({ label, v, gold, bold }: { label: string; v: any; gold?: boolean; bo
   )
 }
 
-function N({ v, on }: { v: any; on: (v: string) => void }) {
+function N({ v, on, onScale }: { v: any; on: (v: string) => void; onScale?: (g: number) => void }) {
+  if (onScale) {
+    return (
+      <td>
+        <div className="row" style={{ gap: 2 }}>
+          <input className="right" inputMode="decimal" value={v ?? ''}
+            style={{ minWidth: 0, flex: 1 }}
+            onChange={(e) => { const t = e.target.value; if (t === '' || /^\d*\.?\d*$/.test(t)) on(t) }}
+            {...scaleWeightProps(onScale, (e) => e.target.select())} />
+          <ScaleButton compact onWeight={onScale} />
+        </div>
+      </td>
+    )
+  }
   return (
     <td>
       <input className="right" inputMode="decimal" value={v ?? ''}

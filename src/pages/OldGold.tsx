@@ -9,6 +9,7 @@ import { num, urdTotals } from '../lib/calc'
 import { printUrdBill, pdfUrdBill, shareUrdBill } from '../lib/printing'
 import { ShareHint, useBillShare } from '../lib/share'
 import { QuickCustomer } from './SalesInvoice'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
 const PAY_MODES = ['Cash', 'UPI', 'Card', 'NEFT', 'Cheque', 'Bank']
 
@@ -474,7 +475,8 @@ function UrdBillModal({ id: idIn, onClose, onSaved }: {
                     <td><input aria-label={`Item ${i + 1} name`} placeholder="Chain, ring, bangle…" value={l.name} onChange={(e) => setLine(i, { name: e.target.value })} /></td>
                     {showDetails && <td><input value={l.description}
                       onChange={(e) => setLine(i, { description: e.target.value })} /></td>}
-                    <NumCell v={l.gross_wt} on={(v) => setLine(i, { gross_wt: v, net_wt: v })} />
+                    <NumCell v={l.gross_wt} on={(v) => setLine(i, { gross_wt: v, net_wt: v })}
+                      onScale={(g) => setLine(i, { gross_wt: String(g), net_wt: String(g) })} />
                     {showDetails && <NumCell v={l.net_wt} on={(v) => setLine(i, { net_wt: v })} />}
                     {showDetails && <NumCell v={l.purity} on={(v) => setLine(i, { purity: v })} />}
                     {showDetails && <NumCell v={l.rate} on={(v) => setLine(i, { rate: v })} />}
@@ -530,7 +532,24 @@ function UrdBillModal({ id: idIn, onClose, onSaved }: {
   )
 }
 
-function NumCell({ v, on, label, placeholder }: { v: any; on: (v: string) => void; label?: string; placeholder?: string }) {
+function NumCell({ v, on, label, placeholder, onScale }: { v: any; on: (v: string) => void; label?: string; placeholder?: string; onScale?: (g: number) => void }) {
+  if (onScale) {
+    return (
+      <td>
+        <div className="row" style={{ gap: 2 }}>
+          <input className="right" inputMode="decimal" value={v ?? ''} aria-label={label} placeholder={placeholder}
+            style={{ minWidth: 0, flex: 1 }}
+            onChange={(e) => {
+              const t = e.target.value
+              if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
+              on(t)
+            }}
+            {...scaleWeightProps(onScale, (e) => e.target.select())} />
+          <ScaleButton compact onWeight={onScale} />
+        </div>
+      </td>
+    )
+  }
   return (
     <td>
       <input className="right" inputMode="decimal" value={v ?? ''} aria-label={label} placeholder={placeholder}

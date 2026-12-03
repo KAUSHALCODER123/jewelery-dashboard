@@ -15,6 +15,7 @@ import Users from './Users'
 import GoogleDrive from './GoogleDrive'
 import MobileAccess from './MobileAccess'
 import { getBackupHealth } from '../lib/backupHealth'
+import ScaleSettings from './settings/ScaleSettings'
 
 /**
  * Making Master and Wastage Master — default making charges and wastage
@@ -203,7 +204,7 @@ function LoyaltySettings() {
 export default function Settings({ tab: initialTab, role, edition }: { tab?: string; role?: string; edition?: string } = {}) {
   const run = useAction()
   const [tab, setTab] = useState<
-    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'whatsapp' | 'followups'
+    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'scale' | 'whatsapp' | 'followups'
   >((initialTab as any) || 'company')
   const [tabNavigation, setTabNavigation] = useState(() => localStorage.getItem('tab-list-navigation') === 'true')
   const [form, setForm] = useState<any>(null)
@@ -301,6 +302,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
           ['data', 'Data & Backup'],
           ['mobile', 'Mobile View'],
           ...(role === 'owner' ? [['followups', 'Follow-ups'] as const] : []),
+          ['scale', 'Weighing Scale'],
           ...(role === 'owner' && edition === 'pro' ? [['whatsapp', 'WhatsApp Offers (Pro)'] as const] : []),
         ] as const).map(([k, label]) => (
           <button key={k} className="tab" aria-selected={tab === k} onClick={() => setTab(k as any)}>
@@ -501,6 +503,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
 
       {tab === 'mobile' && <MobileAccess />}
       {tab === 'followups' && role === 'owner' && <FollowUpSettings />}
+      {tab === 'scale' && <ScaleSettings />}
       {tab === 'whatsapp' && role === 'owner' && edition === 'pro' && <WhatsAppSettings />}
 
       {tab === 'data' && (
