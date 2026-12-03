@@ -254,6 +254,8 @@ app.whenReady().then(async () => {
   console.log('PASS: Purchase opens the driver label preview in driver mode')
 
   await js("test.click('Settings')")
+  await waitFor("[...document.querySelectorAll('.tab')].some(b => b.textContent === 'Print & Pay')")
+  await js("test.click('Print & Pay')")
   await waitFor("document.body.textContent.includes('Payments and printing')")
   await js("test.select('Direct TSPL', 'tspl')")
   await waitFor("[...document.querySelectorAll('select option')].some(o => o.textContent === 'Test TSPL printer')")

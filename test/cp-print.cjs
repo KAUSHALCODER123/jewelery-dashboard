@@ -241,6 +241,11 @@ const cases = [
     const purchase = api.purchase.save({ head: { party_id: supplier, is_credit: 1, gst_pct: 0 },
       items: [{ item_id: itemId, item_name: 'Ring', gross_wt: 1, net_wt: 1, purity: 91.6, rate: 100 }] })
     assert.equal(api.purchase.forPrint({ id: purchase.id }).bill.items[0].print_name_local, 'अंगूठी')
+    const ring = api.item.list().find(row => row.id === itemId)
+    api.item.save({ ...ring, print_name_local: 'सोने की अंगूठी' })
+    const { print_name_local, ...oldItemForm } = ring
+    api.item.save(oldItemForm)
+    assert.equal(api.purchase.forPrint({ id: purchase.id }).bill.items[0].print_name_local, 'सोने की अंगूठी')
 
     bootstrap()
     auth.login({ username: 'admin', password: 'admin' })
@@ -250,7 +255,10 @@ const cases = [
     const handlers = new Map()
     const createRawPrint = rawModule.createRawPrint
     app.whenReady = () => new Promise(() => {})
-    ipcMain.handle = (channel, callback) => handlers.set(channel, callback)
+    ipcMain.handle = (channel, callback) => {
+      handlers.set(channel, callback)
+      if (process.env.CP_PRINT_UI_DIST) handle.call(ipcMain, channel, channel === 'backup:status' ? () => ({}) : callback)
+    }
     rawModule.createRawPrint = () => raw
     let guard
     try {
@@ -281,6 +289,46 @@ const cases = [
     assert.match(jobs.at(-1).tspl, /PRINT 1,1/)
     assert.equal(api.tagStock.list({ itemId })[0].label_print_count, 3)
     assert.equal((await invoke('voucher:forPrint', { id: receipt.id })).data.receipt.id, receipt.id)
+    if (process.env.CP_PRINT_UI_DIST) {
+      const win = new BrowserWindow({ show: false, webPreferences: {
+        preload: path.join(__dirname, '../electron/preload.cjs'), contextIsolation: true,
+      } })
+      const script = js => win.webContents.executeJavaScript(js)
+      const button = label => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`
+      const waitFor = async js => {
+        for (let attempt = 0; attempt < 50; attempt++) {
+          if (await script(js)) return
+          await new Promise(resolve => setTimeout(resolve, 100))
+        }
+        assert.fail(`Timed out waiting for ${js}`)
+      }
+      const click = async label => {
+        await waitFor(`Boolean(${button(label)})`)
+        await script(`${button(label)}.click()`)
+      }
+      try {
+        for (const role of ['staff', 'manager', 'owner']) {
+          session.set({ username: role, name: role, role })
+          await win.loadFile(path.join(process.env.CP_PRINT_UI_DIST, 'index.html'))
+          await click('Settings')
+          await waitFor(`Boolean(${button('Weighing Scale')})`)
+          for (const label of ['Print & Pay', 'Follow-ups']) {
+            assert.equal(await script(`[...document.querySelectorAll('.tab')].some(b => b.textContent.trim() === ${JSON.stringify(label)})`), role === 'owner', `${role}: ${label}`)
+          }
+          await click('Weighing Scale')
+          await waitFor("document.body.textContent.includes('Connection & Live Reading')")
+          if (role === 'owner') {
+            await waitFor("document.body.textContent.includes('Save Scale Settings')")
+            await click('Print & Pay')
+            await waitFor("document.body.textContent.includes('UPI ID')")
+            await script("[...document.querySelectorAll('.tab')].find(b => b.textContent.trim() === 'Follow-ups').click()")
+            await waitFor("document.body.textContent.includes('Order Due / Overdue')")
+          } else {
+            assert.equal(await script("document.body.textContent.includes('Save Scale Settings')"), false)
+          }
+        }
+      } finally { win.destroy() }
+    }
     auth.logout()
     for (const channel of [...ownerOnly, ...daily]) assert.equal((await invoke(channel, {})).ok, false, channel)
   }],

@@ -583,6 +583,14 @@ function isIntraState(place, companyState) {
   return code && home ? code === home : stateKey(place) === stateKey(companyState)
 }
 
+function invoiceGst(amount, place, companyState, savedIntra) {
+  if (savedIntra != null) return { intra: Boolean(savedIntra), ...gstSplit(amount, Boolean(savedIntra)) }
+  // Bills saved before the tax classification was stored must reprint as issued.
+  const intra = String(place || '').trim().toLowerCase() === String(companyState || '').trim().toLowerCase()
+  const half = intra ? num(amount) / 2 : 0
+  return { intra, cgst: half, sgst: half, igst: intra ? 0 : num(amount) }
+}
+
 function gstSplit(amount, intra) {
   const n = num(amount)
   const paise = Math.round(Math.abs(n) * 100)
@@ -614,7 +622,7 @@ function advanceOffLegs(legs, advance) {
 
 module.exports = {
   CASH_MODES, advanceOffLegs,
-  localISODate, GST_STATES, gstStateCode, isIntraState, gstSplit,
+  localISODate, GST_STATES, gstStateCode, isIntraState, gstSplit, invoiceGst,
   r2, r3, num, nn,
   netWeight, fineWeight, rateBasis, GOLD_RATE_PURITY,
   saleLine, allocateDirectTotal, urdLine, urdTotals, saleTotals, metalSettlement,

@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('api', {
   ]),
 
   waBroadcast: group('waBroadcast', ['ready', 'settings', 'saveSettings', 'test', 'preview', 'setConsent', 'start', 'status', 'retryFailed', 'resendUnknown', 'resume', 'list', 'pickImage']),
-  photo: group('photo', ['add', 'list', 'get', 'remove']),
+  photo: group('photo', ['add', 'list', 'firstThumbs', 'get', 'remove']),
   dashboard: group('dashboard', ['summary', 'attention', 'leakage', 'ageing']),
   company: group('company', ['read', 'save']),
   settings: group('settings', ['all', 'set', 'savePrint']),

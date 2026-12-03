@@ -218,8 +218,8 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
   const convert = (entries, l, fallback) => add(entries,
     l.party_id ? byParty.get(l.party_id) ?? fallback : byAccount.get(l.account_id) ?? fallback,
     num(l.credit) - num(l.debit))
-  const addTax = (entries, prefix, amount, state) => {
-    const split = gstSplit(amount, isIntraState(state, company.state))
+  const addTax = (entries, prefix, amount, state, savedIntra) => {
+    const split = gstSplit(amount, savedIntra == null ? isIntraState(state, company.state) : Boolean(savedIntra))
     for (const [suffix, dutyHead] of Object.entries(GST_LEDGERS)) {
       add(entries, { ...heads[prefix + suffix], dutyHead }, split[suffix.toLowerCase()])
     }
@@ -243,7 +243,8 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
       : source === 'PURRET' ? 'LEFT JOIN purchase original ON original.id=d.against_purchase_id' : ''
     const rows = db.prepare(
       `SELECT d.*, d.${dateColumn} AS date, d.${numberColumn} AS number,
-              ${join ? 'original.state' : 'NULL'} AS original_state, p.state AS party_state
+              ${join ? 'original.state' : 'NULL'} AS original_state, p.state AS party_state,
+              ${source === 'SALERET' ? 'original.gst_intra' : 'NULL'} AS original_gst_intra
        FROM ${table} d LEFT JOIN party p ON p.id=d.party_id ${join}
        WHERE d.${dateColumn} BETWEEN @from AND @to
        ${table === 'voucher' ? 'AND d.kind=@source' : ''}
@@ -267,11 +268,11 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
         add(entries, heads.other, num(doc.other_amount) + num(doc.card_charge_customer))
         add(entries, heads.tcs, doc.tcs_amount)
         add(entries, heads.urd, -doc.urd_amount)
-        addTax(entries, 'output', doc.gst_amount, state)
+        addTax(entries, 'output', doc.gst_amount, state, doc.gst_intra)
       } else if (source === 'SALERET') {
         addSales(entries, -(doc.bill_amount - doc.making_amount), returns.get(doc.id))
         add(entries, heads.making, -doc.making_amount)
-        addTax(entries, 'output', -doc.gst_amount, state)
+        addTax(entries, 'output', -doc.gst_amount, state, doc.original_gst_intra)
       } else if (source === 'PURCHASE') {
         add(entries, heads['purchase' + metal(doc.metal)], -(doc.bill_amount - doc.gst_amount - doc.tcs_amount - num(doc.paid_fine_amount)))
         add(entries, heads.tcsReceivable, -doc.tcs_amount)
@@ -360,7 +361,7 @@ function issuedDocuments(db, range, problems) {
   const active = db.prepare(
     `SELECT 1 AS kind, prefix, bill_no AS number FROM sale
      WHERE gst_not_required=0 AND bill_date BETWEEN @from AND @to
-     UNION ALL SELECT 5, prefix, return_no FROM sale_return WHERE return_date BETWEEN @from AND @to
+     UNION ALL SELECT 5, prefix, return_no FROM sale_return WHERE gst_pct>0 AND return_date BETWEEN @from AND @to
      UNION ALL SELECT 1, prefix, settle_no FROM stock_settlement
        WHERE direction='IN' AND gst_amount>0 AND settle_date BETWEEN @from AND @to`).all(range)
   const removed = db.prepare(
@@ -369,8 +370,11 @@ function issuedDocuments(db, range, problems) {
        AND business_date BETWEEN @from AND @to AND json_valid(before_json)
      ORDER BY id`).all(range)
   const documents = new Map(active.map(r => [`${r.kind}:${r.number}`, r]))
+  const estimate = db.prepare('SELECT gst_not_required FROM sale WHERE id=?')
   for (const event of removed) {
     const before = JSON.parse(event.before_json || '{}')
+    if (event.entity === 'sale_return' && (before.gst_pct === 0 ||
+        (before.gst_pct == null && estimate.get(before.against_sale_id ?? null)?.gst_not_required))) continue
     if (before.gst_not_required || (event.entity === 'stock_settlement' &&
         (before.direction !== 'IN' || before.gst_amount <= 0))) continue
     const number = before.bill_no || before.return_no || before.settle_no

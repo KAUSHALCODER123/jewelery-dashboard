@@ -106,7 +106,7 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>, settings?
   const hideItemAmounts = direct && !!Number(s.hide_item_amounts)
   const C = direct ? { ...cfg.cols, mkg: false, mkgamt: false } : cfg.cols
 
-  const gstHalf = (Number(s.gst_amount) || 0) / 2
+  const gst = calc.invoiceGst(s.gst_amount, s.state, c?.state, s.gst_intra)
   const halfPct = ((Number(s.gst_pct) || 0) / 2).toFixed(2).replace(/\.?0+$/, '')
 
   // Only the enabled columns are rendered, so widths stay sane at any combination.
@@ -304,8 +304,8 @@ ${css}</style>
       <table class="tot">
         ${direct ? '' : line(label('Making Amt') + ':', money(s.making_amount))}
         ${line(label('Basic Amt') + ':', money(s.bill_amount))}
-        ${Number(s.gst_amount) ? (calc.isIntraState(s.state, c?.state)
-          ? line(`${label('CGST')} ${halfPct}%:`, money(gstHalf)) + line(`${label('SGST')} ${halfPct}%:`, money(gstHalf))
+        ${Number(s.gst_amount) ? (gst.intra
+          ? line(`${label('CGST')} ${halfPct}%:`, money(gst.cgst)) + line(`${label('SGST')} ${halfPct}%:`, money(gst.sgst))
           : line(`${label('IGST')} ${Number(s.gst_pct) || 0}%:`, money(s.gst_amount))) : ''}
         ${line(label('Discount') + ':', money(Number(s.bill_discount) + Number(s.making_discount)))}
         ${line(label('Other Amount') + ':', money(s.other_amount))}
@@ -337,6 +337,7 @@ ${css}</style>
 /** 3-inch thermal receipt — for counter estimates and quick bills. */
 function thermalHtml(data: any, cfg: InvoiceConfig, settings?: PrintSettings) {
   const { company: c, sale: s, amount_in_words } = data
+  const gst = calc.invoiceGst(s.gst_amount, s.state, c?.state, s.gst_intra)
   const { label, title, value, css } = printLanguage(settings)
   const address = value(c?.address, c?.address_local)
   const pendingWt = pendingMetal(s)
@@ -386,8 +387,8 @@ ${(s.items || []).map((it: any) => `
   </div>`).join('')}
 <hr>
 ${row(label('Basic'), money(s.bill_amount))}
-${Number(s.gst_amount) ? (calc.isIntraState(s.state, c?.state)
-  ? row(`${label('CGST')} ${Number(s.gst_pct) / 2}%`, money(Number(s.gst_amount) / 2)) + row(`${label('SGST')} ${Number(s.gst_pct) / 2}%`, money(Number(s.gst_amount) / 2))
+${Number(s.gst_amount) ? (gst.intra
+  ? row(`${label('CGST')} ${Number(s.gst_pct) / 2}%`, money(gst.cgst)) + row(`${label('SGST')} ${Number(s.gst_pct) / 2}%`, money(gst.sgst))
   : row(`${label('IGST')} ${s.gst_pct}%`, money(s.gst_amount))) : ''}
 ${row(label('Total'), money(s.total_amount), true)}
 ${Number(s.urd_amount) ? row(label('Less Old Gold'), `-${money(s.urd_amount)}`) : ''}

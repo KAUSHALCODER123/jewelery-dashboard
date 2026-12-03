@@ -271,7 +271,7 @@ app.whenReady().then(() => {
     const salesThis = thisYear.cr.find((r) => r.name === 'Sales Account')?.amount ?? 0
     const salesNext = nextYear.cr.find((r) => r.name === 'Sales Account')?.amount ?? 0
     check('March bill is in this year', salesThis > 0, true)
-    check('April bill is in the next', salesNext, 37500)
+    check('April bill adds only its own revenue to the next closing balance', salesNext - salesThis, 37500)
     check('this year foots', thisYear.drTotal, thisYear.crTotal)
     check('next year foots too', nextYear.drTotal, nextYear.crTotal)
 

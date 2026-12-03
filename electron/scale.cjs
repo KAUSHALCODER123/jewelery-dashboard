@@ -6,6 +6,8 @@
  * so only the app's own origin (dev http://localhost:5173 or prod file://) can
  * access serial ports.
  */
+const { realpathSync } = require('node:fs')
+const { fileURLToPath } = require('node:url')
 
 const KNOWN_SERIAL_VIDS = [0x0403, 0x1a86, 0x067b, 0x10c4] // FTDI, CH340/CH341, PL2303, CP210x
 const KNOWN_DRIVER_RE = /ftdi|ch340|ch341|pl2303|prolific|cp210|silicon\s*labs|usb[- ]?serial/i
@@ -18,7 +20,7 @@ function isAllowedSerialOrigin(origin, details = {}, opts = {}) {
   const reqUrl = details?.requestingUrl ? String(details.requestingUrl).trim() : ''
 
   if (isDev && (raw === 'http://localhost:5173' || raw === 'http://localhost:5173/')) {
-    if (reqUrl && !reqUrl.startsWith('http://localhost:5173')) return false
+    if (reqUrl && !isDevUrl(reqUrl)) return false
     return true
   }
 
@@ -28,6 +30,16 @@ function isAllowedSerialOrigin(origin, details = {}, opts = {}) {
   }
 
   return false
+}
+
+function isDevUrl(url) {
+  try { return new URL(url).origin === 'http://localhost:5173' }
+  catch { return false }
+}
+
+function realFile(url) {
+  try { return realpathSync.native(fileURLToPath(url)) }
+  catch { return undefined }
 }
 
 function parseVendorProductCandidates(val) {
@@ -112,32 +124,52 @@ function readSavedPort(dbMod) {
 
 let activeListener = null
 
-function init({ session: sesArg, db: dbArg, isDev } = {}) {
+function init({ session: sesArg, db: dbArg, isDev, appUrl, getAppContents } = {}) {
   const { session } = require('electron')
   const ses = sesArg || session.defaultSession
   const dbMod = dbArg || require('./db.cjs')
   const devFlag = isDev ?? process.env.NODE_ENV === 'development'
+  const appFile = devFlag ? undefined : realFile(appUrl)
+  let selectedPortId = ''
+  const isAppFrame = (contents, details = {}) => {
+    if (!contents || contents !== getAppContents() || details.isMainFrame === false) return false
+    const url = details.requestingUrl || contents.getURL()
+    // Chromium can report a Windows short path for media requests.
+    return devFlag ? isDevUrl(url) : url === appUrl || (appFile != null && realFile(url) === appFile)
+  }
 
   if (activeListener) {
     ses.off('select-serial-port', activeListener)
   }
-  activeListener = (event, portList, _webContents, callback) => {
+  activeListener = (event, portList, contents, callback) => {
     event.preventDefault()
+    if (!isAppFrame(contents)) return callback('')
     const saved = readSavedPort(dbMod)
     const picked = pickSerialPort(portList, saved)
+    if (picked) selectedPortId = picked
     callback(picked)
   }
   ses.on('select-serial-port', activeListener)
 
-  ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) => {
+  ses.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
+    if (!isAppFrame(contents, details)) return false
     if (permission === 'serial') {
       return isAllowedSerialOrigin(requestingOrigin, details, { isDev: devFlag })
     }
-    return true
+    return permission === 'clipboard-sanitized-write' ||
+      (permission === 'media' && details.mediaType === 'video')
+  })
+
+  ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const videoOnly = details.mediaTypes?.length && details.mediaTypes.every(type => type === 'video')
+    callback(isAppFrame(contents, details) && (
+      permission === 'serial' || permission === 'clipboard-sanitized-write' ||
+      (permission === 'media' && Boolean(videoOnly))
+    ))
   })
 
   ses.setDevicePermissionHandler((details) => {
-    if (details?.deviceType === 'serial') {
+    if (details?.deviceType === 'serial' && selectedPortId && details.device?.portId === selectedPortId) {
       return isAllowedSerialOrigin(details.origin, details, { isDev: devFlag })
     }
     return false

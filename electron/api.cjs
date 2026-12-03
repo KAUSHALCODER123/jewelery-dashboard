@@ -118,7 +118,8 @@ const itemGroup = {
 }
 
 function addPrintNames(db, lines) {
-  const find = db.prepare(`SELECT g.print_name_local FROM item i JOIN item_group g ON g.id = i.item_group_id WHERE i.id = ?`)
+  const find = db.prepare(`SELECT COALESCE(NULLIF(i.print_name_local,''), g.print_name_local) AS print_name_local
+    FROM item i LEFT JOIN item_group g ON g.id = i.item_group_id WHERE i.id = ?`)
   for (const line of lines) {
     if (line.item_id) line.print_name_local = find.get(line.item_id)?.print_name_local || ''
   }
@@ -580,7 +581,8 @@ const item = {
       throw new Error('Tag prefix: up to 12 letters, digits or hyphens, starting with a letter and not ending in a digit (use RING-22K, not RING-22).')
     }
     const tag_prefix = requestedPrefix || (p.name || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'ITM'
-    const row = { reorder_level: 0, stock_mode: 'TAG', ...p, tag_prefix }
+    const print_name_local = p.print_name_local == null ? null : String(p.print_name_local).trim()
+    const row = { reorder_level: 0, stock_mode: 'TAG', ...p, tag_prefix, print_name_local }
     if (!['LOOSE_WT', 'LOOSE_QTY_WT'].includes(row.stock_mode)) row.stock_mode = 'TAG'
     if (p.id) {
       // How an item is stocked decides where its stock LIVES — tag_stock for a
@@ -601,7 +603,8 @@ const item = {
       db.prepare(
         `UPDATE item SET name=@name, item_type_id=@item_type_id, item_group_id=@item_group_id,
          design_id=@design_id, weight_mode=@weight_mode, stock_mode=@stock_mode, uom=@uom,
-         hsn=@hsn, tag_prefix=@tag_prefix, image=@image, reorder_level=@reorder_level
+         hsn=@hsn, tag_prefix=@tag_prefix, image=@image, reorder_level=@reorder_level,
+         print_name_local=COALESCE(@print_name_local, print_name_local)
          WHERE id=@id`
       ).run(row)
       return p.id
@@ -609,9 +612,9 @@ const item = {
     return db
       .prepare(
         `INSERT INTO item (name, item_type_id, item_group_id, design_id, weight_mode, stock_mode,
-         uom, hsn, tag_prefix, image, reorder_level)
+         uom, hsn, tag_prefix, image, reorder_level, print_name_local)
          VALUES (@name, @item_type_id, @item_group_id, @design_id, @weight_mode, @stock_mode,
-         @uom, @hsn, @tag_prefix, @image, @reorder_level)`
+         @uom, @hsn, @tag_prefix, @image, @reorder_level, COALESCE(@print_name_local, ''))`
       )
       .run(row).lastInsertRowid
   },
@@ -2464,6 +2467,7 @@ const sale = {
       }
       row.is_credit = row.is_credit ? 1 : 0
       row.gst_not_required = row.gst_not_required ? 1 : 0
+      row.gst_intra = Number(calc.isIntraState(row.state, company.read().state))
       row.weightwise = row.weightwise ? 1 : 0
       row.direct_amount = row.direct_amount ? 1 : 0
       // This is a presentation choice for direct-total invoices only. Never let
@@ -2521,7 +2525,7 @@ const sale = {
            area=@area, state=@state, salesman=@salesman, is_credit=@is_credit,
            payment_mode=@payment_mode, gst_not_required=@gst_not_required, weightwise=@weightwise,
            goods_amount=@goods_amount, making_amount=@making_amount, hallmark_amount=@hallmark_amount,
-           bill_amount=@bill_amount, gst_pct=@gst_pct, gst_amount=@gst_amount,
+           bill_amount=@bill_amount, gst_pct=@gst_pct, gst_amount=@gst_amount, gst_intra=@gst_intra,
            bill_discount=@bill_discount, making_discount=@making_discount, other_amount=@other_amount,
            urd_amount=@urd_amount, manual_urd_amount=@manual_urd_amount, tcs_pct=@tcs_pct,
            tcs_amount=@tcs_amount, total_amount=@total_amount, amount_received=@amount_received,
@@ -2544,7 +2548,7 @@ const sale = {
              loyalty_earned, loyalty_redeemed, loyalty_discount,
              gss_id, gss_amount, gss_weight, gss_rate, gss_return,
              card_charge_customer, card_charge_shop, making_disc_pct, making_disc_rs, direct_amount,
-             hide_item_amounts, client_key)
+             hide_item_amounts, client_key, gst_intra)
              VALUES (@prefix,@bill_no,@manual_no,@bill_date,@due_date,@party_id,@party_name,
              @address,@mobile,@area,@state,@salesman,@is_credit,@payment_mode,@gst_not_required,
              @weightwise,@goods_amount,@making_amount,@hallmark_amount,@bill_amount,@gst_pct,
@@ -2553,7 +2557,7 @@ const sale = {
              @loyalty_earned,@loyalty_redeemed,@loyalty_discount,
              @gss_id,@gss_amount,@gss_weight,@gss_rate,@gss_return,
              @card_charge_customer,@card_charge_shop,@making_disc_pct,@making_disc_rs,@direct_amount,
-             @hide_item_amounts, @client_key)`
+             @hide_item_amounts, @client_key, @gst_intra)`
           )
           .run(row).lastInsertRowid
       }
@@ -5206,7 +5210,7 @@ const saleReturn = {
   remove: ({ id }) => {
     const db = get()
     const tx = db.transaction(() => {
-      const was = db.prepare(`SELECT against_sale_id, prefix, return_no, return_date FROM sale_return WHERE id = ?`).get(id)
+      const was = db.prepare(`SELECT against_sale_id, prefix, return_no, return_date, gst_pct FROM sale_return WHERE id = ?`).get(id)
       for (const l of db.prepare(
         `SELECT tag_stock_id FROM sale_return_item WHERE return_id = ?`).all(id)) {
         // Undoing the return puts the piece back to sold, on the bill that sold
@@ -8129,14 +8133,14 @@ const reports = {
                   s.gst_amount, s.total_amount AS total,
                   s.state AS place_of_supply, p.gstin,
                   'sale' AS source, s.id AS source_id, s.gst_pct AS rate, s.party_id,
-                  NULL AS original_total, NULL AS original_date
+                  NULL AS original_total, NULL AS original_date, s.gst_intra
            FROM sale s LEFT JOIN party p ON p.id = s.party_id
            WHERE s.bill_date BETWEEN @from AND @to AND s.gst_amount > 0
            UNION ALL
            SELECT sr.return_date, sr.return_no, 'Sales return (credit note)', sr.party_name,
                   -sr.bill_amount, -sr.gst_amount, -sr.total_amount,
                   COALESCE(s.state, p.state, '') AS place_of_supply, p.gstin,
-                  'sale_return', sr.id, sr.gst_pct, sr.party_id, s.total_amount, s.bill_date
+                  'sale_return', sr.id, sr.gst_pct, sr.party_id, s.total_amount, s.bill_date, s.gst_intra
            FROM sale_return sr
            LEFT JOIN sale s ON s.id = sr.against_sale_id
            LEFT JOIN party p ON p.id = sr.party_id
@@ -8145,13 +8149,13 @@ const reports = {
            SELECT ss.settle_date, ss.settle_no, 'Metal settlement', ss.party_name,
                   ss.amount, ss.gst_amount, ss.bill_amount,
                   COALESCE(p.state, '') AS place_of_supply, p.gstin,
-                  'settlement', ss.id, ss.gst_pct, ss.party_id, NULL, NULL
+                  'settlement', ss.id, ss.gst_pct, ss.party_id, NULL, NULL, NULL
            FROM stock_settlement ss LEFT JOIN party p ON p.id = ss.party_id
            WHERE ss.direction = 'IN' AND ss.settle_date BETWEEN @from AND @to AND ss.gst_amount > 0
            ORDER BY date, doc_no`).all(range)
 
     const rows = raw.map((r) => {
-      const intra = calc.isIntraState(r.place_of_supply, homeState)
+      const intra = r.gst_intra == null ? calc.isIntraState(r.place_of_supply, homeState) : Boolean(r.gst_intra)
       const gst = num(r.gst_amount)
       return {
         ...r,

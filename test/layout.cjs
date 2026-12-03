@@ -128,15 +128,22 @@ app.whenReady().then(async () => {
   const { gdrive } = require('../electron/gdrive.cjs')
   bootstrap()
   auth.login({ username: 'admin', password: 'admin' })
+  auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
   seed(api)
 
-  for (const [g, ms] of Object.entries({ ...api, auth, gdrive }))
+  const { dashboard } = require('../electron/dashboard.cjs')
+  const { followups } = require('../electron/followups.cjs')
+  const photo = require('../electron/photos.cjs')
+  const { waBroadcast } = require('../electron/wa-broadcast.cjs')
+  for (const [g, ms] of Object.entries({ ...api, auth, gdrive, dashboard, followups, photo, waBroadcast }))
     for (const [n, fn] of Object.entries(ms))
       ipcMain.handle(`${g}:${n}`, async (_e, p) => {
         try { return { ok: true, data: await fn(p ?? {}) } }
         catch (e) { return { ok: false, error: e.message } }
       })
   ipcMain.handle('app:info', () => ({ version: '1.0.0', dataDir: tmp }))
+  ipcMain.handle('app:edition', () => ({ edition: 'pro' }))
+  ipcMain.handle('backup:status', () => ({}))
   ipcMain.handle('print:html', () => ({ ok: true }))
   ipcMain.handle('file:saveText', () => ({ ok: true }))
 
@@ -208,7 +215,7 @@ app.whenReady().then(async () => {
   // Console output from a windowed Electron run gets truncated when piped, so the
   // result is written to a file as well.
   fs.writeFileSync(
-    path.join(__dirname, 'layout-report.json'),
+    path.join(tmp, 'layout-report.json'),
     JSON.stringify({ clean: pass, failed: fail, problems }, null, 2)
   )
 

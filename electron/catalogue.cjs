@@ -231,6 +231,8 @@ function mergeItems({ from_id, into_id, actor }) {
     }
     db.prepare(`UPDATE item_alias SET entity_id=? WHERE entity='item' AND entity_id=?`).run(into_id, from_id)
     saveAlias({ entity: 'item', entity_id: into_id, alias: a.name, actor })
+    const photos = db.prepare(`UPDATE photo SET owner_id=? WHERE owner_type='item' AND owner_id=?`).run(into_id, from_id).changes
+    if (photos) moved.photo = photos
     db.prepare(`DELETE FROM item WHERE id=?`).run(from_id)
     audit.record(db, { actor, operation: 'CATALOGUE.MERGE', entity: 'item', entity_id: into_id,
       reason: `merged #${from_id} ${a.name}`, before_json: JSON.stringify(a), after_json: JSON.stringify(moved) })

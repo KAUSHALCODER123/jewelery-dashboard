@@ -30,6 +30,10 @@ app.whenReady().then(() => {
   const db = require('../electron/db.cjs')
   db.open(tmp)
   const api = require('../electron/api.cjs')
+  const { auth, bootstrap } = require('../electron/auth.cjs')
+  bootstrap()
+  auth.login({ username: 'admin', password: 'admin' })
+  auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
   const SQL = (s, p) => (p === undefined
     ? require('../electron/db.cjs').get().prepare(s).all()
     : require('../electron/db.cjs').get().prepare(s).all(p))
@@ -158,7 +162,7 @@ app.whenReady().then(() => {
 
     // (d) Sales return on D2 — the 12 g ring sold on D1
     const ring12 = allTags.find((t) => t.item_id === Ring && t.final_wt === 10.992)
-    api.sale.save({
+    const returnedSale = api.sale.save({
       head: { prefix: 'COM', bill_date: D1, party_id: A, party_name: 'Asha', state: 'Maharashtra',
         is_credit: 0, payment_mode: 'Cash', gst_pct: 3, amount_received: 77868 },
       items: [{ tag: ring12.tag, tag_stock_id: ring12.id, item_id: Ring, item_name: 'Ring', hsn: '7113',
@@ -167,8 +171,8 @@ app.whenReady().then(() => {
     })
     api.saleReturn.save({
       head: { prefix: 'SR', return_date: D2, party_id: A, party_name: 'Asha',
-        against_sale_id: null, against_bill_no: '', gst_pct: 3, refund_amount: 0 },
-      items: [{ tag: ring12.tag, tag_stock_id: ring12.id, item_id: Ring, item_name: 'Ring', qty: 0,
+        against_sale_id: returnedSale.id, against_bill_no: returnedSale.bill_no, gst_pct: 3, refund_amount: 0 },
+      items: [{ sale_line_no: 1, tag: ring12.tag, tag_stock_id: ring12.id, item_id: Ring, item_name: 'Ring', qty: 0,
         gross_wt: 12, stone_wt: 0, net_wt: 12, purity: 91.6, rate_per_gm: 6000,
         mkg_per_gm: 300, mkg_amount: 3600 }],
     })
@@ -562,6 +566,5 @@ app.whenReady().then(() => {
   console.log(`\n${'='.repeat(64)}\n  ${pass} passed, ${fail} failed`)
   if (DEFECTS.length) { console.log('\n  Deviations:'); DEFECTS.forEach((d) => console.log('   - ' + d)) }
   console.log('='.repeat(64))
-  fs.writeFileSync(path.join(__dirname, 'audit-reports.json'), JSON.stringify({ pass, fail, DEFECTS }, null, 2))
   app.exit(fail ? 1 : 0)
 })

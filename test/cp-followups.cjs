@@ -218,6 +218,9 @@ app.whenReady().then(async () => {
     const ordCheck = followups.list({ window: 'today', asOf: '2026-07-21' })
     check('RECEIVED (ready) order included', ordCheck.items.some((x) => x.kind === 'order' && x.ref_id === ordReady))
     check('overdue BOOKED order included', ordCheck.items.some((x) => x.kind === 'order' && x.ref_id === ordOverdue))
+    const overdueItem = ordCheck.items.find(x => x.kind === 'order' && x.ref_id === ordOverdue)
+    const overduePreview = await invoke('followups:buildMessage', { item: overdueItem, lang: 'en' })
+    check('overdue order reminder does not say the order is ready', overduePreview.ok && /scheduled for/.test(overduePreview.data.text) && !/ready for delivery/.test(overduePreview.data.text))
     check('DELIVERED order excluded', !ordCheck.items.some((x) => x.kind === 'order' && x.ref_id === ordDelivered))
     check('CANCELLED order excluded', !ordCheck.items.some((x) => x.kind === 'order' && x.ref_id === ordCancelled))
 
@@ -296,14 +299,22 @@ app.whenReady().then(async () => {
     check('staff followups rows have amount === null', staffListRes.data.items.every((x) => x.amount === null))
 
     const staffMsgRes = await invoke('followups:buildMessage', {
-      item: staffListRes.data.items.find((x) => x.kind === 'payment_due' && x.ref_id === pOldDue2),
+      item: { ...staffListRes.data.items.find((x) => x.kind === 'payment_due' && x.ref_id === pOldDue2), amount: 44000 },
+      role: 'owner',
       lang: 'en',
     })
     check('staff message preview hides amounts', staffMsgRes.ok && !staffMsgRes.data.text.includes('44000') && !staffMsgRes.data.text.includes('44,000'))
+    const staffSummary = await invoke('followups:summary', { asOf: '2026-07-22', role: 'owner' })
+    check('staff summary contains counts only', staffSummary.ok && Object.keys(staffSummary.data).sort().join() === 'asOf,counts,todayCount' &&
+      Object.values(staffSummary.data.counts).every(count => Number.isInteger(count) && count <= staffSummary.data.todayCount))
     check('staff blocked from changing template settings', !(await invoke('settings:set', { key: 'followup_due_days', value: '30' })).ok)
     check('staff blocked from audit:list', !(await invoke('audit:list', {})).ok)
+    check('staff blocked from audit:facets and the template settings endpoint', !(await invoke('audit:facets')).ok && !(await invoke('followups:templates')).ok)
+    session.set({ username: 'mgr1', role: 'manager' })
+    check('manager can read audit facets but only the owner manages templates', (await invoke('audit:facets')).ok && !(await invoke('followups:templates')).ok)
 
     session.set({ username: 'admin', role: 'owner' })
+    check('owner can load template settings', (await invoke('followups:templates')).ok)
     const ownerListRes = await invoke('followups:list', { window: 'today', asOf: '2026-07-22' })
     const ownerDue = ownerListRes.data.items.find((x) => x.kind === 'payment_due' && x.ref_id === pOldDue2)
     check('owner sees amount on payment_due', !!ownerDue && Math.abs(ownerDue.amount - 44000) < 0.01)
@@ -314,6 +325,8 @@ app.whenReady().then(async () => {
     const bdayMsg = await invoke('followups:buildMessage', { item: bdayForTpl, lang: 'en' })
     check('birthday message never includes amount even if template has {amount}', bdayMsg.ok && !bdayMsg.data.text.includes('99999') && !bdayMsg.data.text.includes('99,999'))
     check('WhatsApp URL properly percent-encodes spaces, & and shop name', bdayMsg.data.url.startsWith('https://wa.me/919876543210?text=') && decodeURIComponent(bdayMsg.data.url.split('?text=')[1]) === bdayMsg.data.text && !bdayMsg.data.url.includes('&text='))
+    const unsafePhone = await invoke('followups:buildMessage', { item: { ...bdayForTpl, phone: 'https://other.test/9876543210?foo=bar' } })
+    check('invalid phone does not produce a WhatsApp target', unsafePhone.ok && unsafePhone.data.url === '')
 
     const hiDueMsg = await invoke('followups:buildMessage', { item: ownerDue, lang: 'hi' })
     check('Hindi template renders with Devanagari + amount and valid wa.me URL', hiDueMsg.ok && /नमस्ते/.test(hiDueMsg.data.text) && hiDueMsg.data.text.includes('44,000') && hiDueMsg.data.url.startsWith('https://wa.me/919822001122?text='))

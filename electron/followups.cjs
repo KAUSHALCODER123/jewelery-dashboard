@@ -1,15 +1,16 @@
 // Stream D — Follow-ups (D1) & Backup health state helper (D3).
 // Reuses existing customer balances (reports.outstandingList), GSS instalments,
-// order_booking, repair_job, memo_doc, party birth_date/anniversary, and phoneE164.
+// order_booking, repair_job, memo_doc and party birth_date/anniversary.
 const { get } = require('./db.cjs')
 const calc = require('./calc.cjs')
 const { session, can } = require('./auth.cjs')
-const { phoneE164 } = require('./phone.cjs')
+const { validPhone } = require('./wa-phone.cjs')
 
 const DEFAULT_DUE_DAYS = 15
 const DEFAULT_MEMO_DAYS = 7
 
 const KINDS = ['payment_due', 'birthday', 'anniversary', 'scheme', 'order', 'repair', 'memo']
+const TEMPLATE_KINDS = [...KINDS, 'order_due']
 
 const DEFAULT_TEMPLATES = {
   en: {
@@ -18,6 +19,7 @@ const DEFAULT_TEMPLATES = {
     anniversary: 'Happy Anniversary, {name}! Wishing you both a lifetime of happiness together. Warm regards, {shop}.',
     scheme: 'Namaste {name}, your gold saving scheme ({order_no}) instalment of {amount} is due on {due_date}. Regards, {shop}.',
     order: 'Namaste {name}, your jewellery order {order_no} at {shop} is ready for delivery (promised {due_date}). Balance due: {amount}.',
+    order_due: 'Namaste {name}, your jewellery order {order_no} at {shop} was scheduled for {due_date}. Please contact us for an update. Thank you.',
     repair: 'Namaste {name}, your repair article ({order_no}) is ready at {shop}. Kindly collect it at your convenience.',
     memo: 'Namaste {name}, approval item ({order_no}) has been with you since {due_date}. Kindly confirm or return it at {shop}. Thank you.',
   },
@@ -27,6 +29,7 @@ const DEFAULT_TEMPLATES = {
     anniversary: 'शादी की सालगिरह की हार्दिक शुभकामनाएँ {name} जी! आप दोनों का जीवन खुशियों से भरा रहे। सादर, {shop}।',
     scheme: 'नमस्ते {name}, आपकी गोल्ड सेविंग स्कीम ({order_no}) की {amount} की किस्त {due_date} को देय है। सादर, {shop}।',
     order: 'नमस्ते {name}, {shop} पर आपका आभूषण ऑर्डर {order_no} तैयार है (डिलीवरी तिथि {due_date})। शेष राशि: {amount}।',
+    order_due: 'नमस्ते {name}, {shop} में आपके आभूषण ऑर्डर {order_no} की तय तारीख {due_date} थी। जानकारी के लिए कृपया हमसे संपर्क करें। धन्यवाद।',
     repair: 'नमस्ते {name}, आपका रिपेयर आभूषण ({order_no}) {shop} पर तैयार है। कृपया सुविधा अनुसार प्राप्त करें।',
     memo: 'नमस्ते {name}, अप्रूवल आइटम ({order_no}) {due_date} से आपके पास है। कृपया {shop} पर इसकी पुष्टि करें या वापस लौटाएं। धन्यवाद।',
   },
@@ -98,7 +101,7 @@ function readConfig(db) {
   const memoDays = Number.isFinite(memoRaw) && memoRaw >= 0 ? Math.trunc(memoRaw) : DEFAULT_MEMO_DAYS
   const templates = { en: {}, hi: {} }
   for (const lang of ['en', 'hi']) {
-    for (const kind of KINDS) {
+    for (const kind of TEMPLATE_KINDS) {
       templates[lang][kind] = getSetting(db, `followup_tpl_${kind}_${lang}`, DEFAULT_TEMPLATES[lang][kind])
     }
   }
@@ -380,10 +383,12 @@ function buildMessage({ item, lang = 'en', customText, role } = {}) {
   const useLang = lang === 'hi' ? 'hi' : 'en'
   const shop = db.prepare(`SELECT name FROM company WHERE id=1`).get()?.name || 'Parivar Jewellers'
   const allowAmounts = canViewAmounts(role) && item.kind !== 'birthday' && item.kind !== 'anniversary'
+  const kind = item.kind === 'order' && db.prepare('SELECT status FROM order_booking WHERE id=?')
+    .get(Number(item.ref_id))?.status !== 'RECEIVED' ? 'order_due' : item.kind
 
   let text = typeof customText === 'string' && customText.trim()
     ? customText
-    : (cfg.templates[useLang]?.[item.kind] || DEFAULT_TEMPLATES[useLang][item.kind])
+    : (cfg.templates[useLang]?.[kind] || DEFAULT_TEMPLATES[useLang][kind])
 
   const amtNum = Number(item.amount)
   let amountToken = ''
@@ -397,17 +402,17 @@ function buildMessage({ item, lang = 'en', customText, role } = {}) {
   const orderStr = String(item.order_no || '')
   const nameStr = String(item.name || 'Customer')
 
+  const tokens = { name: nameStr, shop, amount: amountToken, order_no: orderStr, due_date: dueStr }
   text = text
-    .replace(/\{name\}/g, nameStr)
-    .replace(/\{shop\}/g, shop)
-    .replace(/\{amount\}/g, amountToken)
-    .replace(/\{order_no\}/g, orderStr)
-    .replace(/\{due_date\}/g, dueStr)
+    .replace(/\{(name|shop|amount|order_no|due_date)\}/g, (_match, token) => tokens[token])
     .replace(/ {2,}/g, ' ')
     .replace(/ !/g, '!')
     .trim()
 
-  const e164 = phoneE164(item.phone || '')
+  const rawPhone = String(item.phone || '').trim()
+  const compactPhone = rawPhone.replace(/[ ()-]/g, '')
+  const phone = validPhone(rawPhone) || (/^91[6-9]\d{9}$/.test(compactPhone) && validPhone(`+${rawPhone}`))
+  const e164 = phone ? phone.slice(1) : ''
   const url = e164 ? `https://wa.me/${e164}?text=${encodeURIComponent(text)}` : ''
   return { text, url, phone: e164 || '' }
 }

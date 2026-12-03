@@ -1,11 +1,11 @@
 const fs = require('node:fs')
 const { nativeImage, dialog } = require('electron')
-const { get } = require('./db.cjs')
+const { get, PHOTO_OWNER_TABLES } = require('./db.cjs')
 const { session } = require('./auth.cjs')
 const MAX = 15 * 1024 * 1024
-const types = new Set(['item', 'tag', 'order', 'repair', 'loan'])
+const validOwnerId = id => Number.isSafeInteger(id) && id > 0
 function owner(p) {
-  if (!types.has(p.ownerType) || !Number.isSafeInteger(p.ownerId) || p.ownerId < 1) throw new Error('Choose a saved record first')
+  if (!Object.hasOwn(PHOTO_OWNER_TABLES, p.ownerType) || !validOwnerId(p.ownerId)) throw new Error('Choose a saved record first')
 }
 function decodeInput(url) {
   if (typeof url !== 'string' || url.length > Math.ceil(MAX / 3) * 4 + 100) throw new Error('Photo is too large (maximum 15 MB)')
@@ -38,13 +38,30 @@ async function add(p) {
   const image = nativeImage.createFromBuffer(buffer)
   if (image.isEmpty()) throw new Error('Could not read this image')
   const full = scaled(image,1280), thumb = scaled(full,240), {width,height} = full.getSize()
-  return get().transaction(() => {
-    if (get().prepare('SELECT COUNT(*) n FROM photo WHERE owner_type=? AND owner_id=?').get(p.ownerType,p.ownerId).n >= 6) throw new Error('A record can have at most 6 photos')
-    return Number(get().prepare('INSERT INTO photo(owner_type,owner_id,mime,width,height,bytes,thumb,actor) VALUES (?,?,?,?,?,?,?,?)').run(p.ownerType,p.ownerId,'image/jpeg',width,height,full.toJPEG(80),thumb.toJPEG(80),session.get()?.name || '').lastInsertRowid)
+  const db = get()
+  const table = PHOTO_OWNER_TABLES[p.ownerType]
+  return db.transaction(() => {
+    if (!db.prepare(`SELECT 1 FROM ${table} WHERE id=?`).get(p.ownerId)) throw new Error('Choose a saved record first')
+    if (db.prepare('SELECT COUNT(*) n FROM photo WHERE owner_type=? AND owner_id=?').get(p.ownerType,p.ownerId).n >= 6) throw new Error('A record can have at most 6 photos')
+    return Number(db.prepare('INSERT INTO photo(owner_type,owner_id,mime,width,height,bytes,thumb,actor) VALUES (?,?,?,?,?,?,?,?)').run(p.ownerType,p.ownerId,'image/jpeg',width,height,full.toJPEG(80),thumb.toJPEG(80),session.get()?.username || '').lastInsertRowid)
   })()
 }
-const list = p => { owner(p); return get().prepare('SELECT id,width,height,thumb,created_at,actor FROM photo WHERE owner_type=? AND owner_id=? ORDER BY id').all(p.ownerType,p.ownerId).map(r => ({...r, thumb:`data:image/jpeg;base64,${r.thumb.toString('base64')}`})) }
+const withThumbUrl = row => ({ ...row, thumb: `data:image/jpeg;base64,${row.thumb.toString('base64')}` })
+const list = p => { owner(p); return get().prepare('SELECT id,width,height,thumb,created_at,actor FROM photo WHERE owner_type=? AND owner_id=? ORDER BY id').all(p.ownerType,p.ownerId).map(withThumbUrl) }
+function firstThumbs({ ownerType, ownerIds }) {
+  if (!Object.hasOwn(PHOTO_OWNER_TABLES, ownerType) || !Array.isArray(ownerIds) || !ownerIds.every(validOwnerId)) {
+    throw new Error('Choose a saved record first')
+  }
+  return get().prepare(`
+    SELECT photo.id, photo.owner_id AS ownerId, photo.thumb
+    FROM json_each(?) requested
+    JOIN photo ON photo.id = (
+      SELECT MIN(id) FROM photo WHERE owner_type=? AND owner_id=requested.value
+    )
+    ORDER BY requested.key
+  `).all(JSON.stringify([...new Set(ownerIds)]), ownerType).map(withThumbUrl)
+}
 const photoGet = ({id}) => { const row = get().prepare('SELECT bytes FROM photo WHERE id=?').get(id); if (!row) throw new Error('Photo not found'); return `data:image/jpeg;base64,${row.bytes.toString('base64')}` }
 const remove = ({id}) => get().prepare('DELETE FROM photo WHERE id=?').run(id).changes
-module.exports = { add, list, get: photoGet, remove }
+module.exports = { add, list, firstThumbs, get: photoGet, remove }
 Object.defineProperty(module.exports, 'decodeInput', { value: decodeInput })
