@@ -1,6 +1,7 @@
 import { invoiceHtml, type InvoiceConfig } from '../print/invoice'
 import { purchaseBillHtml } from '../print/purchase'
 import { urdBillHtml } from '../print/urd'
+import { receiptHtml } from '../print/receipt'
 import { withUpiQr } from '../print/upi'
 import {
   configForKind, kindForSalePrefix, loadTemplateStore,
@@ -35,9 +36,9 @@ export async function getTemplateStore(): Promise<TemplateStore> {
  * This is what each builder below uses, so a purchase bill never picks up the
  * GST bill's wording and a sale bill never picks up the supplier's columns.
  */
-async function configFor(build: { kind: BillKind; prefix?: string } | null): Promise<InvoiceConfig> {
-  const store = await getTemplateStore()
-  return configForKind(store, build?.kind ?? 'service')
+async function printConfig(kind: BillKind) {
+  const settings = await window.api.settings.all()
+  return { cfg: configForKind(loadTemplateStore(settings), kind), settings }
 }
 
 export async function buildInvoice(saleId: number) {
@@ -45,8 +46,8 @@ export async function buildInvoice(saleId: number) {
   // bills, and the shop is entitled to print them differently.
   const data = await window.api.sale.forPrint({ id: saleId })
   if (!data) return null
-  const cfg = await configFor({ kind: kindForSalePrefix(data.sale?.prefix) })
-  const html = await withUpiQr(invoiceHtml(data, cfg), data, await window.api.settings.all())
+  const { cfg, settings } = await printConfig(kindForSalePrefix(data.sale?.prefix))
+  const html = await withUpiQr(invoiceHtml(data, cfg, settings), data, settings)
   return { data, cfg, html }
 }
 
@@ -65,12 +66,20 @@ export async function pdfInvoice(saleId: number) {
   })
 }
 
+export async function printReceipt(id: number) {
+  const data = await window.api.voucher.forPrint({ id })
+  if (!data) return
+  const settings = await window.api.settings.all()
+  const html = await withUpiQr(receiptHtml(data, settings), data, settings)
+  await window.api.print.html({ html })
+}
+
 /** The old gold purchase bill — its own template, as the shop assigns it. */
 export async function buildUrdBill(id: number) {
   const data = await window.api.urd.forPrint({ id })
   if (!data) return null
-  const cfg = await configFor({ kind: 'oldgold' })
-  return { data, cfg, html: urdBillHtml(data, cfg) }
+  const { cfg, settings } = await printConfig('oldgold')
+  return { data, cfg, html: urdBillHtml(data, cfg, settings) }
 }
 
 export async function printUrdBill(id: number) {
@@ -97,8 +106,8 @@ export async function pdfUrdBill(id: number) {
 export async function buildPurchaseBill(id: number) {
   const data = await window.api.purchase.forPrint({ id })
   if (!data) return null
-  const cfg = await configFor({ kind: 'purchase' })
-  return { data, cfg, html: purchaseBillHtml(data, cfg) }
+  const { cfg, settings } = await printConfig('purchase')
+  return { data, cfg, html: purchaseBillHtml(data, cfg, settings) }
 }
 
 export async function printPurchaseBill(id: number) {

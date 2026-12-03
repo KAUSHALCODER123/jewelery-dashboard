@@ -300,22 +300,24 @@ function MasterModal({ kind, onClose }: { kind: 'item_type' | 'item_group' | 'de
   const run = useAction()
   const list = useAsync(() => api.list(), [])
   const types = useAsync(() => window.api.itemType.list(), [])
-  const [draft, setDraft] = useState<any>({ name: '', purity: 91.6, item_type_id: '' })
+  const blank = { name: '', purity: 91.6, item_type_id: '', print_name_local: '' }
+  const [draft, setDraft] = useState<any>(blank)
 
   const add = async () => {
     if (!draft.name.trim()) return
     const payload =
       kind === 'item_group'
-        ? { name: draft.name, purity: Number(draft.purity) || 0, item_type_id: Number(draft.item_type_id) || null }
+        ? { id: draft.id, name: draft.name, purity: Number(draft.purity) || 0,
+          item_type_id: Number(draft.item_type_id) || null, print_name_local: draft.print_name_local }
         : { name: draft.name }
-    const ok = await run(() => api.save(payload), `${title.slice(0, -1)} added`)
-    if (ok !== undefined) { setDraft({ name: '', purity: 91.6, item_type_id: '' }); list.reload() }
+    const ok = await run(() => api.save(payload), `${title.slice(0, -1)} ${draft.id ? 'saved' : 'added'}`)
+    if (ok !== undefined) { setDraft(blank); list.reload() }
   }
 
   return (
     <Modal title={title} onClose={onClose}
       footer={<><span className="spacer" /><button className="btn btn-primary" onClick={onClose}>Done</button></>}>
-      <div className="row" style={{ alignItems: 'flex-end', marginBottom: 14 }}>
+      <div className="row wrap" style={{ alignItems: 'flex-end', marginBottom: 14 }}>
         <Field label="Name" className="grow">
           <Input value={draft.name} placeholder={kind === 'item_group' ? 'e.g. 22K Gold' : 'e.g. Gold'}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -332,9 +334,13 @@ function MasterModal({ kind, onClose }: { kind: 'item_type' | 'item_group' | 'de
                 onChange={(v) => setDraft({ ...draft, item_type_id: v })}
                 options={(types.data || []).map((t: any) => ({ value: t.id, label: t.name }))} />
             </Field>
+            <Field label="Print name in local script" hint="Used on regional bills for this item group">
+              <Input value={draft.print_name_local || ''} onChange={e => setDraft({ ...draft, print_name_local: e.target.value })} />
+            </Field>
           </>
         )}
-        <button className="btn btn-primary" onClick={add}><Icon.plus /> Add</button>
+        {draft.id && <button className="btn" onClick={() => setDraft(blank)}>Cancel edit</button>}
+        <button className="btn btn-primary" onClick={add}>{draft.id ? 'Save' : <><Icon.plus /> Add</>}</button>
       </div>
 
       <div className="table-wrap" style={{ border: '1px solid var(--line)', maxHeight: 320 }}>
@@ -348,6 +354,7 @@ function MasterModal({ kind, onClose }: { kind: 'item_type' | 'item_group' | 'de
                 <td>{r.name}</td>
                 {kind === 'item_group' && <><td className="r num">{r.purity}%</td><td>{r.type_name || '—'}</td></>}
                 <td className="r">
+                  {kind === 'item_group' && <button className="btn btn-ghost btn-sm" onClick={() => setDraft(r)}>Edit</button>}
                   <button className="btn btn-ghost btn-icon btn-sm"
                     onClick={async () => {
                       await run(() => api.remove({ id: r.id }), 'Deleted')

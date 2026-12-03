@@ -1,3 +1,5 @@
+import { printLanguage, type PrintSettings } from './lang'
+
 /* ───────────────────────── Invoice header designs ─────────────────────────
    The shop header at the top of the A4 bill. "Standard" is the original
    centred logo + name + address, printed byte-for-byte as before. The two
@@ -83,7 +85,7 @@ const esc = (s: any) =>
  * The band for the image and banner styles, or '' when the standard header
  * should print. The "TAX INVOICE" line always follows under the band.
  */
-export function headerBandHtml(raw: HeaderDesign | undefined, c: any, title: string, logoSrc: string) {
+export function headerBandHtml(raw: HeaderDesign | undefined, c: any, title: string, logoSrc: string, settings?: PrintSettings) {
   const h = normalizeHeader(raw)
   // An image-only header with nothing uploaded yet keeps the shop's name on the bill.
   if (h.style === 'standard' || (h.style === 'image' && !h.image)) return ''
@@ -91,27 +93,29 @@ export function headerBandHtml(raw: HeaderDesign | undefined, c: any, title: str
   const picture = h.image
     ? `<img class="hd-bg" src="${h.image}" alt="" style="object-fit:${fit}">`
     : ''
-  const titleLine = `<div class="ti" style="text-align:center;padding:2px 8px 3px">${esc(title)}</div>`
+  const { label, value, regional } = printLanguage(settings)
+  const titleLine = `<div class="ti" style="text-align:center;padding:2px 8px 3px">${label(title)}</div>`
   if (h.style === 'image') {
     return `<div class="hd-band" style="height:${h.height}mm">${picture}</div>\n    ${titleLine}`
   }
   const text = (l: HeaderLine, cls: string, value: string) => l.show && value
-    ? `<div class="${cls}" style="color:${l.color};font-size:${l.size}px;text-align:${l.align}">${esc(value)}</div>`
+    ? `<div class="${cls}" style="color:${l.color};font-size:${l.size}px;text-align:${l.align}">${value}</div>`
     : ''
-  const contact = [c?.phone ? `Contact No.: ${c.phone}` : '', c?.gstin ? `GST No: ${c.gstin}` : ''].filter(Boolean).join('  |  ')
+  const contact = [c?.phone ? `${label('Contact No.')}: ${esc(c.phone)}` : '',
+    c?.gstin ? `${label('GST No')}: ${esc(c.gstin)}` : ''].filter(Boolean).join('  |  ')
   // The logo can never be taller than the band, less its padding.
   // A centred logo shares the height with the text stacked under it.
   const logoMax = Math.max(8, (h.height - 6) * (h.logo === 'center' ? 0.45 : 1))
   const logo = h.logo === 'hidden' ? ''
     : `<img class="hd-logo" src="${logoSrc}" alt="Parivar Jewellers" style="max-height:${logoMax}mm">`
   const lines = `${h.logo === 'center' ? logo : ''}
-      ${text(h.name, 'hd-name', c?.name || 'Demo')}
-      ${text(h.taglineLine, 'hd-tag', h.tagline)}
-      ${text(h.address, 'hd-line', c?.address || '')}
+      ${text(h.name, 'hd-name', value(c?.name || 'Demo', c?.name_local))}
+      ${text(h.taglineLine, 'hd-tag', esc(h.tagline))}
+      ${text(h.address, 'hd-line', value(c?.address, c?.address_local))}
       ${text(h.contact, 'hd-line', contact)}`
-  return `<div class="hd-band" style="height:${h.height}mm;background:${h.background || 'transparent'}">
+  return `<div class="hd-band" style="${regional ? 'min-height' : 'height'}:${h.height}mm;background:${h.background || 'transparent'}">
     ${picture}
-    <div class="hd-over">
+    <div class="hd-over"${regional ? ` style="height:auto;min-height:${h.height}mm"` : ''}>
       ${h.logo === 'left' ? logo : ''}
       <div class="hd-text">${lines}</div>
       ${h.logo === 'right' ? logo : ''}

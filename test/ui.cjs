@@ -23,6 +23,7 @@ app.whenReady().then(async () => {
   const { auth, bootstrap } = require('../electron/auth.cjs')
   bootstrap()
   auth.login({ username: 'admin', password: 'admin' })  // harness signs in as owner
+  auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
 
   for (const [g, ms] of Object.entries({ ...api, auth }))
     for (const [n, fn] of Object.entries(ms))
@@ -31,6 +32,7 @@ app.whenReady().then(async () => {
         catch (e) { return { ok: false, error: e.message } }
       })
   ipcMain.handle('app:info', () => ({ version: '1.0.0', dataDir: tmp }))
+  ipcMain.handle('app:edition', () => ({ edition: 'pro' }))
   ipcMain.handle('print:html', () => ({ ok: true }))
   ipcMain.handle('send:whatsapp', () => ({ ok: true }))
   ipcMain.handle('send:whatsappFile', () => ({ ok: true, attached: true }))

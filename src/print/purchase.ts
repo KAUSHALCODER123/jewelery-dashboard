@@ -1,5 +1,6 @@
 import { money, wt, dmy } from '../lib/format'
 import { DEFAULT_INVOICE_CONFIG, type InvoiceConfig } from './invoice'
+import { printLanguage, type PrintLanguage, type PrintSettings } from './lang'
 import shopLogo from '../assets/parivar-jewellers.jpeg?inline'
 
 const esc = (s: any) =>
@@ -23,7 +24,7 @@ const some = (rows: any[], f: (l: any) => number) => rows.some((l) => n(f(l)) !=
  * per gram outright. So a sheet that carries both prints two rate columns rather
  * than mislabelling one of them.
  */
-function materialTable(title: string, rows: any[], indexFrom = 0) {
+function materialTable(titleHtml: string, rows: any[], { label, value }: PrintLanguage) {
   const hasQty = some(rows, (l) => n(l.qty))
   const hasPurity = some(rows, (l) => n(l.purity))
   const hasWastage = some(rows, (l) => n(l.wastage_pct))
@@ -33,10 +34,10 @@ function materialTable(title: string, rows: any[], indexFrom = 0) {
   const hasMetal = rows.some((l) => !n(l.is_loose))
 
   const cols: { k: string; label: string; w: number; cls: string; cell: (l: any, i: number) => string }[] = [
-    { k: 'no', label: 'NO', w: 22, cls: 'c', cell: (_l, i) => String(indexFrom + i + 1) },
+    { k: 'no', label: 'NO', w: 22, cls: 'c', cell: (_l, i) => String(i + 1) },
     {
       k: 'name', label: 'Particulars', w: 0, cls: 'nm',
-      cell: (l) => `${esc(l.item_name || '')}${n(l.is_loose) ? ' <span class="tag">by wt</span>' : ''}` +
+      cell: (l) => `${value(l.item_name || '', l.print_name_local)}${n(l.is_loose) ? ` <span class="tag">${label('by wt')}</span>` : ''}` +
         (l.huid ? ` <span class="tag">${esc(l.huid)}</span>` : ''),
     },
   ]
@@ -53,7 +54,7 @@ function materialTable(title: string, rows: any[], indexFrom = 0) {
 
   const sum = (f: (l: any) => number) => rows.reduce((s, l) => s + n(f(l)), 0)
   const totalCells = cols.map((c) => {
-    if (c.k === 'name') return `<td class="r">Total</td>`
+    if (c.k === 'name') return `<td class="r">${label('Total')}</td>`
     if (c.k === 'qty') return `<td class="r">${hasQty ? money(sum((l) => l.qty), 0) : ''}</td>`
     if (c.k === 'gross') return `<td class="r">${wt(sum((l) => l.gross_wt))}</td>`
     if (c.k === 'net') return `<td class="r">${wt(sum((l) => l.net_wt))}</td>`
@@ -64,9 +65,9 @@ function materialTable(title: string, rows: any[], indexFrom = 0) {
   }).join('')
 
   return `<div class="block">
-    <div class="block-title">${esc(title)}</div>
+    <div class="block-title">${titleHtml}</div>
     <table class="items">
-      <thead><tr>${cols.map((c) => `<th${c.w ? ` style="width:${c.w}px"` : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>
+      <thead><tr>${cols.map((c) => `<th${c.w ? ` style="width:${c.w}px"` : ''}>${label(c.label)}</th>`).join('')}</tr></thead>
       <tbody>
         ${rows.map((l, i) => `<tr>${cols.map((c) => `<td class="${c.cls}">${c.cell(l, i)}</td>`).join('')}</tr>`).join('')}
         <tr class="tot-row">${totalCells}</tr>
@@ -91,21 +92,25 @@ function materialTable(title: string, rows: any[], indexFrom = 0) {
  * the weights and the fine settlement the screen shows, so the paper cannot
  * disagree with the books.
  */
-export function purchaseBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
+export function purchaseBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>, settings?: PrintSettings) {
   const cfg: InvoiceConfig = { ...DEFAULT_INVOICE_CONFIG, ...(cfgIn || {}) }
   const { company: c, bill: b, party: p, pending_balance, amount_in_words } = data
+  const language = printLanguage(settings)
+  const { label, title, value, css } = language
+  const address = value(c?.address, c?.address_local)
   const d = data.derived || {}
   const lines: any[] = b.items || []
   const ins = lines.filter((l) => !isOut(l))
   const outs = lines.filter(isOut)
   const metal = b.metal || 'Gold'
 
-  const block = (title: string, rows: any[]) => (rows.length ? materialTable(title, rows) : '')
+  const block = (heading: string, rows: any[]) => rows.length
+    ? materialTable(`${label(heading)} (${label(metal)})`, rows, language) : ''
 
   // The metal strip is the video's "Balance Wgt" — what came in, what went back,
   // and what is left. The OUT columns only earn their place on an exchange.
-  const wcell = (label: string, value: any) =>
-    `<div class="wcell"><span class="wk">${esc(label)}</span><span class="wv">${wt(value)}</span></div>`
+  const wcell = (heading: string, value: any) =>
+    `<div class="wcell"><span class="wk">${label(heading)}</span><span class="wv">${wt(value)}</span></div>`
   const weightStrip = `<div class="wstrip">
     ${wcell('In — Gross', d.in_gross_wt)}
     ${wcell('In — Net', d.in_net_wt)}
@@ -116,15 +121,15 @@ export function purchaseBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
     ${d.is_exchange ? wcell('Balance Fine', d.balance_fine_wt) : ''}
   </div>`
 
-  const fineCell = (label: string, value: string, cls = '') =>
-    `<div class="frow ${cls}"><span>${esc(label)}</span><span class="num">${value}</span></div>`
+  const fineCell = (heading: string, value: string, cls = '') =>
+    `<div class="frow ${cls}"><span>${label(heading)}</span><span class="num">${value}</span></div>`
 
   // Settling an invoice in metal rather than rupees: the grams handed over, the
   // rate agreed and what that came to, then the fine weight still standing
   // between the shop and the supplier.
   const fineBlock = (n(b.paid_fine_wt) > 0 || d.is_exchange)
     ? `<div class="fine">
-        <div class="fine-title">Fine Metal Settlement (${esc(metal)})</div>
+        <div class="fine-title">${label('Fine Metal Settlement')} (${label(metal)})</div>
         ${fineCell('Fine received', `${wt(d.in_fine_wt)} g`)}
         ${d.is_exchange ? fineCell('Fine handed back', `− ${wt(d.out_fine_wt)} g`) : ''}
         ${n(b.paid_fine_wt) > 0 ? fineCell('Paid in fine metal', `− ${wt(b.paid_fine_wt)} g @ ₹${money(b.paid_fine_rate)}/g`) : ''}
@@ -134,13 +139,13 @@ export function purchaseBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
     : ''
 
   const line = (k: string, v: string, cls = '') =>
-    `<tr class="${cls}"><td class="k">${esc(k)}</td><td class="v">${v}</td></tr>`
+    `<tr class="${cls}"><td class="k">${k}</td><td class="v">${v}</td></tr>`
 
-  const title = `${cfg.title && cfg.title !== DEFAULT_INVOICE_CONFIG.title ? cfg.title : 'PURCHASE BILL'}${d.is_exchange ? ' — METAL EXCHANGE' : ''}`
+  const heading = `${label(cfg.title && cfg.title !== DEFAULT_INVOICE_CONFIG.title ? cfg.title : 'PURCHASE BILL')}${d.is_exchange ? ` — ${label('METAL EXCHANGE')}` : ''}`
 
   return `<!doctype html>
 <meta charset="utf-8">
-<title>Purchase ${esc(b.invoice_no)}</title>
+<title>${title('Purchase')} ${esc(b.invoice_no)}</title>
 <style>
   @page { size: A4; margin: 10mm; }
   * { box-sizing: border-box; }
@@ -201,61 +206,61 @@ export function purchaseBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
   .sign > div { padding: 6px 8px; flex: 1; }
   .sign .s1, .sign .s2 { border-right: 1px solid #000; }
   .sign .s3 { text-align: right; font-weight: 600; }
-</style>
+${css}</style>
 <div class="sheet">
   <div class="hd">
     ${cfg.showLogo ? `<img class="shop-logo" src="${shopLogo}" alt="Parivar Jewellers">` : ''}
-    <div class="co">${esc(c?.name || 'Demo')}</div>
-    ${c?.address ? `<div class="co-sub">${esc(c.address)}</div>` : ''}
-    <div class="co-sub">Contact No.: ${esc(c?.phone || '')} ${c?.gstin ? `&nbsp;&nbsp; GST No: ${esc(c.gstin)}` : ''}</div>
-    <div class="ti">${esc(title)}</div>
+    <div class="co">${value(c?.name || 'Demo', c?.name_local)}</div>
+    ${address ? `<div class="co-sub">${address}</div>` : ''}
+    <div class="co-sub">${label('Contact No.')}: ${esc(c?.phone || '')} ${c?.gstin ? `&nbsp;&nbsp; ${label('GST No')}: ${esc(c.gstin)}` : ''}</div>
+    <div class="ti">${heading}</div>
   </div>
 
   <div class="meta">
     <div class="l">
-      <div><b>Supplier</b>: ${esc(b.party_name || '—')}</div>
-      <div><b>Address</b>: ${esc(p?.address || '')}</div>
-      <div><b>Phone</b>: ${esc(p?.mobile || '')}</div>
-      <div><b>GST No</b>: ${esc(p?.gstin || '')}</div>
+      <div><b>${label('Supplier')}</b>: ${esc(b.party_name || '—')}</div>
+      <div><b>${label('Address')}</b>: ${esc(p?.address || '')}</div>
+      <div><b>${label('Phone')}</b>: ${esc(p?.mobile || '')}</div>
+      <div><b>${label('GST No')}</b>: ${esc(p?.gstin || '')}</div>
     </div>
     <div class="r2">
-      <div><b>Purchase Inv</b>: ${esc(b.invoice_no)}</div>
-      <div><b>Supplier Bill</b>: ${esc(b.manual_no || '—')}</div>
-      <div><b>Date</b>: ${dmy(b.invoice_date)}</div>
-      <div><b>Metal</b>: ${esc(metal)}</div>
-      <div><b>Payment</b>: ${n(b.is_credit) ? 'CREDIT' : 'CASH'}</div>
+      <div><b>${label('Purchase Inv')}</b>: ${esc(b.invoice_no)}</div>
+      <div><b>${label('Supplier Bill')}</b>: ${esc(b.manual_no || '—')}</div>
+      <div><b>${label('Date')}</b>: ${dmy(b.invoice_date)}</div>
+      <div><b>${label('Metal')}</b>: ${label(metal)}</div>
+      <div><b>${label('Payment')}</b>: ${label(n(b.is_credit) ? 'CREDIT' : 'CASH')}</div>
     </div>
   </div>
 
-  ${block(`Material In — Received from Supplier (${metal})`, ins)}
-  ${block(`Material Out — Returned to Supplier (${metal})`, outs)}
+  ${block('Material In — Received from Supplier', ins)}
+  ${block('Material Out — Returned to Supplier', outs)}
   ${weightStrip}
 
   <div class="split">
     <div class="left">
-      <div class="words"><b>Amount In Words:</b> ${esc(amount_in_words)}</div>
-      ${b.remark ? `<div class="narr"><b>Remark:</b> ${esc(b.remark)}</div>` : ''}
+      <div class="words"><b>${label('Amount In Words')}:</b> ${esc(amount_in_words)}</div>
+      ${b.remark ? `<div class="narr"><b>${label('Remark')}:</b> ${esc(b.remark)}</div>` : ''}
       ${fineBlock}
       <div class="narr" style="margin-top:6px">
-        Goods received as recorded above. Weight is at the purity stated; wastage is the
-        allowance agreed with the supplier and is added to the touch, not levied on it.
+        ${label('Goods received as recorded above. Weight is at the purity stated; wastage is the allowance agreed with the supplier and is added to the touch, not levied on it.', {}, `Goods received as recorded above. Weight is at the purity stated; wastage is the
+        allowance agreed with the supplier and is added to the touch, not levied on it.`)}
       </div>
     </div>
     <div class="right">
       <table class="tot">
-        ${line('Purchase Amount:', money(b.purchase_amount))}
-        ${n(d.hallmark_total) > 0 ? line('Hallmark / Other Charges:', money(d.hallmark_total)) : ''}
-        ${n(b.discount) > 0 ? line('Less Discount:', `− ${money(b.discount)}`) : ''}
-        ${n(b.return_amount) > 0 ? line('Less Material Returned:', `− ${money(b.return_amount)}`) : ''}
-        ${n(b.gst_amount) > 0 ? line(`GST @ ${money(b.gst_pct, 2)}%:`, money(b.gst_amount)) : ''}
-        ${n(b.sub_tax) > 0 ? line('Sub Tax:', money(b.sub_tax)) : ''}
-        ${n(b.tcs_amount) > 0 ? line('TCS:', money(b.tcs_amount)) : ''}
-        ${line('Bill Amount:', money(b.bill_amount), 'grand')}
-        ${n(b.paid_amount) > 0 ? line('Less Cash Paid:', `− ${money(b.paid_amount)}`) : ''}
+        ${line(label('Purchase Amount') + ':', money(b.purchase_amount))}
+        ${n(d.hallmark_total) > 0 ? line(label('Hallmark / Other Charges') + ':', money(d.hallmark_total)) : ''}
+        ${n(b.discount) > 0 ? line(label('Less Discount') + ':', `− ${money(b.discount)}`) : ''}
+        ${n(b.return_amount) > 0 ? line(label('Less Material Returned') + ':', `− ${money(b.return_amount)}`) : ''}
+        ${n(b.gst_amount) > 0 ? line(`${label('GST')} @ ${money(b.gst_pct, 2)}%:`, money(b.gst_amount)) : ''}
+        ${n(b.sub_tax) > 0 ? line(label('Sub Tax') + ':', money(b.sub_tax)) : ''}
+        ${n(b.tcs_amount) > 0 ? line(label('TCS') + ':', money(b.tcs_amount)) : ''}
+        ${line(label('Bill Amount') + ':', money(b.bill_amount), 'grand')}
+        ${n(b.paid_amount) > 0 ? line(label('Less Cash Paid') + ':', `− ${money(b.paid_amount)}`) : ''}
         ${n(b.paid_fine_amount) > 0
-          ? line(`Less Paid in Fine (${wt(b.paid_fine_wt)} g):`, `− ${money(b.paid_fine_amount)}`)
+          ? line(`${label('Less Paid in Fine')} (${wt(b.paid_fine_wt)} g):`, `− ${money(b.paid_fine_amount)}`)
           : ''}
-        ${line('Balance Payable:', money(b.net_balance), 'bal')}
+        ${line(label('Balance Payable') + ':', money(b.net_balance), 'bal')}
       </table>
     </div>
   </div>
@@ -263,11 +268,11 @@ export function purchaseBillHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
   ${cfg.footerNote ? `<div class="note">${esc(cfg.footerNote)}</div>` : ''}
 
   ${cfg.showSignature ? `<div class="sign">
-    <div class="s1">Supplier Sign</div>
+    <div class="s1">${label('Supplier Sign')}</div>
     <div class="s2">${cfg.showPendingBalance && p
-      ? `Supplier Khata: ${money(Math.abs(pending_balance))} ${pending_balance >= 0 ? 'Dr' : 'Cr'}`
+      ? `${label('Supplier Khata')}: ${money(Math.abs(pending_balance))} ${label(pending_balance >= 0 ? 'Dr' : 'Cr')}`
       : ''}</div>
-    <div class="s3">For ${esc(c?.name || 'Demo')}</div>
+    <div class="s3">${label('For')} ${value(c?.name || 'Demo', c?.name_local)}</div>
   </div>` : ''}
 </div>`
 }

@@ -18,6 +18,10 @@ let backupScheduler
 
 const isDev = process.env.NODE_ENV === 'development'
 let win = null
+const rawPrint = require('./raw-print.cjs').createRawPrint({
+  api,
+  getPrinters: () => win?.webContents.getPrintersAsync() ?? [],
+})
 
 function createWindow() {
   win = new BrowserWindow({
@@ -132,6 +136,11 @@ app.on('window-all-closed', () => {
  * enforced only in the renderer can be bypassed from developer tools.
  */
 const CHANNEL_PERMISSION = {
+  'rawPrint:printers': 'manage_settings',
+  'rawPrint:testTag': 'manage_settings',
+  'rawPrint:tags': 'daily',
+  'voucher:forPrint': 'daily',
+  'settings:savePrint': 'manage_settings',
   ...Object.fromEntries(['settings','saveSettings','test'].map(name => [`waBroadcast:${name}`, 'manage_settings'])),
   ...Object.fromEntries(['ready','preview','setConsent','start','status','retryFailed','resendUnknown','resume','list','pickImage'].map(name => [`waBroadcast:${name}`, 'irreversible_stock'])),
   'dashboard:summary': 'daily',
@@ -330,7 +339,7 @@ function registerIpc() {
     }
     return fn(event, payload)
   })
-  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast })) {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, rawPrint })) {
     for (const [name, fn] of Object.entries(methods)) {
       handle(`${group}:${name}`, async (_evt, payload) => {
         try {
