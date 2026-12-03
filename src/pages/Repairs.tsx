@@ -1,3 +1,4 @@
+import { PhotoStrip } from '../lib/photo'
 import React, { useState } from 'react'
 import { Icon } from '../lib/icons'
 import {
@@ -202,8 +203,7 @@ export default function Repairs(_: { go: (n: string, p?: any) => void }) {
             </Field>
           </div>
 
-          {/* Attachments are listed only: the app has no file store for them yet,
-              so it does not offer an upload that would keep nothing. */}
+          {editing.id && <PhotoStrip ownerType="repair" ownerId={editing.id} />}
           {editing.attachments?.length > 0 && (
             <>
               <div className="divider" style={{ margin: '16px 0' }} />

@@ -28,6 +28,7 @@ declare global {
   interface WaHistory { id: number; created_at: string; message: string; image_name: string; total: number; sent: number; failed: number; status: string }
   interface Window {
     api: {
+      photo: { add(p: {ownerType: string; ownerId: number; source: 'file' | 'camera'; dataUrl?: string}): Promise<number | null>; list(p: {ownerType: string; ownerId: number}): Promise<{id: number; thumb: string}[]>; get(p: {id: number}): Promise<string>; remove(p: {id: number}): Promise<number> }
       waBroadcast?: {
         ready(): Promise<{ configured: boolean }>
         settings(): Promise<WaSettings>

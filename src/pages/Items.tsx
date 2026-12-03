@@ -1,3 +1,4 @@
+import { PhotoStrip } from '../lib/photo'
 import React, { useState } from 'react'
 import { Pagination, SavedViews } from '../lib/inventory'
 import { Icon } from '../lib/icons'
@@ -257,6 +258,7 @@ export default function Items() {
               </Field>
             )}
           </div>
+          {editing.id && <PhotoStrip ownerType="item" ownerId={editing.id} />}
         </Modal>
       )}
 

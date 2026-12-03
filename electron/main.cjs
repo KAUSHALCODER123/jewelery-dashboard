@@ -13,6 +13,7 @@ const { mobile, init: initMobile, stop: stopMobile, _tokens: mobileTokens } = re
 const clipFile = require('./clipFile.cjs')
 const { digits, phoneE164 } = require('./phone.cjs')
 const { waBroadcast } = require('./wa-broadcast.cjs')
+const photo = require('./photos.cjs')
 const { createBackupScheduler } = require('./backup-scheduler.cjs')
 let backupScheduler
 
@@ -114,6 +115,11 @@ app.whenReady().then(() => {
   registerIpc()
   sweepSharedBills()   // keeps the folder of bills shared over WhatsApp in check
   createWindow()
+  require('electron').session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const url = details.requestingUrl || contents?.getURL() || ''
+    const allowed = contents === win?.webContents && (isDev ? url.startsWith('http://localhost:5173/') : url === require('node:url').pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href)
+    callback(permission === 'media' && allowed && (!details.mediaTypes || details.mediaTypes.every(type => type === 'video')))
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -132,6 +138,7 @@ app.on('window-all-closed', () => {
  * enforced only in the renderer can be bypassed from developer tools.
  */
 const CHANNEL_PERMISSION = {
+  'photo:add': 'daily', 'photo:list': 'daily', 'photo:get': 'daily', 'photo:remove': 'edit_saved',
   ...Object.fromEntries(['settings','saveSettings','test'].map(name => [`waBroadcast:${name}`, 'manage_settings'])),
   ...Object.fromEntries(['ready','preview','setConsent','start','status','retryFailed','resendUnknown','resume','list','pickImage'].map(name => [`waBroadcast:${name}`, 'irreversible_stock'])),
   'dashboard:summary': 'daily',
@@ -330,7 +337,7 @@ function registerIpc() {
     }
     return fn(event, payload)
   })
-  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast })) {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo })) {
     for (const [name, fn] of Object.entries(methods)) {
       handle(`${group}:${name}`, async (_evt, payload) => {
         try {

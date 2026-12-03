@@ -1,3 +1,4 @@
+import { PhotoThumb } from '../lib/photo'
 import React, { useMemo, useState } from 'react'
 import { Icon } from '../lib/icons'
 import {
@@ -26,6 +27,9 @@ async function sha256(text: string) {
 const fetchItems = async (q: string) => (await window.api.item.page({ search: q, page: 1, pageSize: 20 })).rows || []
 
 export default function Catalogue() {
+  const [photoSearch, setPhotoSearch] = useState('')
+  const photoQuery = useDebounced(photoSearch, 250)
+  const photoItems = useAsync(() => fetchItems(photoQuery), [photoQuery])
   const run = useAction()
   const { push } = useToast()
 
@@ -122,6 +126,12 @@ export default function Catalogue() {
 
   return (
     <div className="content-narrow">
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="card-head"><span className="card-title">Item photos</span></div>
+        <div className="card-body"><input className="input" placeholder="Find items?" value={photoSearch} onChange={e => setPhotoSearch(e.target.value)} />
+          <div className="row wrap" style={{gap:12, marginTop:12}}>{(photoItems.data || []).map((item: any) => <div key={item.id} className="card" style={{padding:8, minWidth:120}}><PhotoThumb ownerType="item" ownerId={item.id} /><div>{item.name}</div></div>)}</div>
+        </div>
+      </div>
       {/* ── Categories ── */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head">

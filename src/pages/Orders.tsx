@@ -1,3 +1,4 @@
+import { PhotoStrip } from '../lib/photo'
 import React, { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../lib/icons'
 import {
@@ -230,6 +231,7 @@ function OrderForm({ id, go, onDone }: {
         {head.id && <span className={`badge ${m.cls}`}>{m.label}</span>}
       </div>
 
+      {head.id && <PhotoStrip ownerType="order" ownerId={head.id} />}
       <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-body">
