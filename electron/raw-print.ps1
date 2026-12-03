@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)][string]$BytesPath,
-    [Parameter(Mandatory = $true)][string]$PrinterName
+    [Parameter(Mandatory = $true)][string]$PrinterNamePath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,11 +20,11 @@ public static class RawPrinterHelper {
     [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool OpenPrinter(string name, out IntPtr printer, IntPtr defaults);
     [DllImport("winspool.drv", EntryPoint = "StartDocPrinterW", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern int StartDocPrinter(IntPtr printer, int level, ref DocInfo doc);
+    private static extern uint StartDocPrinter(IntPtr printer, uint level, ref DocInfo doc);
     [DllImport("winspool.drv", SetLastError = true)]
     private static extern bool StartPagePrinter(IntPtr printer);
     [DllImport("winspool.drv", SetLastError = true)]
-    private static extern bool WritePrinter(IntPtr printer, byte[] bytes, int count, out int written);
+    private static extern bool WritePrinter(IntPtr printer, byte[] bytes, uint count, out uint written);
     [DllImport("winspool.drv", SetLastError = true)]
     private static extern bool EndPagePrinter(IntPtr printer);
     [DllImport("winspool.drv", SetLastError = true)]
@@ -46,9 +46,10 @@ public static class RawPrinterHelper {
             Check(StartDocPrinter(printer, 1, ref doc) != 0);
             try {
                 Check(StartPagePrinter(printer));
-                int written;
-                Check(WritePrinter(printer, bytes, bytes.Length, out written));
-                if (written != bytes.Length) throw new System.IO.IOException("Incomplete print job");
+                uint count = (uint)bytes.Length;
+                uint written;
+                Check(WritePrinter(printer, bytes, count, out written));
+                if (written != count) throw new System.IO.IOException("Incomplete print job");
                 Check(EndPagePrinter(printer));
                 Check(EndDocPrinter(printer));
             } catch {
@@ -62,4 +63,5 @@ public static class RawPrinterHelper {
 }
 '@
 
-[RawPrinterHelper]::Send($PrinterName, [System.IO.File]::ReadAllBytes($BytesPath))
+$printerName = [System.IO.File]::ReadAllText($PrinterNamePath, [System.Text.Encoding]::UTF8)
+[RawPrinterHelper]::Send($printerName, [System.IO.File]::ReadAllBytes($BytesPath))

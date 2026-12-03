@@ -28,12 +28,12 @@ export async function withUpiQr(html: string, data: any, settings: UpiSettings):
   const vpa = String(settings?.upi_vpa || '').trim()
   const mode = settings?.upi_qr_on
   const sale = data?.sale || {}
-  const receipt = !!data?.receipt
+  const receipt = data?.receipt
   const estimate = String(sale.prefix || '').toUpperCase() === 'ESM'
   const balance = Number(sale.net_balance)
   const name = settings?.upi_payee_name?.trim() || String(data?.company?.name || '').trim()
   if (!validUpiVpa(vpa) || !name || !(mode === 'invoice_estimate' || (mode === 'invoice' && !estimate))) return html
-  if (!receipt && (!Number.isFinite(balance) || balance < 0.005 || !sale.bill_no)) return html
+  if (receipt ? !(Number(receipt.amount) > 0) : !Number.isFinite(balance) || balance < 0.005 || !sale.bill_no) return html
   const amount = !receipt && !estimate ? balance : undefined
   const link = upiLink({ vpa, name, amount, ...(!receipt && {
     note: `Bill ${sale.bill_no}`,
@@ -44,5 +44,11 @@ export async function withUpiQr(html: string, data: any, settings: UpiSettings):
   const caption = receipt ? label('Scan with any UPI app for future payments')
     : amount ? label('Scan to pay {amount} with any UPI app', { amount: `₹${amount.toFixed(2)}` })
     : label('Scan to pay with any UPI app')
-  return html + `<div style="text-align:center;break-inside:avoid;font-size:11px"><div style="width:28mm;margin:auto">${svg}</div><div>${caption}</div><div>${esc(vpa)}</div></div>`
+  const block = `<div style="text-align:center;break-inside:avoid;font-size:11px"><div style="width:28mm;margin:auto">${svg}</div><div>${caption}</div><div>${esc(vpa)}</div></div>`
+  // Keep the QR inside the A4 sheet, including custom layouts. Thermal bills
+  // and receipts flow directly on the page and have no sheet wrapper.
+  if (html.includes('<div class="sheet">') && html.endsWith('</div>')) {
+    return html.slice(0, -6) + block + '</div>'
+  }
+  return html + block
 }

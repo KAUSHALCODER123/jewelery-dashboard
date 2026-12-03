@@ -314,7 +314,7 @@ const PUBLIC_CHANNELS = new Set(['auth:login', 'auth:status', 'auth:logout', 'au
 
 /**
  * Settings a signed-in user may change for themselves. Every other key is shop
- * configuration — loyalty rates, the phone view, Google Drive, self-approval —
+ * configuration — including the UPI destination, bill language and tag printer —
  * and was writable by any staff login through settings:set, which also let
  * them switch on the owner-only phone view by writing its key directly.
  */

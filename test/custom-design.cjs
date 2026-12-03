@@ -20,7 +20,7 @@ app.whenReady().then(async () => {
   assert.throws(() => api.item.save({ ...item, tag_prefix: '12 BAD' }))
   assert.throws(() => api.item.save({ ...item, tag_prefix: 'G2' }))
   const bundle = path.join(tmp, 'invoice.cjs')
-  require('esbuild').buildSync({ entryPoints: [path.join(__dirname, '../src/print/invoice.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: bundle, loader: { '.jpeg': 'dataurl' } })
+  require('esbuild').buildSync({ entryPoints: [path.join(__dirname, '../src/print/invoice.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: bundle, loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl' } })
   const { invoiceHtml, loadConfig } = require(bundle)
   const layout = { columns: 3, rows: 4, fields: [
     { id: 'items', kind: 'items', row: 2, column: 1, span: 3 },

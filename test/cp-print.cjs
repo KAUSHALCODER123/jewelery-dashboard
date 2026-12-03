@@ -1,4 +1,4 @@
-const { app, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain } = require('electron')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -8,11 +8,13 @@ const { buildSync } = require('esbuild')
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-cp-print-'))
 app.setPath('userData', path.join(dir, 'profile'))
+// Closing the font test window should leave the remaining API tests running.
+app.on('window-all-closed', () => {})
 
 function bundle(file) {
   const { outputFiles } = buildSync({
     entryPoints: [path.join(__dirname, '../src', file)], bundle: true, platform: 'node',
-    format: 'cjs', write: false, loader: { '.jpeg': 'dataurl' }, logLevel: 'silent',
+    format: 'cjs', write: false, loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl' }, logLevel: 'silent',
   })
   const mod = { exports: {} }
   new Function('module', 'exports', 'require', outputFiles[0].text)(mod, mod.exports, require)
@@ -45,6 +47,8 @@ const cases = [
     const estimate = { ...invoice, sale: { ...invoice.sale, prefix: 'ESM' } }
     assert.equal(await withUpiQr('bill', estimate, settings), 'bill')
     const html = await withUpiQr('bill', estimate, { ...settings, upi_qr_on: 'invoice_estimate' })
+    assert.equal(await withUpiQr('bill', { ...estimate, sale: { ...estimate.sale, net_balance: 0 } },
+      { ...settings, upi_qr_on: 'invoice_estimate' }), 'bill')
     assert.ok(html.includes(await upiQrSvg(upiLink({ vpa: 'shop@bank', name: invoice.company.name, note: 'Bill S1', ref: 'S1' }))))
     assert.match(html, /Scan to pay with any UPI app/)
     assert.doesNotMatch(html, /Scan to pay ₹/)
@@ -54,11 +58,12 @@ const cases = [
     const { upiLink, upiQrSvg } = bundle('print/upi.ts')
     const output = []
     let receiptSettings = settings
+    let received = 3
     global.window = { api: {
       settings: { all: async () => receiptSettings },
       voucher: { forPrint: async ({ id }) => id === 3 && ({
         company: invoice.company,
-        receipt: { voucher_no: 'R3', voucher_date: '2026-01-02', party_name: 'A & B', amount: 3, payment_type: 'Cash' },
+        receipt: { voucher_no: 'R3', voucher_date: '2026-01-02', party_name: 'A & B', amount: received, payment_type: 'Cash' },
       }) },
       print: { html: async ({ html }) => output.push(html) },
     } }
@@ -69,8 +74,17 @@ const cases = [
     receiptSettings = { ...settings, upi_qr_on: 'none' }
     await printReceipt(3)
     assert.doesNotMatch(output[1], /<svg/)
+    receiptSettings = { ...settings, upi_vpa: '' }
+    await printReceipt(3)
+    assert.doesNotMatch(output[2], /<svg/)
+    receiptSettings = { ...settings, print_language: 'mr' }
+    await printReceipt(3)
+    assert.match(output[3], /मिळालेली रक्कम<span class="print-en">Amount Received<\/span>/)
+    received = 0
+    await printReceipt(3)
+    assert.doesNotMatch(output[4], /<svg/)
     await printReceipt(4)
-    assert.equal(output.length, 2)
+    assert.equal(output.length, 5)
   }],
   ['Invoice and estimate entry points use the selected print language and QR policy', async () => {
     const { buildInvoice } = bundle('lib/printing.ts')
@@ -87,6 +101,10 @@ const cases = [
     assert.match(thermal.html, /receipt-header/)
     assert.match(thermal.html, /बिल नं\./)
     assert.ok(thermal.html.includes(await qr(12.5)))
+    shop = { ...shop, invoice_config: JSON.stringify({ paper: 'A4', showLogo: false }) }
+    const full = await buildInvoice(1)
+    assert.ok(full.html.includes(await qr(12.5)))
+    assert.match(full.html, /shop@bank<\/div><\/div><\/div>$/)
     sale = { ...sale, prefix: 'ESM' }
     assert.doesNotMatch((await buildInvoice(1)).html, /<svg/)
     shop = { ...shop, upi_qr_on: 'invoice_estimate' }
@@ -124,6 +142,25 @@ const cases = [
     const html = invoiceHtml(invoice, { showLogo: false }, { print_language: 'en', print_bilingual: '1' })
     assert.equal(createHash('sha256').update(html).digest('hex'), '968664b1b3002dbe4df8cc0a480bfcc63b68ac50c044839a177f6af4e3dd1610')
   }],
+  ['Chromium loads both regional fonts from the printed HTML while offline', async () => {
+    const { invoiceHtml } = bundle('print/invoice.ts')
+    const win = new BrowserWindow({ show: false, webPreferences: { partition: 'cp-print-fonts' } })
+    try {
+      win.webContents.session.enableNetworkEmulation({ offline: true })
+      for (const [code, sample] of [['hi', 'बिल नं.'], ['gu', 'બિલ નં.'], ['mr', 'बिल क्र.']]) {
+        const html = invoiceHtml(invoice, { showLogo: false }, { print_language: code })
+        await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+        const loaded = await win.webContents.executeJavaScript(`
+          document.fonts.load('700 12px "Noto Print"', ${JSON.stringify(sample)})
+            .then(faces => faces.map(face => face.status))
+        `)
+        assert.deepEqual(loaded, ['loaded'], code)
+      }
+    } finally {
+      win.webContents.session.disableNetworkEmulation()
+      win.destroy()
+    }
+  }],
   ['Every print label is available in all four languages and bills can be bilingual', () => {
     const { PRINT_LABELS } = bundle('print/lang.ts')
     assert.ok(Object.keys(PRINT_LABELS).length > 50)
@@ -155,10 +192,10 @@ const cases = [
     db.open(path.join(dir, 'db'))
     const api = require('../electron/api.cjs')
     const { auth, bootstrap, session } = require('../electron/auth.cjs')
-    const { createRawPrint } = require('../electron/raw-print.cjs')
+    const rawModule = require('../electron/raw-print.cjs')
     const jobs = []
     let failSend = true
-    const raw = createRawPrint({
+    const raw = rawModule.createRawPrint({
       api, getPrinters: async () => [{ name: 'TSC test' }],
       send: async (printer, bytes) => {
         if (failSend) throw new Error('Spooler is offline')
@@ -210,9 +247,11 @@ const cases = [
     auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
     const whenReady = app.whenReady
     const handle = ipcMain.handle
-    const handlers = new Set()
+    const handlers = new Map()
+    const createRawPrint = rawModule.createRawPrint
     app.whenReady = () => new Promise(() => {})
-    ipcMain.handle = channel => handlers.add(channel)
+    ipcMain.handle = (channel, callback) => handlers.set(channel, callback)
+    rawModule.createRawPrint = () => raw
     let guard
     try {
       const main = require('../electron/main.cjs')
@@ -221,6 +260,7 @@ const cases = [
     } finally {
       app.whenReady = whenReady
       ipcMain.handle = handle
+      rawModule.createRawPrint = createRawPrint
     }
     const ownerOnly = ['settings:savePrint', 'rawPrint:printers', 'rawPrint:testTag']
     const daily = ['rawPrint:tags', 'voucher:forPrint']
@@ -229,6 +269,20 @@ const cases = [
     session.set({ username: 'cashier', role: 'staff' })
     for (const channel of ownerOnly) assert.throws(() => guard(channel, {}), /authorised role/)
     for (const channel of daily) assert.doesNotThrow(() => guard(channel, {}))
+    for (const key of [
+      'upi_vpa', 'upi_payee_name', 'upi_qr_on', 'print_language', 'print_bilingual', 'tag_print_mode',
+      'tspl_printer', 'tspl_dpi', 'tspl_width_mm', 'tspl_height_mm', 'tspl_gap_mm', 'tspl_offset_x_mm',
+      'tspl_offset_y_mm', 'tspl_code', 'tspl_density',
+    ]) assert.throws(() => guard('settings:set', { key }), /authorised role/, key)
+    const invoke = (channel, payload) => handlers.get(channel)(null, payload)
+    assert.equal((await invoke('rawPrint:testTag', { tspl_printer: 'TSC test' })).ok, false)
+    api.settings.savePrint({ tag_print_mode: 'tspl' })
+    assert.equal((await invoke('rawPrint:tags', { tagIds: [tag.id], copies: 1 })).ok, true)
+    assert.match(jobs.at(-1).tspl, /PRINT 1,1/)
+    assert.equal(api.tagStock.list({ itemId })[0].label_print_count, 3)
+    assert.equal((await invoke('voucher:forPrint', { id: receipt.id })).data.receipt.id, receipt.id)
+    auth.logout()
+    for (const channel of [...ownerOnly, ...daily]) assert.equal((await invoke(channel, {})).ok, false, channel)
   }],
 ]
 

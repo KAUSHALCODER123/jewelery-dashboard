@@ -1,3 +1,6 @@
+import devanagariFont from '../assets/fonts/noto-sans-devanagari.woff2?inline'
+import gujaratiFont from '../assets/fonts/noto-sans-gujarati.woff2?inline'
+
 type RegionalLanguage = 'hi' | 'gu' | 'mr'
 export type PrintSettings = { print_language?: string; print_bilingual?: string }
 type Label = { en: string } & Record<RegionalLanguage, string>
@@ -186,8 +189,12 @@ export function printLanguage(settings?: PrintSettings) {
     if (!regional || !name) return escape(english)
     return escape(name) + (bilingual && english && name !== english ? below(String(english)) : '')
   }
+  const font = regional === 'gu' ? gujaratiFont : devanagariFont
+  const range = regional === 'gu' ? 'U+0951-0952,U+0964-0965,U+0A80-0AFF' : 'U+0900-097F,U+1CD0-1CF4,U+1CF7-1CF9,U+A8E0-A8FF,U+11B00-11B0A'
   const css = regional ? `
-  body { font-family: "Nirmala UI", "Mangal", "Shruti", "Segoe UI", Arial, sans-serif; }
+  @font-face { font-family: "Noto Print"; src: url("${font}") format("woff2"); font-weight: 400 700;
+    unicode-range: ${range},U+200C-200D,U+20B9,U+25CC,U+A830-A839; }
+  body { font-family: "Noto Print", "Nirmala UI", "Mangal", "Shruti", "Segoe UI", Arial, sans-serif; }
   th { overflow-wrap: anywhere; }
   .print-en { display: block; font-size: 0.8em; font-weight: normal; line-height: 1.15; }
   ` : ''

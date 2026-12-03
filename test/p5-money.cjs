@@ -56,7 +56,7 @@ app.whenReady().then(() => {
     const row = api.reports.gstReturn({ direction: 'OUT', from: '2026-09-01', to: '2026-09-01' }).rows.find(r => r.doc_no === sold.bill_no)
     assert.ok(row); assert.equal(row.supply, 'Inter'); assert.equal(row.igst, data.sale.gst_amount)
     const { buildSync } = require('esbuild')
-    const code = buildSync({ entryPoints: [path.join(__dirname, '../src/print/invoice.ts')], bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.jpeg': 'dataurl' } }).outputFiles[0].text
+    const code = buildSync({ entryPoints: [path.join(__dirname, '../src/print/invoice.ts')], bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl' } }).outputFiles[0].text
     const mod = { exports: {} }; new Function('module', 'exports', 'require', code)(mod, mod.exports, require)
     const html = mod.exports.invoiceHtml(data)
     assert.match(html, /By Cash: 20,000/); assert.match(html, /By UPI: 30,000/); assert.match(html, /IGST 3%:/); assert.doesNotMatch(html, /CGST 1.5%:/)

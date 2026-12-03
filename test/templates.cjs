@@ -46,13 +46,13 @@ app.whenReady().then(async () => {
   buildSync({
     entryPoints: [path.join(__dirname, '../src/print/templates.ts')],
     bundle: true, platform: 'node', format: 'cjs', outfile: tplBundle,
-    loader: { '.jpeg': 'dataurl', '.png': 'dataurl' },
+    loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl', '.png': 'dataurl' },
     logLevel: 'silent',
   })
   buildSync({
     entryPoints: [path.join(__dirname, '../src/lib/printing.ts')],
     bundle: true, platform: 'node', format: 'cjs', outfile: printingBundle,
-    loader: { '.jpeg': 'dataurl', '.png': 'dataurl' },
+    loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl', '.png': 'dataurl' },
     logLevel: 'silent',
   })
   const T = require(tplBundle)
@@ -283,7 +283,7 @@ app.whenReady().then(async () => {
 
     const urdBill = await printing.buildUrdBill(1)
     check('the old gold bill uses the old gold template', urdBill.cfg.title, 'OLD GOLD')
-    ok('and prints its own wording', urdBill.html.includes('OLD GOLD PURCHASE'))
+    ok('and prints its assigned heading', urdBill.html.includes('<div class="ti">OLD GOLD</div>'))
 
     const purchase = await printing.buildPurchaseBill(1)
     check('the purchase bill uses the purchase template', purchase.cfg.title, 'PURCHASE BILL')

@@ -1,6 +1,8 @@
 # Stream A print wording for owner review
 
-All 146 entries from [the print dictionary](../src/print/lang.ts) are listed below. `{amount}` is filled with the amount due, using Western digits.
+All 146 print labels are listed below. `{amount}` is filled with the amount due, using Western digits. [Print dictionary](../src/print/lang.ts)
+
+Regional prints embed the Noto Sans Devanagari or Noto Sans Gujarati WOFF2 subset for offline use. The fallback order is Nirmala UI, Mangal, Shruti, Segoe UI, Arial, and the system sans-serif. Western digits use the fallback stack. [Devanagari license](../public/fonts/OFL-NotoSansDevanagari.txt) · [Gujarati license](../public/fonts/OFL-NotoSansGujarati.txt)
 
 | English | Hindi | Gujarati | Marathi |
 | --- | --- | --- | --- |

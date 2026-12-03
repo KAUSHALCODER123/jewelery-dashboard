@@ -91,19 +91,23 @@ async function sendToWindows(printer, bytes) {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'parivar-raw-print-'))
   const script = path.join(temp, 'raw-print.ps1')
   const file = path.join(temp, 'tags.tspl')
+  const printerFile = path.join(temp, 'printer.txt')
   try {
     // PowerShell needs a real path, including when Electron runs from an asar.
     await fs.copyFile(path.join(__dirname, 'raw-print.ps1'), script)
     await fs.writeFile(file, bytes)
+    // Pass the name as UTF-8 data so punctuation and leading dashes in queue
+    // names are preserved by PowerShell's command-line parameter binder.
+    await fs.writeFile(printerFile, printer, 'utf8')
     await run('powershell.exe', [
       '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-      '-File', script, '-BytesPath', file, '-PrinterName', printer,
+      '-File', script, '-BytesPath', file, '-PrinterNamePath', printerFile,
     ], { windowsHide: true, timeout: 30000 })
   } catch (error) {
     console.error('[raw print]', error.message)
     throw new Error('Windows could not queue the tag job. Check the printer queue before trying again.')
   } finally {
-    await Promise.allSettled([fs.unlink(script), fs.unlink(file)])
+    await Promise.allSettled([fs.unlink(script), fs.unlink(file), fs.unlink(printerFile)])
     await fs.rmdir(temp).catch(() => {})
   }
 }

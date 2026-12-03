@@ -4,7 +4,7 @@ const { buildSync } = require('esbuild')
 
 function bundle(file) {
   const result = buildSync({ entryPoints: [path.join(__dirname, '..', file)], bundle: true,
-    platform: 'node', format: 'cjs', write: false, loader: { '.jpeg': 'dataurl' } })
+    platform: 'node', format: 'cjs', write: false, loader: { '.jpeg': 'dataurl', '.woff2': 'dataurl' } })
   const mod = { exports: {} }
   new Function('module', 'exports', 'require', result.outputFiles[0].text)(mod, mod.exports, require)
   return mod.exports
