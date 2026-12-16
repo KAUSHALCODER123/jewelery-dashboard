@@ -555,6 +555,16 @@ const item = {
                   WHERE ts.item_id = i.id AND ts.status = 'IN_STOCK') AS in_stock_gross,
                 (SELECT COALESCE(SUM(ts.net_wt), 0) FROM tag_stock ts
                   WHERE ts.item_id = i.id AND ts.status = 'IN_STOCK') AS in_stock_net,
+                -- When stock of this item was last labelled, and how much went in
+                -- that day, so Tags & Barcode can say "last added on 16-12".
+                (SELECT MAX(ts.entry_date) FROM tag_stock ts
+                  WHERE ts.item_id = i.id) AS last_tagged_date,
+                (SELECT COUNT(*) FROM tag_stock ts WHERE ts.item_id = i.id
+                    AND ts.entry_date = (SELECT MAX(entry_date) FROM tag_stock WHERE item_id = i.id)
+                ) AS last_tagged_pieces,
+                (SELECT COALESCE(SUM(ts.net_wt), 0) FROM tag_stock ts WHERE ts.item_id = i.id
+                    AND ts.entry_date = (SELECT MAX(entry_date) FROM tag_stock WHERE item_id = i.id)
+                ) AS last_tagged_net,
                 (SELECT COALESCE(SUM(CASE WHEN s.direction = 'IN' THEN s.gross_wt
                                           ELSE -s.gross_wt END), 0)
                    FROM item_stock s WHERE s.item_id = i.id) AS loose_wt,
@@ -3190,7 +3200,8 @@ function purchaseTally(db, id) {
     `SELECT COUNT(*) pieces,
             COALESCE(SUM(gross_wt),0) gross, COALESCE(SUM(net_wt),0) net,
             COALESCE(SUM(final_wt),0) fine,
-            COALESCE(SUM(CASE WHEN status = 'SOLD' THEN 1 ELSE 0 END),0) sold
+            COALESCE(SUM(CASE WHEN status = 'SOLD' THEN 1 ELSE 0 END),0) sold,
+            MAX(entry_date) last_date
      FROM tag_stock WHERE purchase_id = ?`
   ).get(id)
   // Metal sold untagged straight off this invoice — a bill line that named the
@@ -3228,6 +3239,7 @@ function purchaseTally(db, id) {
     tagged_pieces: tagged.pieces, tagged_sold: tagged.sold,
     tagged_gross: calc.r3(tagged.gross), tagged_net: calc.r3(tagged.net),
     tagged_fine: calc.r3(tagged.fine),
+    last_tagged_date: tagged.last_date || '',
     sold_loose_lines: soldLoose.lines,
     sold_loose_gross: calc.r3(soldLoose.gross), sold_loose_net: calc.r3(soldLoose.net),
     sold_loose_fine: calc.r3(soldLoose.fine),

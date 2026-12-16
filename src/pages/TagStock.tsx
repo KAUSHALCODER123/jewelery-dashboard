@@ -138,6 +138,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
       bought_net: sum('bought_net'), tagged_net: sum('tagged_net'), tagged_pieces: sum('tagged_pieces'),
       sold_loose_net: sum('sold_loose_net'), sold_loose_lines: sum('sold_loose_lines'),
       pending_net: sum('pending_net'),
+      last_tagged_date: list.reduce((d: string, p: any) => (p.last_tagged_date > d ? p.last_tagged_date : d), ''),
       // Oldest first — the order the pieces will be booked in.
       invoices: [...list].sort((a: any, b: any) =>
         String(a.invoice_date).localeCompare(String(b.invoice_date)) || a.id - b.id),
@@ -421,6 +422,16 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                 Prefix {selectedItem.tag_prefix || '—'}
               </span>
             )}
+            {selectedItem && (
+              // When this item's stock was last added, so the owner can see at a
+              // glance whether today's labels are already in.
+              <span className="badge" style={{ marginBottom: 7 }}
+                title="The last day labels were made for this item">
+                {selectedItem.last_tagged_date
+                  ? `Last labelled ${dmy(selectedItem.last_tagged_date)} · ${selectedItem.last_tagged_pieces} pcs · ${wt(selectedItem.last_tagged_net)} g`
+                  : 'Never labelled'}
+              </span>
+            )}
             {mode === 'loose' && (
               <div style={{ minWidth: 320 }}>
                 <Field label="From purchase"
@@ -466,6 +477,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
             }}>
               <Tot label={`${purchasePick.invoice_no} bought (net)`} v={`${wt(purchasePick.bought_net)} g`} />
               <Tot label="Already labelled" v={`${wt(purchasePick.tagged_net)} g · ${purchasePick.tagged_pieces} pcs`} />
+              <Tot label="Last labelled on" v={purchasePick.last_tagged_date ? dmy(purchasePick.last_tagged_date) : 'Not yet'} />
               {purchasePick.sold_loose_net > 0 && (
                 <Tot label="Sold untagged" v={`${wt(purchasePick.sold_loose_net)} g · ${purchasePick.sold_loose_lines} lines`} />
               )}

@@ -138,6 +138,12 @@ app.whenReady().then(() => {
     check('no longer offered for tagging', api.purchase.openForTagging().some((p) => p.id === puId), 'false')
     const full = api.purchase.tally({ id: puId })
     check('tally lists the tags', full.tags.length, 5)
+    check('purchase says when it was last labelled', full.last_tagged_date, DAY)
+    const ringRow = api.item.list().find((i) => i.id === ringId)
+    check('item says when it was last labelled', ringRow.last_tagged_date, DAY)
+    check('and how many pieces went in that day', ringRow.last_tagged_pieces, 5)
+    check('and their net weight', ringRow.last_tagged_net, 50)
+    check('an item never labelled has no date', api.item.list().find((i) => i.id === payalId).last_tagged_date, null)
     check('read() carries the tally', api.purchase.read({ id: puId }).tally.status, 'TALLIED')
 
     head('4. Over-labelling is flagged, not hidden')
