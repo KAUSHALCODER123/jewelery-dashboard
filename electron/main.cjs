@@ -163,6 +163,10 @@ const CHANNEL_PERMISSION = {
   'metalRate:save': 'edit_saved',
   'rateMaster:save': 'edit_saved',
   'tagStock:updateRows': 'edit_saved',
+  // Putting a chip on a piece is part of tagging it; taking one off or swapping
+  // it changes what a stock count will find (the swap is checked in guard()).
+  'tagStock:linkRfid': 'daily',
+  'tagStock:unlinkRfid': 'edit_saved',
   'audit:list': 'view_financials',
   'audit:facets': 'view_financials',
   'followups:list': 'daily',
@@ -424,6 +428,7 @@ function guard(channel, payload) {
   if (channel === 'reports:register' && payload?.book && payload.book !== 'SALES') { session.require('view_financials'); return }
   if (channel.startsWith('gdrive:')) { session.require('restore_backup'); return }
   if (channel === 'tagStock:saveBatch' && payload?.rows?.some(r => r.id)) { session.require('edit_saved'); return }
+  if (channel === 'tagStock:linkRfid' && payload?.replace) { session.require('edit_saved'); return }
   if (channel === 'branch:save' && payload?.id) { session.require('edit_saved'); return }
   if (channel === 'stockSettlement:save' && payload?.id) { session.require('edit_saved'); return }
   if (['sale:save', 'purchase:save', 'urd:save', 'saleReturn:save', 'purchaseReturn:save'].includes(channel) && payload?.head?.id || channel === 'voucher:save' && payload?.id) {

@@ -7,6 +7,7 @@ const calc = require('./calc.cjs')
 const { validPhone } = require('./wa-phone.cjs')
 const inventory = require('./inventory.cjs')
 const erp = require('./erp.cjs')
+const rfid = require('./rfid.cjs')
 const doclock = require('./doclock.cjs')
 
 const num = calc.num
@@ -950,7 +951,7 @@ const tagStock = {
          LEFT JOIN item_group g ON g.id = i.item_group_id
          WHERE ts.tag = ? COLLATE NOCASE`
       )
-      .get(tag),
+      .get(rfid.toTag(get(), tag)),
 
   /** Type-ahead for the sales grid: "Ring : 22K Gold : RIN00001 : 10.000 : 10.000". */
   search: ({ q, includeSold = false }) =>
@@ -970,6 +971,7 @@ const tagStock = {
   searchPaged: (p = {}) => erp.tagSearchPaged(p),
   /** T01 exact identifier lookup, distinct from broad substring search. */
   exact: (p = {}) => inventory.exactLookup(p),
+  rfidCheck: rfid.check, linkRfid: rfid.link, unlinkRfid: rfid.unlink,
 }
 
 /* ─────────────────────── Loose weight-wise items (mani, fuli) ───────────────────────
@@ -8569,7 +8571,7 @@ module.exports = {
   },
   stockCount: {
     create: erp.stockCounts.create, read: erp.stockCounts.read, list: erp.stockCounts.list,
-    scan: erp.stockCounts.scan, setStatus: erp.stockCounts.setStatus, discrepancies: erp.stockCounts.discrepancies,
+    scan: erp.stockCounts.scan, scanMany: erp.stockCounts.scanMany, setStatus: erp.stockCounts.setStatus, discrepancies: erp.stockCounts.discrepancies,
     sheet: erp.stockCounts.sheet,
   },
   closing: {

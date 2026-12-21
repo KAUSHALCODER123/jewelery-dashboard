@@ -3,6 +3,7 @@
 const { get } = require('./db.cjs')
 const calc = require('./calc.cjs')
 const inventory = require('./inventory.cjs')
+const { toTag } = require('./rfid.cjs')
 const audit = require('./audit.cjs')
 const approvals = require('./approvals.cjs')
 const availability = require('./availability.cjs')
@@ -74,7 +75,7 @@ const docs = {
 // substring, stable id tie-break. Preserves loose-item lookup on the caller.
 function tagSearchPaged({ q, includeSold = false, page, pageSize } = {}) {
   const db = get()
-  const needle = String(q || '').trim()
+  const needle = toTag(db, q)
   if (!needle) return { rows: [], page: 1, pageSize: 50, total: 0 }
   const like = `%${needle.replace(/[\\%_]/g, '\\$&')}%`
   const where = `(ts.tag LIKE @like ESCAPE '\\' OR ts.huid LIKE @like ESCAPE '\\' OR i.name LIKE @like ESCAPE '\\')

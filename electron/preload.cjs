@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('api', {
   tagStock: group('tagStock', [
     'page', 'facets', 'list', 'nextTag', 'saveBatch', 'updateRows', 'remove', 'findByTag', 'search',
     'searchPaged', 'exact', 'markPrinted', 'clearPrinted',
+    'rfidCheck', 'linkRfid', 'unlinkRfid',
   ]),
   looseStock: group('looseStock', ['summary', 'ledger', 'convert', 'opening', 'openingBalances']),
   looseItem: group('looseItem', ['balances', 'ledger', 'opening', 'adjust', 'clearMovement']),
@@ -83,7 +84,7 @@ contextBridge.exposeInMainWorld('api', {
   approvals: group('approvals', ['request', 'decide', 'cancel', 'list']),
   holds: group('holds', ['place', 'release', 'sweep']),
   parked: group('parked', ['list', 'read', 'park', 'discard', 'finalize']),
-  stockCount: group('stockCount', ['create', 'read', 'list', 'scan', 'setStatus', 'discrepancies', 'sheet']),
+  stockCount: group('stockCount', ['create', 'read', 'list', 'scan', 'scanMany', 'setStatus', 'discrepancies', 'sheet']),
   closing: group('closing', ['open', 'read', 'list', 'saveCount', 'saveCounts', 'match', 'submit', 'approve', 'reopen']),
   repairs: group('repairs', ['create', 'update', 'read', 'list', 'transition', 'addAttachment']),
   reservations: group('reservations', ['create', 'set', 'list', 'sweep']),

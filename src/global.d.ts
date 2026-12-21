@@ -149,6 +149,9 @@ declare global {
         exact(p: any): Promise<any[]>
         markPrinted(p: any): Promise<any>
         clearPrinted(p: any): Promise<any>
+        rfidCheck(p: any): Promise<{ code: string; valid: boolean; piece: any }>
+        linkRfid(p: any): Promise<{ id: number; tag: string; rfid: string }>
+        unlinkRfid(p: any): Promise<any>
       }
       looseStock: {
         summary(p?: any): Promise<any>
@@ -418,6 +421,7 @@ declare global {
         read(p: any): Promise<any>
         list(p?: any): Promise<any>
         scan(p: any): Promise<any>
+        scanMany(p: any): Promise<{ results: any[]; repeats: number; skipped: number }>
         setStatus(p: any): Promise<any>
         discrepancies(p: any): Promise<any>
         sheet(p: any): Promise<any>

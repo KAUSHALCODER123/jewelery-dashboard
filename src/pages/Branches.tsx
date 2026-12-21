@@ -157,8 +157,16 @@ function TransferModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const add = (tag: string) => {
     const t = tag.trim()
     if (!t || tags.includes(t)) return
-    setTags((ts) => [...ts, t])
+    setTags((ts) => (ts.includes(t) ? ts : [...ts, t]))
     setScan('')
+  }
+  // A scan may be an RFID chip: what is listed is always the piece's own tag. A
+  // tag nobody knows is still listed as typed, and saving says what is wrong.
+  const addScan = async (typed: string) => {
+    if (!typed.trim()) return
+    setScan('')
+    const hit = await run(() => window.api.tagStock.findByTag({ tag: typed.trim() }).then((t: any) => t?.tag || typed))
+    if (hit) add(hit)
   }
 
   const save = async () => {
@@ -200,7 +208,7 @@ function TransferModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           <Input className="mono" value={scan} disabled={!f.from_branch}
             placeholder="Scan a barcode and press Enter"
             onChange={(e) => setScan(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') add(scan) }} />
+            onKeyDown={(e) => { if (e.key === 'Enter') addScan(e.currentTarget.value) }} />
         </Field>
 
         <div className="span-2">

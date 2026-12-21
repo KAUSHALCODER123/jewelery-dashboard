@@ -16,6 +16,7 @@ import GoogleDrive from './GoogleDrive'
 import MobileAccess from './MobileAccess'
 import { getBackupHealth } from '../lib/backupHealth'
 import ScaleSettings from './settings/ScaleSettings'
+import RfidSettings from './settings/RfidSettings'
 import PrintPaySettings from './settings/PrintPaySettings'
 import LabelSetupSettings from './settings/LabelSetupSettings'
 
@@ -206,7 +207,7 @@ function LoyaltySettings() {
 export default function Settings({ tab: initialTab, role, edition }: { tab?: string; role?: string; edition?: string } = {}) {
   const run = useAction()
   const [tab, setTab] = useState<
-    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'scale' | 'whatsapp' | 'followups' | 'print'
+    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'scale' | 'whatsapp' | 'followups' | 'print' | 'rfid'
   >((initialTab as any) || 'company')
   const [tabNavigation, setTabNavigation] = useState(() => localStorage.getItem('tab-list-navigation') === 'true')
   const [form, setForm] = useState<any>(null)
@@ -307,6 +308,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
           ['mobile', 'Mobile View'],
           ...(canConfigure ? [['followups', 'Follow-ups'] as const] : []),
           ['scale', 'Weighing Scale'],
+          ...(canConfigure ? [['rfid', 'RFID'] as const] : []),
           ...(role === 'owner' && edition === 'pro' ? [['whatsapp', 'WhatsApp Offers (Pro)'] as const] : []),
         ] as const).map(([k, label]) => (
           <button key={k} className="tab" aria-selected={tab === k} onClick={() => setTab(k as any)}>
@@ -518,6 +520,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
       {tab === 'mobile' && <MobileAccess />}
       {tab === 'followups' && canConfigure && <FollowUpSettings />}
       {tab === 'scale' && <ScaleSettings />}
+      {tab === 'rfid' && canConfigure && <RfidSettings />}
       {tab === 'whatsapp' && role === 'owner' && edition === 'pro' && <WhatsAppSettings />}
 
       {tab === 'data' && (

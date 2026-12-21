@@ -155,6 +155,9 @@ CREATE TABLE IF NOT EXISTS tag_stock (
   -- profit; never shown to the customer. 0 = not recorded.
   purchase_rate     REAL NOT NULL DEFAULT 0,
   huid              TEXT DEFAULT '',
+  -- Number of the RFID chip on the piece, empty when it has none. A chip is on
+  -- one piece at most; idx_stock_rfid holds that.
+  rfid              TEXT NOT NULL DEFAULT '',
   gst_pct           REAL NOT NULL DEFAULT 3,
   qty               REAL NOT NULL DEFAULT 0,
   location          TEXT DEFAULT 'Shop',

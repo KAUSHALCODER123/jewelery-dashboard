@@ -401,6 +401,8 @@ function migrate() {
   addCol('item', 'print_name_local', "TEXT NOT NULL DEFAULT ''")
   addCol('tag_stock', 'label_printed_at', "TEXT DEFAULT ''")
   addCol('tag_stock', 'label_print_count', 'INTEGER NOT NULL DEFAULT 0')
+  addCol('tag_stock', 'rfid', "TEXT NOT NULL DEFAULT ''")
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_rfid ON tag_stock(rfid) WHERE rfid <> ''`)
 
   // Card-swipe fee handling on bank accounts.
   addCol('account', 'is_card_swap', 'INTEGER NOT NULL DEFAULT 0')
