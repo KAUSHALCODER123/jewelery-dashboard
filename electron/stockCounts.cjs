@@ -47,7 +47,9 @@ function create({ scope = {}, business_date, actor, branch }) {
       JSON.stringify(clean), business_date || null, actor || '', branch || null).lastInsertRowid
     // Immutable expected set: every IN_STOCK piece in scope right now, copied
     // in one statement so a shop with thousands of pieces snapshots at once.
-    const clauses = [`status='IN_STOCK'`]
+    // Pieces out with a seller are stock, but not here to be scanned.
+    const clauses = [`status='IN_STOCK'`,
+      `NOT EXISTS (SELECT 1 FROM seller_issue_item x WHERE x.tag_id=tag_stock.id AND x.status='OUT')`]
     if (clean.location) clauses.push('location=@location')
     if (clean.shelf_tray) clauses.push('shelf_tray=@shelf_tray')
     if (clean.item_id) clauses.push('item_id=@item_id')

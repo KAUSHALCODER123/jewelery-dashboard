@@ -922,6 +922,8 @@ const tagStock = {
         `This piece is on transfer ${onTransfer.doc_no} — delete that transfer first.`
       )
     }
+    const onSlip = erp.sellerGoods.slipOf(db, id)
+    if (onSlip) throw new Error(`This piece is on seller slip ${onSlip} — it cannot be deleted.`)
     return db.transaction(() => {
       db.prepare(`DELETE FROM loose_stock WHERE doc_type='OPENING' AND doc_id=?`).run(id)
       db.prepare(`DELETE FROM tag_stock WHERE id = ?`).run(id)
@@ -1505,6 +1507,8 @@ const party = {
       .prepare(`SELECT COUNT(*) c FROM ledger_entry WHERE party_id = ?`)
       .get(id).c
     if (used) throw new Error('Cannot delete: this party already has transactions.')
+    if (db.prepare(`SELECT 1 FROM seller_issue WHERE party_id = ?`).get(id))
+      throw new Error("Cannot delete: goods were given to this party — see Sellers' Goods.")
     db.prepare(`DELETE FROM party WHERE id = ?`).run(id)
     return true
   },
@@ -2448,6 +2452,7 @@ const sale = {
       ).all(id, `SALE:${id}`).map((r) => r.tag_stock_id) : [])
       if (id) {
         clearPostings(db, 'SALE', id)
+        erp.sellerGoods.reopenForSale(db, { sale_id: id, actor: require('./auth.cjs').session.get()?.username })
         db.prepare(`UPDATE tag_stock SET status='IN_STOCK', sold_doc='' WHERE sold_doc = ?`)
           .run(`SALE:${id}`)
         db.prepare(`DELETE FROM sale_item WHERE sale_id = ?`).run(id)
@@ -2687,7 +2692,13 @@ const sale = {
           // Lookup-time availability is not enough — a hold placed after the
           // picker opened must still block the bill.
           const cur0 = db.prepare(`SELECT * FROM tag_stock WHERE id=?`).get(l.tag_stock_id)
-          if (cur0) erp.availability.assertSaleable(db, cur0)
+          if (cur0) {
+            erp.sellerGoods.settleOnSale(db, {
+              tag: cur0, party_id: row.party_id, sale_id: id, bill_date: row.bill_date,
+              actor: require('./auth.cjs').session.get()?.username,
+            })
+            erp.availability.assertSaleable(db, cur0)
+          }
           // A physical piece can only be sold once. If it is no longer in stock the
           // UPDATE matches nothing — refuse the bill rather than silently double-sell.
           const res = db.prepare(
@@ -2914,6 +2925,7 @@ const sale = {
         )
       }
       clearPostings(db, 'SALE', id)
+      erp.sellerGoods.reopenForSale(db, { sale_id: id, actor: require('./auth.cjs').session.get()?.username })
       db.prepare(`UPDATE tag_stock SET status='IN_STOCK', sold_doc='' WHERE sold_doc = ?`)
         .run(`SALE:${id}`)
       // Cancelling the bill an order became un-delivers the order, so it can be
@@ -4693,6 +4705,13 @@ function assertReturnedPieceOnShelf(db, tagStockId, what) {
       ? db.prepare(`SELECT bill_no FROM sale WHERE id = ?`).get(docId)?.bill_no : null
     throw new Error(
       `Tag ${cur.tag} has ${bill ? `been sold again on bill ${bill}` : `left the shop again (${cur.status.toLowerCase()})`} ` +
+      `since this return — the return can no longer be ${what}.`
+    )
+  }
+  const out = erp.sellerGoods.openLine(db, tagStockId)
+  if (out) {
+    throw new Error(
+      `Tag ${cur.tag} is with ${out.party_name} (slip ${erp.sellerGoods.slipNo(out.issue_id)}) ` +
       `since this return — the return can no longer be ${what}.`
     )
   }
@@ -8555,6 +8574,10 @@ module.exports = {
   reservations: {
     create: erp.custody.createReservation, set: erp.custody.setReservation,
     list: erp.custody.listReservations, sweep: () => erp.custody.sweepReservations('system'),
+  },
+  sellerGoods: {
+    issue: erp.sellerGoods.issue, returnItems: erp.sellerGoods.returnItems, read: erp.sellerGoods.read,
+    list: erp.sellerGoods.list, summary: erp.sellerGoods.summary,
   },
   memos: { issue: erp.custody.issueMemo, close: erp.custody.closeMemo, list: erp.custody.listMemos },
   hallmark: {

@@ -11,6 +11,7 @@ const stockCounts = require('./stockCounts.cjs')
 const closing = require('./closing.cjs')
 const repairs = require('./repairs.cjs')
 const custody = require('./custody.cjs')
+const sellerGoods = require('./sellerGoods.cjs')
 const hallmarking = require('./hallmarking.cjs')
 const catalogue = require('./catalogue.cjs')
 
@@ -190,5 +191,5 @@ function customerSummary({ party_id, page, pageSize } = {}) {
 
 module.exports = {
   docs, tagSearchPaged, dashboardV2, customerSummary,
-  audit, approvals, availability, parkedBills, stockCounts, closing, repairs, custody, hallmarking, catalogue, inventory,
+  audit, approvals, availability, parkedBills, stockCounts, closing, repairs, custody, sellerGoods, hallmarking, catalogue, inventory,
 }

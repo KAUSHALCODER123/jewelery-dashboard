@@ -1227,6 +1227,28 @@ CREATE TABLE IF NOT EXISTS memo_doc (
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+-- Sellers' Goods: pieces another jeweller takes to sell from their own shop.
+-- Weights are copied: they are what the seller signed for.
+CREATE TABLE IF NOT EXISTS seller_issue (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  party_id INTEGER NOT NULL REFERENCES party(id),
+  issue_date TEXT NOT NULL, due_date TEXT, remarks TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_seller_issue_party ON seller_issue(party_id);
+CREATE TABLE IF NOT EXISTS seller_issue_item (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  issue_id INTEGER NOT NULL REFERENCES seller_issue(id) ON DELETE CASCADE,
+  tag_id INTEGER NOT NULL REFERENCES tag_stock(id),
+  gross_wt REAL NOT NULL DEFAULT 0, net_wt REAL NOT NULL DEFAULT 0,
+  purity REAL NOT NULL DEFAULT 0, fine_wt REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'OUT' CHECK (status IN ('OUT','RETURNED','SOLD')),
+  sale_id INTEGER REFERENCES sale(id) ON DELETE SET NULL, closed_date TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_seller_item_issue ON seller_issue_item(issue_id);
+CREATE INDEX IF NOT EXISTS idx_seller_item_sale ON seller_issue_item(sale_id);
+-- A piece can be with one seller at a time.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_seller_item_out ON seller_issue_item(tag_id) WHERE status = 'OUT';
 CREATE TABLE IF NOT EXISTS hallmark_batch (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   centre TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'PREPARED',

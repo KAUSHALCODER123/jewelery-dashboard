@@ -87,8 +87,8 @@ const ITEM_COLS: GridCol[] = [
   { key: 'item_total', label: 'Line Total', width: 96 },
 ]
 
-export default function SalesInvoice({ go, saleId, partyId, openParked }: {
-  go: (n: string, p?: any) => void; saleId?: number; partyId?: number; openParked?: boolean
+export default function SalesInvoice({ go, saleId, partyId, tags, openParked }: {
+  go: (n: string, p?: any) => void; saleId?: number; partyId?: number; tags?: string[]; openParked?: boolean
 }) {
   const run = useAction()
   const { share: shareShare, busy: sharing, ask: shareAsk, setAsk: setShareAsk } = useBillShare()
@@ -395,6 +395,21 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       })
     }
   }
+
+  // Opened from Sellers' Goods: the bill starts with the pieces that seller sold.
+  // The lines go through the current render's applyTag, so they get today's rate
+  // whether the rate board loaded before the pieces or after them.
+  const fillTag = useRef(applyTag)
+  fillTag.current = applyTag
+  useEffect(() => {
+    if (!tags?.length || saleId) return
+    let alive = true
+    run(() => Promise.all(tags.map((tag) => window.api.tagStock.findByTag({ tag })))).then((found) => {
+      if (alive) found?.filter(Boolean).forEach((ts: any, i: number) => fillTag.current(i, ts))
+    })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tags, saleId])
 
   /**
    * Fill a line from a loose weight-wise item. There is no piece to scan — the

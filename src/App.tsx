@@ -37,6 +37,7 @@ import Login from './pages/Login'
 import Schemes from './pages/Schemes'
 import Repairs from './pages/Repairs'
 import ReservationsMemos from './pages/ReservationsMemos'
+import SellerGoods from './pages/SellerGoods'
 import Hallmarking from './pages/Hallmarking'
 import CustomerSummary from './pages/CustomerSummary'
 import Catalogue from './pages/Catalogue'
@@ -76,6 +77,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
     items: [
       { key: 'stock', label: 'Stock Report', icon: Icon.stock },
       { key: 'stockcheck', label: 'Stock Verification', icon: Icon.check },
+      { key: 'seller-goods', label: "Sellers' Goods", icon: Icon.order },
       { key: 'reservations', label: 'Reservations / Memos', icon: Icon.bookmark },
       { key: 'repairs', label: 'Repairs', icon: Icon.wrench },
       { key: 'hallmarking', label: 'Hallmarking', icon: Icon.stamp },
@@ -150,6 +152,7 @@ const TITLES: Record<string, { title: string; sub?: string }> = {
   mis: { title: 'MIS & Scheme Reports', sub: 'Non-moving · quiet customers · top sellers · purity profit · gold scheme' },
   activity: { title: 'Activity History', sub: 'Read-only audit log of edits, deletes, overrides and logins' },
   repairs: { title: 'Repairs', sub: 'Customer articles — intake, assess, assign, deliver' },
+  'seller-goods': { title: "Sellers' Goods", sub: 'Pieces other jewellers take to sell — what is with them, sold, returned and due' },
   reservations: { title: 'Reservations & Memos', sub: 'Customer holds, approval stock, supplier memo' },
   hallmarking: { title: 'Hallmarking', sub: 'Batch dispatch, receive, HUID, compliance' },
   catalogue: { title: 'Catalogue', sub: 'Categories, aliases, merge, import' },
@@ -359,7 +362,7 @@ function Page({ route, go, role, edition, perms }: { route: Route; go: (n: strin
     case 'returns': return <Returns saleId={route.params?.saleId} />
     case 'oldgold': return <OldGold billId={route.params?.id} go={go} />
     case 'oldgold.report': return <OldGoldReport go={go} />
-    case 'sales.new': return <SalesInvoice go={go} saleId={route.params?.id} partyId={route.params?.partyId} openParked={!!route.params?.parked} />
+    case 'sales.new': return <SalesInvoice go={go} saleId={route.params?.id} partyId={route.params?.partyId} tags={route.params?.tags} openParked={!!route.params?.parked} />
     case 'purchase': return <Purchase go={go} />
     case 'receipts': return <Receipts partyId={route.params?.partyId} voucherKind={route.params?.kind} />
     case 'orders': return <Orders go={go} />
@@ -383,6 +386,7 @@ function Page({ route, go, role, edition, perms }: { route: Route; go: (n: strin
     case 'settings': return <Settings tab={route.params?.tab} role={role} edition={edition} />
     case 'send-offer': return edition === 'pro' && ['owner', 'manager'].includes(role) ? <SendOffer role={role} /> : <div>Not found</div>
     case 'repairs': return <Repairs go={go} />
+    case 'seller-goods': return <SellerGoods go={go} />
     case 'reservations': return <ReservationsMemos />
     case 'hallmarking': return <Hallmarking />
     case 'catalogue': return <Catalogue />

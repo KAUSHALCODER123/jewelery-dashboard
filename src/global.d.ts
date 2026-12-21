@@ -438,6 +438,13 @@ declare global {
         list(p?: any): Promise<any>
         sweep(): Promise<any>
       }
+      sellerGoods: {
+        issue(p: any): Promise<any>
+        returnItems(p: any): Promise<any>
+        read(p: { id: number }): Promise<any>
+        list(p?: any): Promise<any>
+        summary(): Promise<any[]>
+      }
       memos: { issue(p: any): Promise<any>; close(p: any): Promise<any>; list(p?: any): Promise<any> }
       hallmark: {
         create(p: any): Promise<any>

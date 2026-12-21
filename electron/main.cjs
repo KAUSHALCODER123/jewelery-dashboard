@@ -297,6 +297,8 @@ const CHANNEL_PERMISSION = {
   'holds:sweep': 'irreversible_stock',
   'reservations:set': 'irreversible_stock',
   'memos:close': 'irreversible_stock',
+  'sellerGoods:issue': 'irreversible_stock',
+  'sellerGoods:returnItems': 'irreversible_stock',
   'catalogue:removeAlias': 'manage_settings',
 }
 

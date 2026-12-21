@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld('api', {
   repairs: group('repairs', ['create', 'update', 'read', 'list', 'transition', 'addAttachment']),
   reservations: group('reservations', ['create', 'set', 'list', 'sweep']),
   memos: group('memos', ['issue', 'close', 'list']),
+  sellerGoods: group('sellerGoods', ['issue', 'returnItems', 'read', 'list', 'summary']),
   hallmark: group('hallmark', ['create', 'read', 'list', 'dispatch', 'cancel', 'receive']),
   catalogue: group('catalogue', ['categories', 'saveCategory', 'saveAlias', 'removeAlias', 'aliasSearch', 'previewCsv', 'commitCsv', 'mergeItems', 'unresolved']),
   customer: group('customer', ['summary']),

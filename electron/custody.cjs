@@ -191,4 +191,5 @@ function listMemos({ direction, status, search, page, pageSize } = {}) {
   return { rows, page: pg.page, pageSize: pg.pageSize, total }
 }
 
-module.exports = { createReservation, setReservation, sweepReservations, listReservations, issueMemo, closeMemo, listMemos, MEMO_OUTCOMES }
+module.exports = { createReservation, setReservation, sweepReservations, listReservations, issueMemo, closeMemo, listMemos, MEMO_OUTCOMES,
+  availableTag, endHold, likeOf, pageOf }

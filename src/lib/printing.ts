@@ -2,6 +2,7 @@ import { invoiceHtml, type InvoiceConfig } from '../print/invoice'
 import { purchaseBillHtml } from '../print/purchase'
 import { urdBillHtml } from '../print/urd'
 import { receiptHtml } from '../print/receipt'
+import { sellerSlipHtml } from '../print/sellerSlip'
 import { withUpiQr } from '../print/upi'
 import {
   configForKind, kindForSalePrefix, loadTemplateStore,
@@ -64,6 +65,13 @@ export async function pdfInvoice(saleId: number) {
     html: b.html,
     suggestedName: `${b.data.sale.bill_no}.pdf`,
   })
+}
+
+export async function printSellerSlip(id: number) {
+  const [slip, company, settings] = await Promise.all([
+    window.api.sellerGoods.read({ id }), window.api.company.read(), window.api.settings.all(),
+  ])
+  await window.api.print.html({ html: sellerSlipHtml({ company, slip }, settings) })
 }
 
 export async function printReceipt(id: number) {
