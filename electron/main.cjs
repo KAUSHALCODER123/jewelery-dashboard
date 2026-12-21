@@ -18,7 +18,8 @@ const { waBroadcast } = require('./wa-broadcast.cjs')
 const photo = require('./photos.cjs')
 const { followups } = require('./followups.cjs')
 const { createBackupScheduler } = require('./backup-scheduler.cjs')
-const { buildTallyExport, buildGstr1, tallyConfig, validateTallyMap } = require('./tax-export.cjs')
+const { buildTallyExport, buildGstr1, tallyConfig, tallyConnection, validateTallyMap } = require('./tax-export.cjs')
+const { openCompanies, sendToTally } = require('./tally-send.cjs')
 let backupScheduler
 
 const isDev = process.env.NODE_ENV === 'development'
@@ -184,6 +185,8 @@ const CHANNEL_PERMISSION = {
   'reports:gstReturn': 'view_financials',
   'taxExport:tallyConfig': 'view_financials',
   'taxExport:tally': 'view_financials',
+  'taxExport:tallyCompanies': 'view_financials',
+  'taxExport:tallySend': 'view_financials',
   'taxExport:gstr1Preview': 'view_financials',
   'taxExport:gstr1': 'view_financials',
   'reports:gstSummary': 'view_financials',
@@ -362,11 +365,27 @@ async function saveExportFiles(files) {
   }
 }
 
+function prepareTally(options) {
+  const prepared = buildTallyExport(db.get(), options)
+  if (!prepared.documents.length && !prepared.openings.length) throw new Error('There is nothing to send to Tally for these dates.')
+  return prepared
+}
+
+let tallySending = false
 const taxExport = {
-  tallyConfig: () => tallyConfig(db.get()),
+  tallyConfig: () => ({ ...tallyConfig(db.get()), connection: tallyConnection(db.get()) }),
+  tallyCompanies: ({ connection } = {}) => openCompanies(tallyConnection(db.get(), connection)),
+  tallySend: async (options) => {
+    if (tallySending) throw new Error('Already sending to Tally. Wait for it to finish.')
+    tallySending = true
+    try {
+      return await sendToTally(tallyConnection(db.get(), options.connection), prepareTally(options))
+    } finally {
+      tallySending = false
+    }
+  },
   tally: async (options) => {
-    const { masters, vouchers, documents } = buildTallyExport(db.get(), options)
-    if (!documents.length) throw new Error('There are no vouchers to export for these dates.')
+    const { masters, vouchers, documents } = prepareTally(options)
     const mastersPath = await chooseExportFile('Save Tally ledgers', `tally-masters-${options.from}_${options.to}.xml`, 'xml')
     if (!mastersPath) return { saved: false }
     const vouchersPath = await chooseExportFile('Save Tally vouchers',
@@ -417,6 +436,7 @@ function guard(channel, payload) {
       }
       validateTallyMap(tallyConfig(db.get(), mapping).ledgerMap)
     }
+    if (payload.key === 'tally_connection') tallyConnection(db.get(), JSON.parse(payload.value))
     return
   }
   session.require(CHANNEL_PERMISSION[channel] ?? 'daily')

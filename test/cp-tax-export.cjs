@@ -273,7 +273,7 @@ app.whenReady().then(async () => {
     const invoke = (channel, body = {}) => handlers.get(channel)({}, body)
     await checkAsync('IPC protects exports and keeps saved ledger settings owner-only', async () => {
       session.set({ username: 'staff', role: 'staff' })
-      for (const name of ['tallyConfig', 'tally', 'gstr1Preview', 'gstr1']) {
+      for (const name of ['tallyConfig', 'tally', 'tallyCompanies', 'tallySend', 'gstr1Preview', 'gstr1']) {
         const result = await invoke(`taxExport:${name}`)
         assert.equal(result.ok, false)
         assert.match(result.error, /restricted to an authorised role/)
@@ -283,6 +283,8 @@ app.whenReady().then(async () => {
       assert.equal((await invoke('taxExport:gstr1Preview', period)).ok, true)
       const mapping = { key: 'tally_ledger_map', value: '{"bank":"Business Bank"}' }
       assert.equal((await invoke('settings:set', mapping)).ok, false)
+      const address = { key: 'tally_connection', value: '{"host":"127.0.0.1","port":9000}' }
+      assert.equal((await invoke('settings:set', address)).ok, false)
       session.set({ username: 'admin', role: 'owner' })
       assert.equal((await invoke('settings:set', mapping)).ok, true)
       assert.equal((await invoke('taxExport:tallyConfig')).data.ledgerMap.bank, 'Business Bank')
@@ -341,11 +343,11 @@ app.whenReady().then(async () => {
           await click('Check for problems')
           await waitFor("document.querySelector('[role=dialog]').textContent.includes('No problems found')")
           await script("document.querySelector('[role=dialog] [aria-label=Close]').click()")
-          await click('Export for Tally')
+          await click('Send to Tally')
           await waitFor("document.querySelector('[role=dialog] input[aria-label=Bank]')?.value === 'Business Bank'")
           await script("document.querySelector('[role=dialog] [aria-label=Close]').click()")
           await click('Accounting Books')
-          await click('Export for Tally')
+          await click('Send to Tally')
           await waitFor("document.querySelector('[role=dialog] input[aria-label=Bank]')?.value === 'Business Bank'")
         } finally { win.destroy() }
       })

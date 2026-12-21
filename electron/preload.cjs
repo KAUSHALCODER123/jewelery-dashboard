@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('api', {
   dashboard: group('dashboard', ['summary', 'attention', 'leakage', 'ageing']),
   company: group('company', ['read', 'save']),
   settings: group('settings', ['all', 'set', 'savePrint']),
-  taxExport: group('taxExport', ['tallyConfig', 'tally', 'gstr1Preview', 'gstr1']),
+  taxExport: group('taxExport', ['tallyConfig', 'tally', 'tallyCompanies', 'tallySend', 'gstr1Preview', 'gstr1']),
 
   itemType: group('itemType', ['list', 'save', 'remove']),
   itemGroup: group('itemGroup', ['list', 'save', 'remove']),

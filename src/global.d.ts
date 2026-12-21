@@ -1,5 +1,10 @@
 declare global {
   type DashboardRole = 'owner' | 'manager' | 'staff'
+  interface TallyConnection { host: string; port: number | string; company: string }
+  interface TallyExportOptions {
+    from: string; to: string; include?: string[]; ledgerMap?: Record<string, string>
+    connection?: Partial<TallyConnection>; openingBalances?: boolean
+  }
   interface DashboardRate { item_group_id: number; group_name: string; purity: number; metal: string; rate_per_gm: number | null; latest_rate?: number | null; latest_date?: string | null }
   interface DashboardRates { date: string; rates: DashboardRate[]; missing: boolean }
   interface DashboardSummary {
@@ -81,8 +86,13 @@ declare global {
         savePrint(p: Record<string, string>): Promise<boolean>
       }
       taxExport: {
-        tallyConfig(): Promise<{ fields: { id: string; label: string }[]; ledgerMap: Record<string, string> }>
-        tally(p: { from: string; to: string; include?: string[]; ledgerMap?: Record<string, string> }): Promise<{ saved: boolean; count?: number }>
+        tallyConfig(): Promise<{ fields: { id: string; label: string }[]; ledgerMap: Record<string, string>; connection: TallyConnection }>
+        tally(p: TallyExportOptions): Promise<{ saved: boolean; count?: number }>
+        tallyCompanies(p: { connection: Partial<TallyConnection> }): Promise<string[]>
+        tallySend(p: TallyExportOptions): Promise<{
+          company: string; total: number; sent: number; stopped: string
+          failed: { document: string; message: string }[]
+        }>
         gstr1Preview(p: { month: number; year: number }): Promise<{
           review: string
           problems: { code: string; document?: string; message: string; blocking: boolean }[]

@@ -23,10 +23,20 @@ const date = (value) => {
 const envelope = (id, company, contents) => `<ENVELOPE><HEADER>${tag('VERSION', 1)}${tag('TALLYREQUEST', 'Import')}${tag('TYPE', 'Data')}${tag('ID', id)}</HEADER><BODY><DESC><STATICVARIABLES>${tag('SVCURRENTCOMPANY', company)}</STATICVARIABLES></DESC><DATA>${contents}</DATA></BODY></ENVELOPE>`
 
 /** Serialize already mapped accounting vouchers. This does not read or modify the database. */
-function buildTallyXml({ company, vouchers, roundOffLedger = 'Round Off' }) {
+function buildTallyXml({ company, vouchers, openings = [], roundOffLedger = 'Round Off' }) {
   if (!company || !Array.isArray(vouchers)) throw new Error('Company and vouchers are required')
   const masters = new Map()
   const ids = new Set()
+  const register = (e) => {
+    if (!e.ledger || !e.parent) throw new Error('Every entry needs a ledger and parent group')
+    const existing = masters.get(e.ledger)
+    if (existing && existing.parent !== e.parent) throw new Error(`Conflicting ledger groups: ${e.ledger}`)
+    if (existing && ((e.gstin && existing.gstin && e.gstin !== existing.gstin) || (e.state && existing.state && e.state !== existing.state))) throw new Error(`Conflicting ledger details: ${e.ledger}`)
+    masters.set(e.ledger, { parent: e.parent, gstin: e.gstin || existing?.gstin,
+      state: e.state || existing?.state, dutyHead: e.dutyHead || existing?.dutyHead,
+      opening: e.opening ?? existing?.opening })
+  }
+  for (const o of openings) register({ ...o, opening: cents(o.amount) })
   const messages = vouchers.map((v) => {
     if (!/^[a-z0-9_-]+$/i.test(String(v.docType || '')) || !/^[a-z0-9_-]+$/i.test(String(v.id ?? ''))) throw new Error('Invalid document identity')
     const remoteId = `parivar-${v.docType}-${v.id}`
@@ -39,23 +49,21 @@ function buildTallyXml({ company, vouchers, roundOffLedger = 'Round Off' }) {
     if (Math.abs(difference) > 1) throw new Error(`Voucher ${v.number} does not balance`)
     if (difference) entries.push({ ledger: roundOffLedger, parent: 'Indirect Expenses', cents: -difference })
     const xmlEntries = entries.map((e) => {
-      if (!e.ledger || !e.parent) throw new Error('Every entry needs a ledger and parent group')
-      const existing = masters.get(e.ledger)
-      if (existing && existing.parent !== e.parent) throw new Error(`Conflicting ledger groups: ${e.ledger}`)
-      if (existing && ((e.gstin && existing.gstin && e.gstin !== existing.gstin) || (e.state && existing.state && e.state !== existing.state))) throw new Error(`Conflicting ledger details: ${e.ledger}`)
-      masters.set(e.ledger, { parent: e.parent, gstin: e.gstin || existing?.gstin,
-        state: e.state || existing?.state, dutyHead: e.dutyHead || existing?.dutyHead })
+      register(e)
       return `<ALLLEDGERENTRIES.LIST>${tag('LEDGERNAME', e.ledger)}${tag('ISDEEMEDPOSITIVE', e.cents < 0 ? 'Yes' : 'No')}${e.ledger === v.party ? tag('ISPARTYLEDGER', 'Yes') : ''}${tag('AMOUNT', money(e.cents))}</ALLLEDGERENTRIES.LIST>`
     }).join('')
-    return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${escapeXml(v.type)}" ACTION="Create" OBJVIEW="Accounting Voucher View" REMOTEID="${escapeXml(remoteId)}">${tag('DATE', date(v.date))}${tag('VOUCHERTYPENAME', v.type)}${tag('VOUCHERNUMBER', v.number)}${tag('PARTYLEDGERNAME', v.party)}${tag('PERSISTEDVIEW', 'Accounting Voucher View')}${xmlEntries}</VOUCHER></TALLYMESSAGE>`
-  }).join('')
+    const xml = `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${escapeXml(v.type)}" ACTION="Create" OBJVIEW="Accounting Voucher View" REMOTEID="${escapeXml(remoteId)}">${tag('DATE', date(v.date))}${tag('VOUCHERTYPENAME', v.type)}${tag('VOUCHERNUMBER', v.number)}${tag('PARTYLEDGERNAME', v.party)}${tag('PERSISTEDVIEW', 'Accounting Voucher View')}${xmlEntries}</VOUCHER></TALLYMESSAGE>`
+    return { type: v.type, number: v.number, date: v.date, xml }
+  })
   const masterXml = [...masters].map(([name, info]) => {
     const gst = info.gstin ? tag('GSTREGISTRATIONTYPE', 'Regular') + tag('PARTYGSTIN', info.gstin) : ''
     const state = info.state ? tag('STATENAME', info.state) : ''
     const duty = info.dutyHead ? tag('TAXTYPE', 'GST') + tag('GSTDUTYHEAD', info.dutyHead) : ''
-    return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><LEDGER NAME="${escapeXml(name)}" ACTION="Create">${tag('NAME', name)}${tag('PARENT', info.parent)}${gst}${state}${duty}</LEDGER></TALLYMESSAGE>`
+    const opening = info.opening == null ? '' : tag('OPENINGBALANCE', money(info.opening))
+    return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><LEDGER NAME="${escapeXml(name)}" ACTION="Create">${tag('NAME', name)}${tag('PARENT', info.parent)}${gst}${state}${duty}${opening}</LEDGER></TALLYMESSAGE>`
   }).join('')
-  return { masters: envelope('All Masters', company, masterXml), vouchers: envelope('Vouchers', company, messages) }
+  return { company, masterXml, messages, masters: envelope('All Masters', company, masterXml),
+    vouchers: envelope('Vouchers', company, messages.map(m => m.xml).join('')) }
 }
 
 const LEDGERS = {
@@ -82,6 +90,10 @@ const LEDGERS = {
   tcs: ['TCS', 'Duties & Taxes'],
   tcsReceivable: ['TCS Receivable', 'Current Assets'],
   other: ['Other Charges', 'Indirect Incomes'],
+  refining: ['Refining Charges', 'Indirect Expenses'],
+  labour: ['Karagir Labour', 'Indirect Expenses'],
+  tds: ['TDS Payable', 'Duties & Taxes'],
+  orderGold: ['Old Gold on Open Orders', 'Current Liabilities'],
 }
 const ACCOUNT_GROUPS = {
   Asset: 'Current Assets', Liability: 'Current Liabilities', Expense: 'Indirect Expenses',
@@ -121,6 +133,21 @@ function tallyConfig(db, override) {
   }))
   return { fields, ledgerMap }
 }
+/** Where Tally is running, and what the shop is called inside it. */
+function tallyConnection(db, override) {
+  let saved
+  try {
+    saved = JSON.parse(db.prepare("SELECT value FROM settings WHERE key='tally_connection'").get()?.value || '{}')
+  } catch {
+    saved = {}
+  }
+  const chosen = { ...saved, ...override }
+  const host = text(chosen.host) || '127.0.0.1'
+  const port = Number(text(chosen.port) || 9000)
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(host)) throw new Error('Enter the Tally computer as a name or address, like 192.168.1.5.')
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a Tally port between 1 and 65535. It is usually 9000.')
+  return { host, port, company: text(chosen.company) || text(db.prepare('SELECT name FROM company WHERE id=1').get()?.name) }
+}
 function validateTallyMap(ledgerMap) {
   const fixedNames = new Set()
   for (const name of Object.values(ledgerMap)) {
@@ -139,7 +166,14 @@ const DOCS = {
   URD: ['urd', 'urd', 'Purchase', 'urd_bill', 'bill_date', 'bill_no'],
   RECEIPT: ['receipts', 'receipt', 'Receipt', 'voucher', 'voucher_date', 'voucher_no'],
   PAYMENT: ['payments', 'payment', 'Payment', 'voucher', 'voucher_date', 'voucher_no'],
+  ORDER: ['orders', 'order-advance', 'Receipt', 'order_booking', 'order_date', 'order_no'],
+  GSS: ['schemes', 'scheme-receipt', 'Receipt', 'gss_receipt', 'received_date', 'receipt_no'],
+  KARAGIR_RECEIVE: ['karagir', 'karagir-labour', 'Purchase', 'karagir_receive', 'receive_date', 'receive_no'],
+  REFINERY: ['refining', 'refining', 'Purchase', 'refinery', 'invoice_date', 'invoice_no'],
 }
+// Tables that do not name their party in party_id. Scheme deposits belong to
+// the scheme's own liability account, not to the customer's khata.
+const PARTY_COLUMN = { karagir_receive: 'd.karagir_id', gss_receipt: 'NULL' }
 const ALL_EXPORTS = [...new Set(Object.values(DOCS).map(([category]) => category))]
 const GST_LEDGERS = { Cgst: 'Central Tax', Sgst: 'State Tax', Igst: 'Integrated Tax' }
 const CASH_ACCOUNTS = { 'Cash Account': 'cash', 'Bank Account': 'bank' }
@@ -162,7 +196,7 @@ function apportion(amount, weights) {
 }
 
 /** Combine stored money postings with the trading and tax sides of each source document. */
-function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {}) {
+function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap, connection, openingBalances = false } = {}) {
   date(from)
   date(to)
   if (from > to) throw new Error('The start date must be on or before the end date.')
@@ -170,7 +204,7 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
     throw new Error('Choose at least one type of document to export.')
   }
   const range = { from, to }
-  const company = db.prepare('SELECT name, state FROM company WHERE id=1').get()
+  const company = db.prepare('SELECT state FROM company WHERE id=1').get()
   const config = tallyConfig(db, ledgerMap)
   const heads = Object.fromEntries(Object.entries(LEDGERS).map(([id, [, parent]]) =>
     [id, { ledger: config.ledgerMap[id], parent }]))
@@ -185,11 +219,11 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
     fixedNames.add(key(name))
     return name
   }
-  const accounts = db.prepare('SELECT id, name, acc_type, acc_group FROM account ORDER BY id').all()
+  const accounts = db.prepare('SELECT id, name, acc_type, acc_group, opening_balance, opening_dr_cr FROM account ORDER BY id').all()
   const byAccount = new Map(accounts.map(a => [a.id, Object.hasOwn(CASH_ACCOUNTS, a.name)
     ? heads[CASH_ACCOUNTS[a.name]]
     : accountLedger({ ...a, name: reserve(a.name, ` [Account ${a.id}]`) })]))
-  const parties = db.prepare('SELECT id, name, party_type, state, gstin FROM party ORDER BY id').all()
+  const parties = db.prepare('SELECT id, name, party_type, state, gstin, opening_balance, opening_dr_cr FROM party ORDER BY id').all()
   const partyNames = grouped(parties, p => key(p.name))
   const byParty = new Map(parties.map(p => {
     const base = text(p.name) || 'Party'
@@ -201,7 +235,7 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
   }))
   const postings = grouped(db.prepare(
     `SELECT * FROM ledger_entry
-     WHERE entry_date BETWEEN @from AND @to AND doc_type IN ('SALE','SALERET','PURCHASE','PURRET','URD','RECEIPT','PAYMENT','SETTLE')
+     WHERE entry_date BETWEEN @from AND @to AND doc_type IN ('SALE','SALERET','PURCHASE','PURRET','URD','RECEIPT','PAYMENT','SETTLE','ORDER','GSS','KARAGIR_RECEIVE','REFINERY')
      ORDER BY entry_date, id`).all(range), l => `${l.doc_type}:${l.doc_id}`)
   const saleLines = (table, idCol, value) => grouped(db.prepare(
     `SELECT l.${idCol} AS doc_id, it.name AS metal, ${value} AS value
@@ -237,15 +271,17 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
     if (entries.length && !entries.some(e => e.ledger === party.ledger)) entries.unshift({ ...party, amount: 0 })
     if (entries.length) documents.push({ ...v, party: party.ledger, entries })
   }
+  const schemeAccount = accounts.find(a => a.name === 'Gold Saving Scheme')?.id
   for (const [source, [category, docType, type, table, dateColumn, numberColumn, direction]] of Object.entries(DOCS)) {
     if (!include.includes(category)) continue
     const join = source === 'SALERET' ? 'LEFT JOIN sale original ON original.id=d.against_sale_id'
       : source === 'PURRET' ? 'LEFT JOIN purchase original ON original.id=d.against_purchase_id' : ''
+    const partyColumn = PARTY_COLUMN[table] ?? 'd.party_id'
     const rows = db.prepare(
-      `SELECT d.*, d.${dateColumn} AS date, d.${numberColumn} AS number,
+      `SELECT d.*, ${partyColumn} AS party_id, d.${dateColumn} AS date, d.${numberColumn} AS number,
               ${join ? 'original.state' : 'NULL'} AS original_state, p.state AS party_state,
               ${source === 'SALERET' ? 'original.gst_intra' : 'NULL'} AS original_gst_intra
-       FROM ${table} d LEFT JOIN party p ON p.id=d.party_id ${join}
+       FROM ${table} d LEFT JOIN party p ON p.id=${partyColumn} ${join}
        WHERE d.${dateColumn} BETWEEN @from AND @to
        ${table === 'voucher' ? 'AND d.kind=@source' : ''}
        ${direction ? 'AND d.direction=@direction' : ''}`).all({ ...range, source, direction: direction ?? null })
@@ -253,7 +289,7 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
       const v = { type, docType, id: doc.id, date: doc.date, number: doc.number }
       const entries = []
       const customer = category === 'sales' || source === 'SALERET'
-      const party = byParty.get(doc.party_id) ?? byAccount.get(doc.account_id) ??
+      const party = byParty.get(doc.party_id) ?? byAccount.get(source === 'GSS' ? schemeAccount : doc.account_id) ??
         (customer ? heads.cashSales : heads.counterSupplier)
       const state = doc.state ?? doc.original_state ?? doc.party_state
       const body = postings.get(`${direction ? 'SETTLE' : source}:${doc.id}`) ?? []
@@ -282,6 +318,12 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
         addTax(entries, 'input', doc.gst_amount, state)
       } else if (source === 'URD') {
         add(entries, heads.urd, -(doc.purchase_amount - doc.discount + doc.other_amount))
+      } else if (source === 'KARAGIR_RECEIVE') {
+        add(entries, heads.labour, -(doc.labour_amount - doc.discount))
+        add(entries, heads.tds, doc.tds_amount)
+      } else if (source === 'REFINERY') {
+        add(entries, heads.refining, -(doc.bill_amount - doc.gst_amount))
+        addTax(entries, 'input', -doc.gst_amount, state)
       } else if (direction === 'IN') {
         add(entries, heads['sales' + metal(doc.metal)], doc.amount - doc.making_amount)
         add(entries, heads.making, doc.making_amount)
@@ -312,8 +354,34 @@ function buildTallyExport(db, { from, to, include = ALL_EXPORTS, ledgerMap } = {
       }
     }
   }
+  if (include.includes('orders')) {
+    // Old gold taken at booking is held against the order until its bill, whose
+    // own voucher counts the same gold. Release the holding on the bill date.
+    const held = db.prepare(
+      `SELECT o.id, o.order_no, o.order_date, s.bill_date, SUM(u.amount) AS amount
+       FROM order_urd u JOIN order_booking o ON o.id=u.order_id LEFT JOIN sale s ON s.id=o.sale_id
+       WHERE o.order_date BETWEEN @from AND @to OR s.bill_date BETWEEN @from AND @to
+       GROUP BY o.id`).all(range)
+    const post = (docType, type, order, day, number, amount) => {
+      if (!day || day < from || day > to) return
+      const entries = []
+      add(entries, heads.orderGold, amount)
+      add(entries, heads.urd, -amount)
+      finish({ type, docType, id: order.id, date: day, number }, heads.orderGold, entries)
+    }
+    for (const o of held) {
+      post('order-old-gold', 'Purchase', o, o.order_date, `${o.order_no}-OG`, o.amount)
+      post('order-old-gold-billed', 'Journal', o, o.bill_date, `${o.order_no}-OGB`, -o.amount)
+    }
+  }
+  const openings = !openingBalances ? [] : [
+    ...accounts.map(a => ({ ...a, ledger: byAccount.get(a.id) })),
+    ...parties.map(p => ({ ...p, ledger: byParty.get(p.id) })),
+  ].filter(o => cents(num(o.opening_balance)))
+    .map(o => ({ ...o.ledger, amount: num(o.opening_balance) * (o.opening_dr_cr === 'Cr' ? 1 : -1) }))
   documents.sort((a, b) => a.date.localeCompare(b.date) || a.docType.localeCompare(b.docType) || a.id - b.id)
-  return { documents, ...buildTallyXml({ company: company.name, vouchers: documents, roundOffLedger: heads.roundOff.ledger }) }
+  return { documents, openings, ...buildTallyXml({ company: tallyConnection(db, connection).company, vouchers: documents, openings,
+    roundOffLedger: heads.roundOff.ledger }) }
 }
 
 function purchaseReturnClearing(difference) {
@@ -513,4 +581,4 @@ function buildGstr1(db, reports, { month, year } = {}) {
   return { json, problems }
 }
 
-module.exports = { buildTallyXml, buildTallyExport, tallyConfig, validateTallyMap, buildGstr1 }
+module.exports = { envelope, buildTallyXml, buildTallyExport, tallyConfig, tallyConnection, validateTallyMap, buildGstr1 }
