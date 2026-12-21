@@ -1,0 +1,4 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS: 50,000 tags, 3,001 items; combined filters, page boundaries, all-match totals/export, groups, HUID and literal searches. Queries and assertions 1664ms.

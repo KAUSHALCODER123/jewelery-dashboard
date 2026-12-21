@@ -23,7 +23,7 @@ function check(label, actual, expected) {
 
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-run-')))
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-erpcore-'))
   const db = require('../electron/db.cjs')
   db.open(tmp)
@@ -80,7 +80,7 @@ app.whenReady().then(() => {
 
     console.log('\n── Clear all entries with a hold on a tag')
     let err = ''
-    try { backups.clearEntries({ dataDir: path.join(tmp, 'data'), db, stamp: 'erpcore' }) } catch (e) { err = e.message }
+    try { await backups.clearEntries({ dataDir: path.join(tmp, 'data'), db, stamp: 'erpcore' }) } catch (e) { err = e.message }
     check('the clear commits', err, '')
     check('holds cleared', live.prepare(`SELECT COUNT(*) c FROM stock_hold`).get().c, 0)
     check('tags cleared', live.prepare(`SELECT COUNT(*) c FROM tag_stock`).get().c, 0)

@@ -1,0 +1,82 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+-- 1. Purchase register carries weight -----------
+  PASS  register gross (rings + mani) = 152
+  PASS  register net = 150
+  PASS  register fine (rings only, with wastage) = 46.8
+  PASS  nothing labelled yet → pending = PENDING
+  PASS  tally counts only the metal lines = 50
+  PASS  beads are not waiting for a label = 52
+  PASS  save returns the tally too = 50
+  PASS  gold pool grew by the fine bought = 46.8
+
+-- 2. Sell some of it loose, before any label ----
+  PASS  untagged sale left the loose pool = 37.64
+  PASS  loose-pool sale comes off the purchase = 40
+  PASS  returned untagged metal is loose again = 46.8
+  PASS  and back on the purchase, waiting for a label = 50
+  PASS  both undone → pool back = 46.8
+
+-- 3. Labels made from the purchase --------------
+  PASS  three tags made = 3
+  PASS  convert reports the tally = PENDING
+  PASS  30 g labelled = 30
+  PASS  20 g still to label = 20
+  PASS  register badge: pending 20 g = 20
+  PASS  offered on the tag screen while pending = true
+  PASS  tag carries its purchase = 3
+  PASS  now tallied = TALLIED
+  PASS  five pieces on the invoice = 5
+  PASS  no longer offered for tagging = false
+  PASS  tally lists the tags = 5
+  PASS  read() carries the tally = TALLIED
+
+-- 4. Over-labelling is flagged, not hidden ------
+  PASS  over by 3 g = OVER
+  PASS  over amount = -3
+  PASS  over purchase is not offered as metal still to label = false
+  PASS  tag screen still sees it, to show "Over by" and tally it = -3
+  PASS  owner can accept the final difference = TALLIED
+  PASS  accepted purchase has no pending weight = 0
+  PASS  original overage remains visible for audit = -3
+  PASS  audit adjustment records rather than rewrites it = 3
+  PASS  tally adjustment can be undone = OVER
+  PASS  undo restores the original overage = -3
+
+-- 5. A purchase paid in fine metal --------------
+  PASS  bill amount = 703517.59
+  PASS  fine paid value = 20 g × 7000 = 140000
+  PASS  balance = bill − cash − fine = 553517.59
+  PASS  supplier owes us the fine we gave (100 in − 20 out) = -126.8
+  PASS  loose pool: +100 bought, −20 handed over = 78.252
+  PASS  money khata: creditor up by the unpaid balance only = -839228.65
+  PASS  summary shows the fine still due (100 in − 20 paid) = 80
+  PASS  gold khata shows the fine payment as its own line = 1
+  PASS  edited: balance re-taken = 483517.59
+  PASS  edited: pool re-taken = 68.252
+  PASS  deleted: pool back = -1.748
+  PASS  deleted: khata back = -46.8
+
+-- 6. Silver pieces come out of the silver pool --
+  PASS  silver pool grew = 185
+  PASS  converted as silver = Silver
+  PASS  silver purchase tallies = TALLIED
+  PASS  silver pool: metal changed form, not amount = 0
+  PASS  gold pool untouched by the silver work = -1.748
+  PASS  gold pieces cannot be booked against a silver purchase refused
+
+-- 7. Labels from ALL purchases — oldest invoice first 
+  PASS  four tags made = 4
+  PASS  both invoices reported = 2
+  PASS  no single-invoice tally = null
+  PASS  oldest invoice tallies = TALLIED
+  PASS  oldest got 12 + 8 = 2
+  PASS  newer invoice is over = OVER
+  PASS  newer over by 1 g = -1
+  PASS  the over-labelled first invoice was left alone = 6
+  PASS  every tag carries an invoice = 0
+  PASS  nothing open → refused, not silently untied refused
+
+63 passed, 0 failed

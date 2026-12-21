@@ -1,3 +1,4 @@
+import { PhotoStrip } from '../lib/photo'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { InventoryFilters, Pagination, SavedViews } from '../lib/inventory'
 import { Icon } from '../lib/icons'
@@ -9,6 +10,7 @@ import { fineWeight, netWeight, num, r3 } from '../lib/calc'
 import { dmy, money, toCsv, wt } from '../lib/format'
 import { LABEL_SIZES, labelSheetHtml, type LabelSize } from '../print/barcode'
 import { GridSettingsButton, useGridCols, type GridCol } from '../lib/grid'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
 type Row = {
   id?: number
@@ -79,7 +81,10 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
   // Which purchase invoice the pieces are being made from — optional, but it is
   // what lets the invoice tally its bought weight against the labels made.
   const [fromPurchase, setFromPurchase] = useState<string>(purchaseId ? String(purchaseId) : '')
-  const openPurchases = useAsync(() => window.api.purchase.openForTagging(), [])
+  // Over-labelled invoices come too, so they can show "Over by" and be tallied.
+  const openPurchases = useAsync(() => window.api.purchase.openForTagging({ includeOver: true }), [])
+  // The invoice whose last few grams the owner is about to accept as complete.
+  const [tallyAsk, setTallyAsk] = useState<any>(null)
   // Keep the selected invoice visible even once it is fully labelled and no
   // longer appears in the list of open purchases.
   const selectedPurchase = useAsync(
@@ -96,9 +101,11 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
   // Reprint protection: "Not printed" lists only pieces whose label has never
   // been run, so a batch can be finished without labelling anything twice.
   const [printedFilter, setPrintedFilter] = useState('ALL')
+  const [photoTag, setPhotoTag] = useState<any>(null)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [labelling, setLabelling] = useState<any[] | null>(null)
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
+  const [deleteErrors, setDeleteErrors] = useState<string[]>([])
   // Bullion already in the safe on the day the shop switched over. Tagged pieces
   // have the grid; loose metal had no way in at all until this.
   const [openingMetal, setOpeningMetal] = useState(false)
@@ -131,6 +138,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
       bought_net: sum('bought_net'), tagged_net: sum('tagged_net'), tagged_pieces: sum('tagged_pieces'),
       sold_loose_net: sum('sold_loose_net'), sold_loose_lines: sum('sold_loose_lines'),
       pending_net: sum('pending_net'),
+      last_tagged_date: list.reduce((d: string, p: any) => (p.last_tagged_date > d ? p.last_tagged_date : d), ''),
       // Oldest first — the order the pieces will be booked in.
       invoices: [...list].sort((a: any, b: any) =>
         String(a.invoice_date).localeCompare(String(b.invoice_date)) || a.id - b.id),
@@ -324,6 +332,20 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
     })
   const selectedRows = rowsOut.filter((r: any) => selected.has(r.id))
 
+  /**
+   * Accept (or undo accepting) the small difference left on an invoice — the
+   * 0.480 g of filings that will never become a piece. Bought and labelled
+   * weights stay as they are; the invoice simply stops showing as pending.
+   */
+  const setTallied = async (p: any, tallied: boolean) => {
+    setTallyAsk(null)
+    const ok = await run(
+      () => window.api.purchase.markTallied({ id: p.id, tallied }),
+      tallied ? `${p.invoice_no} marked tallied` : `${p.invoice_no} is open for labelling again`
+    )
+    if (ok !== undefined) { openPurchases.reload(); selectedPurchase.reload() }
+  }
+
   const exportCsv = async () => {
     const rs = selectedRows.length ? selectedRows : (await window.api.tagStock.page({...stockFilters,status:statusFilter,search:q,printed:printedFilter})).rows
     const csv = toCsv(
@@ -339,19 +361,31 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
 
   const bulkDelete = async () => {
     setConfirmBulkDelete(false)
-    let done = 0, failed = 0
+    let done = 0
+    const errors: string[] = []
+    const failedIds = new Set<number>()
     for (const r of selectedRows) {
-      try { await window.api.tagStock.remove({ id: r.id }); done++ } catch { failed++ }
+      try { await window.api.tagStock.remove({ id: r.id }); done++ }
+      catch (e: any) {
+        failedIds.add(r.id)
+        errors.push(`${r.tag}: ${e?.message || 'Could not delete this tag.'}`)
+      }
     }
-    setSelected(new Set())
+    setSelected(failedIds)
+    setDeleteErrors(errors)
     existing.reload()
-    run(async () => true,
-      failed ? `${done} deleted, ${failed} could not be (already sold)` : `${done} tags deleted`)
+    if (done || !errors.length) run(async () => true, `${done} tags deleted`)
   }
 
   return (
     <div>
       {grid.settings}
+      {tallyAsk && (
+        <Confirm title={`Mark ${tallyAsk.invoice_no} tallied?`}
+          message={`The ${tallyAsk.pending_net < 0 ? 'overage' : 'leftover'} of ${wt(Math.abs(tallyAsk.pending_net))} g will be accepted and ${tallyAsk.invoice_no} will leave the to-label list. Bought and labelled weights remain unchanged for audit.`}
+          confirmLabel="Mark tallied" danger={false}
+          onConfirm={() => setTallied(tallyAsk, true)} onCancel={() => setTallyAsk(null)} />
+      )}
       {openingMetal && (
         <OpeningMetalModal onClose={() => setOpeningMetal(false)}
           onSaved={() => { setOpeningMetal(false); loose.reload() }} />
@@ -388,6 +422,16 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                 Prefix {selectedItem.tag_prefix || '—'}
               </span>
             )}
+            {selectedItem && (
+              // When this item's stock was last added, so the owner can see at a
+              // glance whether today's labels are already in.
+              <span className="badge" style={{ marginBottom: 7 }}
+                title="The last day labels were made for this item">
+                {selectedItem.last_tagged_date
+                  ? `Last labelled ${dmy(selectedItem.last_tagged_date)} · ${selectedItem.last_tagged_pieces} pcs · ${wt(selectedItem.last_tagged_net)} g`
+                  : 'Never labelled'}
+              </span>
+            )}
             {mode === 'loose' && (
               <div style={{ minWidth: 320 }}>
                 <Field label="From purchase"
@@ -406,13 +450,24 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                       },
                       ...purchaseOptions.map((p: any) => ({
                         value: String(p.id),
-                        label: `${p.invoice_no} · ${p.party_name || '—'} · ${wt(p.pending_net)} g to label`,
+                        label: `${p.invoice_no} · ${p.party_name || '—'} · ${
+                          p.pending_net < -0.005 ? `Over by ${wt(-p.pending_net)} g`
+                            : Math.abs(p.pending_net) <= 0.005 ? 'Tallied'
+                            : `${wt(p.pending_net)} g to label`}`,
                       })),
                     ]} />
                 </Field>
               </div>
             )}
           </div>
+
+          {mode === 'loose' && purchasePick && (
+            <div className="hint" style={{ margin: '-4px 0 12px' }}>
+              Mixed purchase? Select the actual item above, then enter one row per piece.
+              You can return to the same purchase and select another item until its full
+              weight has been divided and the purchase shows Tallied.
+            </div>
+          )}
 
           {mode === 'loose' && purchasePick && (
             <div className="row wrap" style={{
@@ -422,15 +477,43 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
             }}>
               <Tot label={`${purchasePick.invoice_no} bought (net)`} v={`${wt(purchasePick.bought_net)} g`} />
               <Tot label="Already labelled" v={`${wt(purchasePick.tagged_net)} g · ${purchasePick.tagged_pieces} pcs`} />
+              <Tot label="Last labelled on" v={purchasePick.last_tagged_date ? dmy(purchasePick.last_tagged_date) : 'Not yet'} />
               {purchasePick.sold_loose_net > 0 && (
                 <Tot label="Sold untagged" v={`${wt(purchasePick.sold_loose_net)} g · ${purchasePick.sold_loose_lines} lines`} />
               )}
-              <Tot label="Still to label (net)" v={`${wt(purchasePick.pending_net)} g`} gold />
+              <Tot label={purchasePick.pending_net < -0.005 ? 'Over the purchase (net)' : 'Still to label (net)'}
+                v={`${wt(Math.abs(purchasePick.pending_net))} g`} gold />
               <Tot label="These pieces (net)" v={`${wt(totals.net)} g`} />
               <Tot label={totals.net > purchasePick.pending_net + 0.005 ? 'Over by' : 'Left after'}
                 v={`${wt(Math.abs(purchasePick.pending_net - totals.net))} g`} />
               {Math.abs(purchasePick.pending_net - totals.net) <= 0.005 && totals.net > 0 && (
                 <span className="badge badge-ok" style={{ alignSelf: 'center' }}>Will tally</span>
+              )}
+              {purchasePick.id !== 'ALL' && purchasePick.pending_net < -0.005 && (
+                <span className="badge badge-danger" style={{ alignSelf: 'center' }}>
+                  Over by {wt(-purchasePick.pending_net)} g
+                </span>
+              )}
+              {purchasePick.id !== 'ALL' && Math.abs(purchasePick.pending_net) <= 0.005
+                && purchasePick.bought_net > 0 && (
+                <span className="badge badge-ok" style={{ alignSelf: 'center' }}>
+                  Tallied{Math.abs(num(purchasePick.tally_adjustment_net)) > 0.0005
+                    ? ` · ${wt(Math.abs(purchasePick.tally_adjustment_net))} g accepted` : ''}
+                </span>
+              )}
+              {purchasePick.id !== 'ALL' && Math.abs(purchasePick.pending_net) > 0.005 && (
+                <button className="btn btn-sm" style={{ alignSelf: 'center' }}
+                  title="Accept this final difference as complete — the invoice leaves the to-label list"
+                  onClick={() => setTallyAsk(purchasePick)}>
+                  <Icon.check /> Mark tallied
+                </button>
+              )}
+              {purchasePick.id !== 'ALL' && Math.abs(num(purchasePick.tally_adjustment_net)) > 0.0005 && (
+                <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'center' }}
+                  title="Remove the accepted difference and show the real remaining weight again"
+                  onClick={() => setTallied(purchasePick, false)}>
+                  Undo tally
+                </button>
               )}
               {purchasePick.metal !== metal && selectedItem && (
                 <span className="badge badge-danger" style={{ alignSelf: 'center' }}>
@@ -444,7 +527,11 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                   {purchasePick.invoices.length ? purchasePick.invoices.map((p: any, i: number) => (
                     <span key={p.id}>
                       {i + 1}. <b>{p.invoice_no}</b> · {p.party_name || '—'} · {dmy(p.invoice_date)} ·{' '}
-                      <b>{wt(p.pending_net)} g</b> to label
+                      <b>{wt(p.pending_net)} g</b> to label{' '}
+                      <button className="btn btn-ghost btn-sm" title={`Accept ${p.invoice_no} as complete`}
+                        onClick={() => setTallyAsk(p)}>
+                        <Icon.check /> Tally
+                      </button>
                     </span>
                   )) : <span>No {metal.toLowerCase()} purchase has metal waiting for a label.</span>}
                 </div>
@@ -573,12 +660,26 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                         <td style={{ paddingLeft: 8, color: 'var(--text-3)', fontSize: 12 }}>{i + 1}</td>
                         {cols.map((c) => (
                           <td key={c.key}>
-                            <input className="right" inputMode="decimal" value={(r as any)[c.key] ?? ''}
-                              onChange={(e) => {
-                                const t = e.target.value
-                                if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
-                                setCell(i, c.key as keyof Row, t)
-                              }} />
+                            {c.key === 'gross_wt' ? (
+                              <div className="row" style={{ gap: 2 }}>
+                                <input className="right" inputMode="decimal" value={(r as any)[c.key] ?? ''}
+                                  style={{ minWidth: 72, flex: 1 }}
+                                  {...scaleWeightProps((g) => setCell(i, 'gross_wt', String(g)))}
+                                  onChange={(e) => {
+                                    const t = e.target.value
+                                    if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
+                                    setCell(i, c.key as keyof Row, t)
+                                  }} />
+                                <ScaleButton compact onWeight={(g) => setCell(i, 'gross_wt', String(g))} />
+                              </div>
+                            ) : (
+                              <input className="right" inputMode="decimal" value={(r as any)[c.key] ?? ''}
+                                onChange={(e) => {
+                                  const t = e.target.value
+                                  if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
+                                  setCell(i, c.key as keyof Row, t)
+                                }} />
+                            )}
                           </td>
                         ))}
                         <td><input className="right" readOnly value={r.net_wt ? wt(r.net_wt) : ''} /></td>
@@ -689,7 +790,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                         <input type="checkbox" checked={selected.has(r.id)}
                           onChange={() => toggleOne(r.id)} style={{ accentColor: 'var(--gold)' }} />
                       </td>
-                      <td className="mono strong">{r.tag}</td>
+                      <td className="mono strong"><button className="btn btn-sm" onClick={() => setPhotoTag(r)}>{r.tag}</button></td>
                       <td>{r.item_name}</td>
                       <td>{r.group_name || '—'}</td>
                       <td className="r num">{wt(r.gross_wt)}</td>
@@ -729,6 +830,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
         </div>
       </div>
 
+      {photoTag && <Modal title={`Tag ${photoTag.tag} photos`} onClose={() => setPhotoTag(null)}><PhotoStrip ownerType="tag" ownerId={photoTag.id} /></Modal>}
       {importing && (
         <ImportCsv defaults={defaults} onClose={() => setImporting(false)}
           onImport={(parsed) => {
@@ -746,6 +848,13 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
           onPrinted={() => { setSelected(new Set()); existing.reload() }} />
       )}
 
+      {deleteErrors.length > 0 && (
+        <Modal title="Tags could not be deleted" onClose={() => setDeleteErrors([])}
+          footer={<button className="btn" onClick={() => setDeleteErrors([])}>Close</button>}>
+          <p>These tags were not deleted. The reason for each is shown below.</p>
+          <ul>{deleteErrors.map((error, i) => <li key={i}>{error}</li>)}</ul>
+        </Modal>
+      )}
       {confirmBulkDelete && (
         <Confirm title={`Delete ${selected.size} tags?`}
           message="Only tags still in stock can be deleted. Any that have been sold or melted will be skipped."
@@ -1019,9 +1128,51 @@ function OpeningMetalModal({ onClose, onSaved }: { onClose: () => void; onSaved:
 
 /* ───────────────────────────── label printing ───────────────────────────── */
 
-export function PrintLabels({ tags, onClose, onPrinted }: {
+type PrintLabelsProps = {
   tags: any[]; onClose: () => void; onPrinted: () => void
-}) {
+}
+
+export function PrintLabels(props: PrintLabelsProps) {
+  const settings = useAsync(() => window.api.settings.all(), [])
+  if (!settings.data) return <Modal title="Print labels" onClose={props.onClose}>
+    {settings.error ? <p>{settings.error}</p> : <Loading rows={2} />}
+  </Modal>
+  if (settings.data.tag_print_mode === 'tspl') {
+    return <DirectPrintLabels {...props} printer={settings.data.tspl_printer} />
+  }
+  return <DriverPrintLabels {...props} />
+}
+
+function DirectPrintLabels({ tags, onClose, onPrinted, printer }: PrintLabelsProps & { printer?: string }) {
+  const [copies, setCopies] = useState('1')
+  const [busy, setBusy] = useState(false)
+  const run = useAction()
+  const count = Number(copies)
+  const print = async () => {
+    setBusy(true)
+    try {
+      const result = await run(() => window.api.rawPrint.tags({
+        tagIds: tags.map(t => t.id), copies: count,
+      }), 'Labels sent to the printer')
+      if (result) {
+        onPrinted()
+        onClose()
+      }
+    } finally { setBusy(false) }
+  }
+  return <Modal title="Print labels" onClose={busy ? () => {} : onClose} footer={<>
+    <span className="spacer" />
+    <button className="btn" disabled={busy} onClick={onClose}>Cancel</button>
+    <button className="btn btn-primary" disabled={busy || !printer || !Number.isInteger(count) || count < 1 || count > 100}
+      onClick={print}><Icon.print /> Print</button>
+  </>}>
+    <p>{printer ? `${tags.length} tags will print directly to ${printer}.` : 'Ask the owner to select a tag printer in Settings.'}</p>
+    <Field label="Copies each"><Input type="number" min={1} max={100} value={copies}
+      onChange={e => setCopies(e.target.value)} /></Field>
+  </Modal>
+}
+
+function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
   const company = useAsync(() => window.api.company.read(), [])
   const [size, setSize] = useState<LabelSize>('tsc-100x15')
   const [copies, setCopies] = useState(1)

@@ -1,0 +1,196 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+-- 1. An item stocked by weight, not by tag ------
+  PASS  mani is loose = LOOSE_WT
+  PASS  payal stays tagged = TAG
+  PASS  only the loose item is listed = 1
+  PASS  it starts empty = 0
+
+-- 2. Opening weight -----------------------------
+  PASS  opening on hand = 40
+  PASS  corrected opening replaces the first = 25
+  PASS  opening on a tagged item refused
+
+-- 3. Buying a lot by weight ---------------------
+  PASS  lot added to the item = 125
+  PASS  in-weight so far = 125
+  PASS  gold stock untouched by beads = 0
+
+-- 4. Selling ten grams out of the lot -----------
+  PASS  ten grams gone = 115
+  PASS  out-weight recorded = 10
+  PASS  sold report includes partial loose sale = 10
+  PASS  paged sold report includes loose sale = 10
+  PASS  grouped export includes loose sale = 1
+  PASS  sold search excludes other items = 0
+  PASS  piece filters exclude loose rows = 0
+  PASS  line priced in rupees = 600
+  PASS  line read back as loose = 1
+  PASS  the movement is on the ledger = 1
+
+-- 5. The lot cannot be oversold -----------------
+  PASS  billing more than is on hand refused
+  PASS  balance unchanged after the refusal = 115
+
+-- 6. Deleting the bill puts the weight back -----
+  PASS  ten grams returned = 125
+  PASS  deleted sale disappears from sold report = 0
+
+-- 7. On a weight-wise bill beads are still paid for in rupees 
+  PASS  only the gold settles in fine weight = 9.16
+  PASS  one metal row, beads excluded = 1
+  PASS  goods = settled metal + the beads in rupees = 55560
+  PASS  mani still left the lot = 115
+
+-- 8. A loose item in use cannot be deleted ------
+  PASS  deleting an item with movements refused
+  PASS  mani is blocked = true
+  PASS  names every bill holding its weight = true
+  PASS  names the ledger entry it can clear itself = true
+  PASS  does not repeat one bill twice = 1
+  PASS  a tagged item with pieces is blocked too = true
+  PASS  the purchase invoice is named = true
+  PASS  and named once = 1
+
+-- 9. Physical count adjustment ------------------
+  PASS  shortage booked = 113
+  PASS  adjustment is its own movement = ADJUST
+  PASS  running balance on the ledger = 113
+
+-- 10. A loose item cannot be tagged or sent out past its lot 
+  PASS  tagging a loose item refused
+  PASS  lot untouched by the refused tag = 113
+  PASS  purchase sending out more than is on hand refused
+  PASS  lot never goes below zero = 113
+
+-- 11. A tag left on a loose item by an older build is folded into its lot 
+  PASS  before: lot is below zero = -3.25
+  PASS  after reopen: lot holds the tag less the sale = 73.07
+  PASS  the tag is gone from stock = 0
+  PASS  its gold inflow is taken back = 0
+  PASS  folding again changes nothing = 73.07
+
+-- 12. Taking weight back off a lot cannot leave it owing 
+  PASS  dori on hand = 10
+  PASS  cutting the purchase below what has been sold refused
+  PASS  lot unchanged by the refused edit = 10
+  PASS  deleting the purchase once its beads are sold refused
+  PASS  lot unchanged by the refused delete = 10
+  PASS  a smaller cut is allowed = 5
+  PASS  returned beads back in the lot = 15
+  PASS  and sold again = 0
+  PASS  undoing the return once those beads are resold refused
+  PASS  lot never goes below zero = 0
+  PASS  fully depleted lot stays in sold report = 55
+  PASS  sold report shows customer returns = 10
+  PASS  sold report nets returns from sales = 45
+  PASS  physical correction is not a sale = 10
+  PASS  in stock view has no sold movements = 0
+
+-- 13. A hand-typed ledger entry can be cleared --
+  PASS  the opening is offered for clearing = 1
+  PASS  lot back to nothing = 0
+  PASS  nothing left in the way = false
+  PASS  and the item is deleted = false
+  PASS  a correction is a clearable entry = 1
+  PASS  the correction is out, the opening stands = 40
+  PASS  a bill row is not offered for clearing = 0
+  PASS  clearing a bill row by hand refused
+  PASS  and mani's lot is untouched = 113
+  PASS  clearing an opening whose grams are already sold refused
+  PASS  lot still stands = 10
+  PASS  still blocked by its bill = true
+
+-- 14. Shared stock filters include matching loose lots 
+  PASS  IN_STOCK/export metal includes lots = true
+  PASS  IN_STOCK/export other metal excludes lots = 0
+  PASS  IN_STOCK/export item selection = 1
+  PASS  IN_STOCK/export tagged item excludes lots = 0
+  PASS  IN_STOCK/export type selection = true
+  PASS  IN_STOCK/export group selection = true
+  PASS  IN_STOCK/export combined mismatch = 0
+  PASS  IN_STOCK/export group search = true
+  PASS  IN_STOCK/export search literal wildcard = 0
+  PASS  IN_STOCK/export inclusive weight bounds = 1
+  PASS  IN_STOCK/export weight excludes outside bounds = 0
+  PASS  IN_STOCK/export shared filter has no exclusion notice = false
+  PASS  IN_STOCK/export piece filter explains exclusion = true
+  PASS  IN_STOCK/export purchase filter cannot show unrelated lots = 0
+  PASS  IN_STOCK/export totals follow filter = 113
+  PASS  IN_STOCK/1 metal includes lots = true
+  PASS  IN_STOCK/1 other metal excludes lots = 0
+  PASS  IN_STOCK/1 item selection = 1
+  PASS  IN_STOCK/1 tagged item excludes lots = 0
+  PASS  IN_STOCK/1 type selection = true
+  PASS  IN_STOCK/1 group selection = true
+  PASS  IN_STOCK/1 combined mismatch = 0
+  PASS  IN_STOCK/1 group search = true
+  PASS  IN_STOCK/1 search literal wildcard = 0
+  PASS  IN_STOCK/1 inclusive weight bounds = 1
+  PASS  IN_STOCK/1 weight excludes outside bounds = 0
+  PASS  IN_STOCK/1 shared filter has no exclusion notice = false
+  PASS  IN_STOCK/1 piece filter explains exclusion = true
+  PASS  IN_STOCK/1 purchase filter cannot show unrelated lots = 0
+  PASS  IN_STOCK/1 totals follow filter = 113
+  PASS  ALL/export metal includes lots = true
+  PASS  ALL/export other metal excludes lots = 0
+  PASS  ALL/export item selection = 1
+  PASS  ALL/export tagged item excludes lots = 0
+  PASS  ALL/export type selection = true
+  PASS  ALL/export group selection = true
+  PASS  ALL/export combined mismatch = 0
+  PASS  ALL/export group search = true
+  PASS  ALL/export search literal wildcard = 0
+  PASS  ALL/export inclusive weight bounds = 1
+  PASS  ALL/export weight excludes outside bounds = 0
+  PASS  ALL/export shared filter has no exclusion notice = false
+  PASS  ALL/export piece filter explains exclusion = true
+  PASS  ALL/export purchase filter cannot show unrelated lots = 0
+  PASS  ALL/export totals follow filter = 113
+  PASS  ALL/1 metal includes lots = true
+  PASS  ALL/1 other metal excludes lots = 0
+  PASS  ALL/1 item selection = 1
+  PASS  ALL/1 tagged item excludes lots = 0
+  PASS  ALL/1 type selection = true
+  PASS  ALL/1 group selection = true
+  PASS  ALL/1 combined mismatch = 0
+  PASS  ALL/1 group search = true
+  PASS  ALL/1 search literal wildcard = 0
+  PASS  ALL/1 inclusive weight bounds = 1
+  PASS  ALL/1 weight excludes outside bounds = 0
+  PASS  ALL/1 shared filter has no exclusion notice = false
+  PASS  ALL/1 piece filter explains exclusion = true
+  PASS  ALL/1 purchase filter cannot show unrelated lots = 0
+  PASS  ALL/1 totals follow filter = 113
+  PASS  SOLD/export metal includes lots = true
+  PASS  SOLD/export other metal excludes lots = 0
+  PASS  SOLD/export item selection = 1
+  PASS  SOLD/export tagged item excludes lots = 0
+  PASS  SOLD/export type selection = true
+  PASS  SOLD/export group selection = true
+  PASS  SOLD/export combined mismatch = 0
+  PASS  SOLD/export group search = true
+  PASS  SOLD/export search literal wildcard = 0
+  PASS  SOLD/export inclusive weight bounds = 1
+  PASS  SOLD/export weight excludes outside bounds = 0
+  PASS  SOLD/export shared filter has no exclusion notice = false
+  PASS  SOLD/export piece filter explains exclusion = true
+  PASS  SOLD/export purchase filter cannot show unrelated lots = 0
+  PASS  SOLD/1 metal includes lots = true
+  PASS  SOLD/1 other metal excludes lots = 0
+  PASS  SOLD/1 item selection = 1
+  PASS  SOLD/1 tagged item excludes lots = 0
+  PASS  SOLD/1 type selection = true
+  PASS  SOLD/1 group selection = true
+  PASS  SOLD/1 combined mismatch = 0
+  PASS  SOLD/1 group search = true
+  PASS  SOLD/1 search literal wildcard = 0
+  PASS  SOLD/1 inclusive weight bounds = 1
+  PASS  SOLD/1 weight excludes outside bounds = 0
+  PASS  SOLD/1 shared filter has no exclusion notice = false
+  PASS  SOLD/1 piece filter explains exclusion = true
+  PASS  SOLD/1 purchase filter cannot show unrelated lots = 0
+
+163 passed, 0 failed

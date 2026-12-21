@@ -21,7 +21,11 @@ app.whenReady().then(async () => {
       })
   ipcMain.handle('app:info', () => ({ version: '1.0.0', dataDir: '' }))
   ipcMain.handle('print:html', () => ({ ok: true }))
-  for (const c of ['send:whatsapp', 'send:sms', 'send:email']) ipcMain.handle(c, () => ({ ok: true }))
+  for (const c of ['send:whatsapp', 'send:whatsappFile', 'send:sms', 'send:email']) {
+    ipcMain.handle(c, () => ({ ok: true }))
+  }
+  ipcMain.handle('print:pdfFile', () => ({ ok: true, filePath: 'C:\\Temp\\bill.pdf' }))
+  ipcMain.handle('file:reveal', () => ({ ok: true }))
 
   const w = new BrowserWindow({ show: true, width: 1600, height: 1020,
     webPreferences: { preload: path.join(__dirname, '..', 'electron', 'preload.cjs'),

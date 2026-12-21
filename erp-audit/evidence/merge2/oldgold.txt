@@ -1,0 +1,81 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. A walk-in sells a broken chain, paid in full in cash 
+  PASS  bill number from the O series = O1
+  PASS  old gold value = 8 g fine × 5000 = 40000
+  PASS  paid in full when nothing was typed = 40000
+  PASS  no balance = 0
+  PASS  one line stored = 1
+  PASS  line fine weight = 8
+  PASS  cash paid out = 40000
+  PASS  cash closes 40,000 lower = -40000
+  PASS  URD gold in the safe = 8
+
+── 2. A customer sells two pieces, part paid by UPI, rest on khata 
+  PASS  second bill number = O2
+  PASS  old gold value = 70376.8
+  PASS  payable after deduction = 69876.8
+  PASS  balance owed to customer = 39876.8
+  PASS  marked as credit = 1
+  PASS  customer khata is in credit (shop owes) = -39876.8
+  PASS  customer handed us metal = -13.534
+  PASS  UPI went out of the bank = 30000
+  PASS  URD gold in the safe now = 21.534
+  PASS  khata credit leg = 69876.8
+  PASS  khata debit leg (paid) = 30000
+
+── 3. Guard rails ────────────────────────────────
+  PASS  refuses an empty bill = true
+  PASS  refuses overpaying = true
+  PASS  refuses a balance with no customer = true
+  PASS  nothing extra was booked = 2
+
+── 4. Old gold on a sale bill sits in the same report 
+  PASS  report has all four lines = 4
+  PASS  three bills = 3
+  PASS  fine taken in = 23.034
+  PASS  old gold total (₹) = 117876.8
+  PASS  sale-bill slice = 1.5
+  PASS  old-gold-bill slice = 21.534
+  PASS  URD gold in safe on the report = 23.034
+  PASS  average rate per fine gram = 5117.51
+  PASS  search narrows to the customer = 3
+
+── 5. Day book and P&L count it ──────────────────
+  PASS  day book: paid on old gold bills = 70000
+  PASS  day book: still owed = 39876.8
+  PASS  day book: URD stock closing = 21.534
+  PASS  P&L old gold = both bills + the sale-bill exchange = 117376.8
+  PASS  trial balance still foots = true
+
+── 6. Edit and delete reverse cleanly ────────────
+  PASS  after paying in full only the sale is left on the khata = 18250
+  PASS  still 21.534 g URD from the two bills (plus 1.5 from the sale) = 23.034
+  PASS  bill number kept on edit = O2
+  PASS  deleted bill gone = null
+  PASS  its metal left the safe = 15.034
+  PASS  its cash came back = 0
+  PASS  no orphan lines = 3
+
+── 7. Agreed amounts without purity or rate ──────
+  PASS  agreed total overrides calculated ring price = 50000.25
+  PASS  blank row excluded = 2
+  PASS  item name retained = Broken chain
+  PASS  entered price retained = 42000.25
+  PASS  unknown purity does not invent fine gold = 0
+  PASS  known purity still tracks fine gold = 1.5
+  PASS  partial payment leaves agreed balance = 40000.25
+  PASS  print carries agreed price = 42000.25
+  PASS  report includes both agreed items = 2
+  PASS  report records physical weight = 12
+  PASS  reopening and saving preserves total = 50000.25
+  PASS  editing replaces agreed amounts = 2000
+  PASS  incomplete or invalid agreed item rejected = true
+  PASS  incomplete or invalid agreed item rejected = true
+  PASS  incomplete or invalid agreed item rejected = true
+  PASS  incomplete or invalid agreed item rejected = true
+  PASS  direct bill deletion reverses stock = 15.034
+
+62 passed, 0 failed

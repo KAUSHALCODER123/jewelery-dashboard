@@ -1,26 +1,48 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { Icon } from '../lib/icons'
-import { CountUp, Empty, Loading, useAsync } from '../lib/ui'
+import { CountUp, Empty, Loading, useAction } from '../lib/ui'
 import { dmy, money, wt } from '../lib/format'
+import { getBackupHealth } from '../lib/backupHealth'
 
 /**
  * T09 — Owner's daily dashboard: corrected tagged stock by metal,
  * loose pools separate, today's money breakdown, alerts with real routes.
  */
 export default function DashboardV2({ go }: { go: (n: string, p?: any) => void }) {
+  const run = useAction()
   const [d, setD] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  const [followUpCount, setFollowUpCount] = useState<number | null>(null)
+  const [canBackup, setCanBackup] = useState(false)
+  const [backupStatus, setBackupStatus] = useState<any>(null)
+
+  const loadBackup = useCallback(async () => {
+    try {
+      const s = await window.api.backup?.status?.()
+      if (s) setBackupStatus(s)
+    } catch {}
+  }, [])
 
   useEffect(() => {
     let alive = true
     window.api.reports.dashboardV2().then((res: any) => {
       if (alive) { setD(res); setLoading(false) }
     }).catch(() => { if (alive) setLoading(false) })
+    window.api.followups?.summary?.().then((s: any) => {
+      if (alive && s && typeof s.today === 'number') setFollowUpCount(s.today)
+    }).catch(() => {})
+    window.api.auth?.permissions?.().then((p: any) => {
+      if (alive && p?.restore_backup) {
+        setCanBackup(true)
+        loadBackup()
+      }
+    }).catch(() => {})
     return () => { alive = false }
-  }, [])
+  }, [loadBackup])
 
   if (loading) return <Loading rows={6} />
   if (!d) return <Empty title="Nothing to show yet" />
+  const backupHealth = canBackup ? getBackupHealth(backupStatus) : null
 
   const tiles = [
     {
@@ -196,7 +218,42 @@ export default function DashboardV2({ go }: { go: (n: string, p?: any) => void }
         <button className="btn" onClick={() => go('closing')}>
           <Icon.chart /> Daily Closing
         </button>
+        <button className="btn" onClick={() => go('followups')}>
+          <Icon.whatsapp /> Follow-ups today: {followUpCount ?? 0}
+        </button>
       </div>
+
+      {backupHealth && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div className="card-head">
+            <span className="card-title">Backup Health</span>
+            <span className={`badge ${backupHealth.badgeClass}`}>{backupHealth.state}</span>
+            <span className="spacer" />
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={async () => {
+                await run(async () => {
+                  const res = await window.api.backup.create()
+                  if (!res?.ok && !res?.canceled) throw new Error(res?.error || 'Backup failed')
+                  return res
+                }, 'Backup saved')
+                loadBackup()
+              }}
+            >
+              <Icon.download width={14} height={14} /> Back up now
+            </button>
+          </div>
+          <div className="card-body">
+            <div className="row wrap" style={{ gap: 20 }}>
+              <span className="small">Last local backup: <strong>{backupHealth.localText}</strong></span>
+              <span className="small">Last Drive upload: <strong>{backupHealth.driveText}</strong></span>
+              {backupHealth.errorText && (
+                <span className="small" style={{ color: 'var(--danger)' }}>Error: {backupHealth.errorText}</span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Recent Bills */}
       <div className="card">

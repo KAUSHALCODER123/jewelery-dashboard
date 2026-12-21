@@ -1,0 +1,56 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── A. Selling the same piece twice ─────────────────────────
+   ok   piece is sold  =  SOLD
+   ok   cannot sell an already-sold piece  =  blocked
+
+── B. Refining a piece that is already sold ────────────────
+   ok   cannot melt a sold piece  =  blocked
+
+── C. Editing a bill to drop a line frees the piece ────────
+   ok   both pieces sold  =  SOLD
+   ok   dropped line returns to stock  =  IN_STOCK
+   ok   kept line stays sold  =  SOLD
+
+── D. Deleting a refining entry restores the melted piece ──
+   ok   piece melted  =  MELTED
+   ok   piece restored after delete  =  IN_STOCK
+
+── E. Quantity-wise item (coins, no weight) ────────────────
+   ok   qty-priced line (5 x 7000)  =  35000
+
+── F. Negative and nonsense input ──────────────────────────
+   ok   negative weight does not produce a negative bill  =  true
+
+── G. Party opening balance edited after transactions ──────
+   ok   balance shifts by the opening delta  =  62367
+
+── H. Gold scheme edge cases ───────────────────────────────
+   ok   month-end date clamps to short months  =  2026-02-28
+   ok   cannot collect the shop-benefit row  =  blocked
+
+── I. Order without a customer ─────────────────────────────
+   ok   order needs a customer  =  blocked
+
+── L. Re-saving a document must not change its totals ──────
+   ok   purchase return amount stable on re-save  =  570000
+   ok   purchase bill amount stable on re-save  =  -17638.19
+   ok   supplier gold khata stable on re-save  =  2.925
+   ok   sale total stable on re-save  =  36050
+   ok   sale urd amount stable on re-save  =  0
+
+── J. Ledger stays balanced after all of the above ─────────
+   ok   ledger matches balance for party 1  =  62367
+   ok   ledger matches balance for party 2  =  115828.65
+   ok   ledger matches balance for party 3  =  -2400
+   ok   ledger matches balance for party 4  =  36050
+
+── K. Stock report never goes negative ─────────────────────
+   ok   closing gold stock is non-negative  =  true
+   ok   no negative fine weights in stock  =  true
+
+================================================================
+  25 passed, 0 bugs
+================================================================

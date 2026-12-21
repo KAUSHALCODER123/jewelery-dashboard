@@ -58,6 +58,47 @@ export function saleLine(line: any, opts?: { direct: boolean; gstPct: number }) 
   return { ...line, net_wt: r3(net), total_amount, mkg_amount, stone_amount, diamond_amount, item_total }
 }
 
+/**
+ * Split one negotiated, GST-inclusive items total across the invoice lines.
+ *
+ * Direct-amount bills still need a value on every line: returns, reports and
+ * printed invoices all depend on those line values. Prefer each line's normal
+ * calculated selling value as the ratio; if that is incomplete, fall back to
+ * net weight, quantity, then an equal split. The last line receives the paisa
+ * rounding remainder so the allocations always add up to the typed total.
+ */
+export function allocateDirectTotal(items: any[], total: any) {
+  if (!items.length) return []
+  const target = r2(nn(total))
+  const normal = items.map((l) => nn(saleLine(l).item_total))
+  const weights = items.map((l) => nn(
+    l.net_wt != null && l.net_wt !== '' ? l.net_wt : netWeight(l)
+  ))
+  const quantities = items.map((l) => nn(l.qty))
+  const basis = normal.every((v) => v > 0)
+    ? normal
+    : weights.every((v) => v > 0)
+      ? weights
+      : quantities.every((v) => v > 0)
+        ? quantities
+        : items.map(() => 1)
+  const basisTotal = basis.reduce((s, v) => s + v, 0)
+  const targetPaise = Math.round(target * 100)
+  if (targetPaise < items.length) {
+    throw new Error('The items total must allow at least ₹0.01 for every item')
+  }
+  // Reserve one paisa per line, then use largest remainders to distribute the
+  // rest proportionally. This avoids a very light piece rounding down to zero.
+  const remaining = targetPaise - items.length
+  const raw = basis.map((v) => remaining * v / basisTotal)
+  const paise = raw.map((v) => 1 + Math.floor(v))
+  let leftover = targetPaise - paise.reduce((s, v) => s + v, 0)
+  const order = raw.map((v, i) => ({ i, fraction: v - Math.floor(v) }))
+    .sort((a, b) => b.fraction - a.fraction || a.i - b.i)
+  for (let i = 0; i < leftover; i++) paise[order[i].i] += 1
+  return items.map((line, i) => ({ ...line, entered_amount: paise[i] / 100 }))
+}
+
 export function urdLine(line: any) {
   const net = line.net_wt != null && line.net_wt !== '' ? nn(line.net_wt) : netWeight(line)
   const final_wt = fineWeight(net, line.purity)
@@ -312,8 +353,13 @@ export function orderTotals(head: any, items: any[], urds?: any[]) {
  */
 export function urdTotals(head: any, urds: any[]) {
   const lines = (urds || [])
-    .map(urdLine)
-    .filter((l) => num(l.final_wt) > 0 || num(l.amount) > 0)
+    .map((line) => {
+      const l = urdLine(line)
+      const entered_amount = line.entered_amount == null || line.entered_amount === ''
+        ? null : r2(nn(line.entered_amount))
+      return { ...l, entered_amount, amount: entered_amount ?? l.amount }
+    })
+    .filter((l) => num(l.gross_wt) > 0 || num(l.net_wt) > 0 || l.entered_amount != null || num(l.amount) > 0)
   const purchase_amount = r2(lines.reduce((s, l) => s + num(l.amount), 0))
   const discount = r2(nn(head?.discount))
   const other_amount = r2(num(head?.other_amount))
@@ -383,4 +429,3 @@ export function purchaseTotals(head: any, items: any[]) {
     },
   }
 }
-

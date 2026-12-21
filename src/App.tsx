@@ -1,11 +1,12 @@
+import { RateStrip } from './lib/RateStrip'
 import { useListNavigation } from './lib/listNavigation'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon, Logo } from './lib/icons'
+import { ScaleProvider } from './lib/scale'
 import { useAsync } from './lib/ui'
 import { dmy, todayISO } from './lib/format'
 
 import Dashboard from './pages/Dashboard'
-import DashboardV2 from './pages/DashboardV2'
 import Items from './pages/Items'
 import TagStock from './pages/TagStock'
 import Parties from './pages/Parties'
@@ -31,6 +32,7 @@ import MisReports from './pages/MisReports'
 import Branches from './pages/Branches'
 import Changeover from './pages/Changeover'
 import Settings from './pages/Settings'
+import SendOffer from './pages/SendOffer'
 import Login from './pages/Login'
 import Schemes from './pages/Schemes'
 import Repairs from './pages/Repairs'
@@ -38,6 +40,10 @@ import ReservationsMemos from './pages/ReservationsMemos'
 import Hallmarking from './pages/Hallmarking'
 import CustomerSummary from './pages/CustomerSummary'
 import Catalogue from './pages/Catalogue'
+import GoldLoans from './pages/GoldLoans'
+import StaffPayroll from './pages/StaffPayroll'
+import FollowUps from './pages/FollowUps'
+import ActivityLog from './pages/ActivityLog'
 
 export type Route = { name: string; params?: any }
 
@@ -46,6 +52,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
     group: 'Overview',
     items: [
       { key: 'dashboard', label: 'Dashboard', icon: Icon.dashboard },
+      { key: 'followups', label: 'Follow-ups', icon: Icon.whatsapp },
       { key: 'closing', label: 'Daily Closing', icon: Icon.chart },
     ],
   },
@@ -61,6 +68,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
       { key: 'orders', label: 'Orders', icon: Icon.order, kbd: 'F5' },
       { key: 'refining', label: 'Refining', icon: Icon.refine, kbd: 'F9' },
       { key: 'schemes', label: 'Gold Scheme', icon: Icon.gem },
+      { key: 'gold-loans', label: 'Gold Loans', icon: Icon.balance },
     ],
   },
   {
@@ -80,7 +88,9 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
       { key: 'items', label: 'Item Creation', icon: Icon.item, kbd: 'F6' },
       { key: 'tags', label: 'Tag & Barcode', icon: Icon.tag, kbd: 'F7' },
       { key: 'customers', label: 'Customers', icon: Icon.users, kbd: 'F8' },
+      { key: 'send-offer', label: 'Send Offer', icon: Icon.users },
       { key: 'suppliers', label: 'Suppliers', icon: Icon.users },
+      { key: 'staff', label: 'Staff & Payroll', icon: Icon.users },
     ],
   },
   {
@@ -92,8 +102,10 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
       { key: 'outstanding', label: 'Outstanding', icon: Icon.users },
       { key: 'books', label: 'Accounting Books', icon: Icon.balance },
       { key: 'registers', label: 'Cash Book & Registers', icon: Icon.book },
+      { key: 'sales-register', label: 'Sales Register', icon: Icon.book },
       { key: 'gst', label: 'GST Reports', icon: Icon.receipt },
       { key: 'mis', label: 'MIS & Scheme Reports', icon: Icon.report },
+      { key: 'activity', label: 'Activity History', icon: Icon.history },
       { key: 'branches', label: 'Branches & Transfer', icon: Icon.stock },
       { key: 'changeover', label: 'Changeover Check', icon: Icon.check },
     ],
@@ -106,6 +118,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
 
 const TITLES: Record<string, { title: string; sub?: string }> = {
   dashboard: { title: 'Dashboard' },
+  followups: { title: 'Follow-ups', sub: 'Dues, birthdays, anniversaries, schemes, orders, repairs & approval memos' },
   closing: { title: 'Daily Closing', sub: 'Cash count, settlement matching, day lock' },
   'sales.new': { title: 'Sales Invoice', sub: 'Create a new bill' },
   sales: { title: 'Sales Register' },
@@ -116,21 +129,26 @@ const TITLES: Record<string, { title: string; sub?: string }> = {
   orders: { title: 'Order Booking', sub: 'Karagir orders' },
   refining: { title: 'Refining', sub: 'Metal sent out and received back' },
   schemes: { title: 'Gold Saving Scheme', sub: 'Monthly savings plans' },
+  'gold-loans': { title: 'Gold Loans', sub: 'Pledge gold, disburse funds, track interest and repayments' },
+  staff: { title: 'Staff & Payroll', sub: 'Attendance, monthly salary and employee records' },
   stockcheck: { title: 'Stock Verification', sub: 'Scan every piece — red is missing' },
   items: { title: 'Item Creation', sub: 'Item master' },
   tags: { title: 'Tag & Barcode', sub: 'Tagged stock entry' },
   customers: { title: 'Customers', sub: 'CRM' },
+  'send-offer': { title: 'Send Offer' },
   suppliers: { title: 'Suppliers' },
   stock: { title: 'Stock Report' },
   daybook: { title: 'Day Book' },
   ledger: { title: 'Ledger / Khata' },
   outstanding: { title: 'Outstanding', sub: 'Debtors & creditors — money and by weight' },
   books: { title: 'Accounting Books', sub: 'Trial Balance · P&L · Balance Sheet' },
+  'sales-register': { title: 'Sales Register' },
   registers: { title: 'Cash Book & Registers', sub: 'Cash/Bank Book · Journal · Sales & Purchase books' },
   gst: { title: 'GST Reports', sub: 'GSTR-1 · GSTR-2 · GSTR-3B · HSN · TCS/TDS' },
   changeover: { title: 'Changeover Check', sub: 'Your old books against this one — run both before you switch' },
   branches: { title: 'Branches & Transfer', sub: 'Where the stock is, and moving it between shops' },
   mis: { title: 'MIS & Scheme Reports', sub: 'Non-moving · quiet customers · top sellers · purity profit · gold scheme' },
+  activity: { title: 'Activity History', sub: 'Read-only audit log of edits, deletes, overrides and logins' },
   repairs: { title: 'Repairs', sub: 'Customer articles — intake, assess, assign, deliver' },
   reservations: { title: 'Reservations & Memos', sub: 'Customer holds, approval stock, supplier memo' },
   hallmarking: { title: 'Hallmarking', sub: 'Batch dispatch, receive, HUID, compliance' },
@@ -143,6 +161,8 @@ export default function App() {
   useListNavigation()
   const [user, setUser] = useState<any>(null)
   const [checking, setChecking] = useState(true)
+  const [edition, setEdition] = useState<'pro' | 'free'>('free')
+  useEffect(() => { window.api.app.edition().then(i => setEdition(i.edition)).catch(() => {}) }, [user])
   const [perms, setPerms] = useState<any>({})
   const [route, setRoute] = useState<Route>({ name: 'dashboard' })
   const [collapsed, setCollapsed] = useState(false)
@@ -157,7 +177,7 @@ export default function App() {
   // trust anything cached in the renderer.
   useEffect(() => {
     window.api.auth.status()
-      .then((s: any) => setUser(s.user ?? null))
+      .then((s: any) => setUser(s.defaultPassword ? null : (s.user ?? null)))
       .catch(() => setUser(null))
       .finally(() => setChecking(false))
   }, [])
@@ -229,16 +249,17 @@ export default function App() {
   }
 
   if (!user) {
-    return <Login onSignedIn={(u) => { setUser(u); setRoute({ name: 'dashboard' }) }} />
+    return <Login edition={edition} onSignedIn={(u) => { setUser(u); setRoute({ name: 'dashboard' }) }} />
   }
 
   return (
+    <ScaleProvider>
     <div className="shell" data-collapsed={collapsed}>
       <aside className="sidebar">
         <div className="brand">
           <Logo size={collapsed ? 32 : 44} />
           <div className="brand-text">
-            Parivar
+            Parivar {edition === 'pro' && <span className="badge badge-gold">Pro</span>}
             <small>JEWELLERS</small>
           </div>
         </div>
@@ -246,7 +267,7 @@ export default function App() {
           {NAV.map((g) => (
             <div key={g.group}>
               <div className="nav-group-label">{g.group}</div>
-              {g.items.map((it) => {
+              {g.items.filter((it) => it.key !== 'send-offer' || (edition === 'pro' && ['owner', 'manager'].includes(user.role))).filter((it) => it.key === 'sales-register' ? !perms.view_financials : perms.view_financials || !['ledger', 'books', 'registers', 'mis', 'activity', 'changeover', 'daybook', 'oldgold.report', 'outstanding', 'gst'].includes(it.key)).map((it) => {
                 const I = it.icon
                 const active =
                   route.name === it.key ||
@@ -313,19 +334,22 @@ export default function App() {
 
         <main className="content">
           <div className="page-enter" key={route.name + JSON.stringify(route.params ?? {})}>
-            <Page route={route} go={go} />
+            <Page route={route} go={go} role={user.role} edition={edition} perms={perms} />
           </div>
         </main>
       </div>
 
-      {paletteOpen && <Palette go={go} onClose={() => setPaletteOpen(false)} />}
+      <RateStrip promptOnly />
+      {paletteOpen && <Palette go={go} onClose={() => setPaletteOpen(false)} edition={edition} role={user.role} viewFinancials={!!perms.view_financials} />}
     </div>
+    </ScaleProvider>
   )
 }
 
-function Page({ route, go }: { route: Route; go: (n: string, p?: any) => void }) {
+function Page({ route, go, role, edition, perms }: { route: Route; go: (n: string, p?: any) => void; role: string; edition: string; perms: any }) {
   switch (route.name) {
     case 'dashboard': return <Dashboard go={go} />
+    case 'followups': return <FollowUps go={go} role={role} />
     case 'closing': return <DailyClosing go={go} />
     case 'items': return <Items />
     case 'tags': return <TagStock purchaseId={route.params?.purchaseId} />
@@ -341,6 +365,8 @@ function Page({ route, go }: { route: Route; go: (n: string, p?: any) => void })
     case 'orders': return <Orders go={go} />
     case 'refining': return <Refining />
     case 'schemes': return <Schemes />
+    case 'gold-loans': return <GoldLoans />
+    case 'staff': return <StaffPayroll />
     case 'stockcheck': return <StockCheck />
     case 'stock': return <StockReport />
     case 'daybook': return <DayBook />
@@ -348,11 +374,14 @@ function Page({ route, go }: { route: Route; go: (n: string, p?: any) => void })
     case 'outstanding': return <Outstanding go={go} />
     case 'books': return <AccountBooks />
     case 'registers': return <Registers />
+    case 'sales-register': return <Registers salesOnly />
     case 'gst': return <GstReports />
     case 'mis': return <MisReports />
+    case 'activity': return perms?.view_financials ? <ActivityLog /> : <div>Restricted</div>
     case 'branches': return <Branches />
     case 'changeover': return <Changeover />
-    case 'settings': return <Settings tab={route.params?.tab} />
+    case 'settings': return <Settings tab={route.params?.tab} role={role} edition={edition} />
+    case 'send-offer': return edition === 'pro' && ['owner', 'manager'].includes(role) ? <SendOffer role={role} /> : <div>Not found</div>
     case 'repairs': return <Repairs go={go} />
     case 'reservations': return <ReservationsMemos />
     case 'hallmarking': return <Hallmarking />
@@ -364,14 +393,17 @@ function Page({ route, go }: { route: Route; go: (n: string, p?: any) => void })
 
 /* ───────────────────────────── Command palette ───────────────────────────── */
 
-function Palette({ go, onClose }: { go: (n: string, p?: any) => void; onClose: () => void }) {
+function Palette({ go, onClose, edition, role, viewFinancials }: { go: (n: string, p?: any) => void; onClose: () => void; edition: string; role: string; viewFinancials: boolean }) {
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const [parties, setParties] = useState<any[]>([])
 
   const pages = useMemo(
-    () => NAV.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group }))),
-    []
+    () => NAV.flatMap((g) => g.items
+      .filter(i => i.key !== 'send-offer' || (edition === 'pro' && ['owner', 'manager'].includes(role)))
+      .filter(i => i.key === 'sales-register' ? !viewFinancials : viewFinancials || !['ledger', 'books', 'registers', 'mis', 'activity', 'changeover', 'daybook', 'oldgold.report', 'outstanding', 'gst'].includes(i.key))
+      .map((i) => ({ ...i, group: g.group }))),
+    [edition, role, viewFinancials]
   )
 
   useEffect(() => {

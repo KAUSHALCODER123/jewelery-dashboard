@@ -1,0 +1,60 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Opening day: gold and silver tagged, with stones 
+  PASS  two metals on the book = 2
+  PASS  gold first = Gold
+  PASS  silver second = Silver
+
+── 2. Three weight pairs, not one ────────────────
+  PASS  gold opening gross = 20
+  PASS  gold opening net (stone out) = 18
+  PASS  gold opening fine = 16.488
+  PASS  gross and net really differ = true
+  PASS  silver kept apart = 100
+  PASS  with its own fine weight = 92.5
+
+── 3. A day’s trade moves closing but not opening 
+  PASS  opening is unchanged by today = 20
+  PASS  closing gross drops by what was sold = 0
+  PASS  closing net too = 0
+  PASS  and closing fine = 0
+  PASS  silver is untouched by a gold sale = 92.5
+
+── 4. Old gold is a separate stock line ──────────
+  PASS  urd opening was nil = 0
+  PASS  urd closing holds today’s old gold = 4
+  PASS  with its gross weight too = 5
+  PASS  and it is NOT in the main stock line = 0
+
+── 5. Every cash and bank account, not just one ──
+  PASS  cash account listed = true
+  PASS  bank account listed = true
+  PASS  a new bank appears = true
+  PASS  carrying its opening balance = 2500
+  PASS  and its closing = 2500
+  PASS  with no movement today = 0
+  PASS  the drawer did not move = 0
+  PASS  the bank took the card payment = 50000
+  PASS  which is closing less opening = 50000
+
+── 6. Today Received Details, split by how it was paid 
+  PASS  card takings from the bill = 50000
+  PASS  UPI from a voucher = 7000
+  PASS  cash from a voucher = 3000
+  PASS  sorted with the largest first = Card
+  PASS  and nothing else invented = 3
+
+── 7. The old single-figure fields still read the same 
+  PASS  gold opening still there = 16.488
+  PASS  gold closing still there = 0
+  PASS  urd closing still there = 4
+  PASS  and it agrees with the per-metal row = 16.488
+
+── 8. A day with nothing in it does not break ────
+  PASS  no metal rows before any stock existed = 0
+  PASS  nothing received = 0
+  PASS  but the accounts are still listed = true
+
+39 passed, 0 failed

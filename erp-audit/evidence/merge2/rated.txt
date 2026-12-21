@@ -1,0 +1,37 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. The line maths — one diamond ring ──────────
+  PASS  net excludes stone and diamond = 17
+  PASS  metal amount = 17 x 5000 = 85000
+  PASS  stone amount = 2 x 500 = 1000
+  PASS  diamond amount = 1 x 10000 = 10000
+  PASS  line total = metal + stone + diamond = 96000
+
+── 2. The bill — stones attract GST like the rest 
+  PASS  goods = metal + stone + diamond = 96000
+  PASS  stone total surfaced = 1000
+  PASS  diamond total surfaced = 10000
+  PASS  GST 3% on 96,000 = 2880
+  PASS  bill total = 98880
+
+── 3. A plain gold piece is completely unaffected 
+  PASS  no stone value = 0
+  PASS  no diamond value = 0
+  PASS  goods is just the metal = 50000
+
+── 4. A tagged piece carries its stone & diamond rates 
+  PASS  stone rate stored on the piece = 500
+  PASS  diamond weight stored = 1
+  PASS  diamond rate stored = 10000
+  PASS  piece net excludes stone and diamond = 17
+
+── 5. Selling it bills the stones and owes only the gold 
+  PASS  saved stone amount = 1000
+  PASS  saved diamond amount = 10000
+  PASS  bill total = 98880
+  PASS  customer owes the full rupee bill = 98880
+  PASS  gold owed excludes stone & diamond (17 g fine) = 17
+
+22 passed, 0 failed

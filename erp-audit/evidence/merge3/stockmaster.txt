@@ -1,0 +1,36 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. An item with a reorder level ───────────────
+  PASS  reorder level saved on the item = 5
+
+── 2. Tag two pieces with the new attributes ─────
+  PASS  two pieces in stock = 2
+  PASS  category stored = Ladies
+  PASS  salesman stored = Ravi
+  PASS  shelf/tray stored = A1
+  PASS  size stored per piece = 14,16
+
+── 3. The stock report can group by the new fields 
+  PASS  one category group = 1
+  PASS  group key is the category = Ladies
+  PASS  both pieces in it = 2
+  PASS  grouped by shelf/tray = A1
+  PASS  grouped by salesman = Ravi
+
+── 4. Reorder alert flags the shortfall ──────────
+  PASS  the item is below its level = 1
+  PASS  it is the ladies ring = Ladies Ring
+  PASS  short by three = 3
+  PASS  in-stock count reported = 2
+
+── 5. Restocking clears the alert ────────────────
+  PASS  now five in stock = 5
+  PASS  no longer below reorder level = 0
+
+── 6. Items with no level set are never flagged ──
+  PASS  default reorder level is zero = 0
+  PASS  unset item not in the alert = 0
+
+19 passed, 0 failed

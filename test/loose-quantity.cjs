@@ -1,0 +1,51 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const db = require('../electron/db.cjs')
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-quantity-'))
+db.open(tmp)
+const api = require('../electron/api.cjs')
+try {
+  const g = api.itemGroup.list().find(x => x.name === '22K Gold')
+  const id = api.item.save({name:'Counted lot',item_type_id:g.item_type_id,item_group_id:g.id,design_id:null,weight_mode:'WEIGHT',stock_mode:'LOOSE_QTY_WT',uom:'GRAM',hsn:'7113',image:''})
+  const balance = () => api.looseItem.balances().find(x => x.id === id)
+  api.looseItem.opening({item_id:id,gross_wt:50,qty:100,rate:10})
+  assert.equal(balance().balance_qty,100)
+  assert.throws(() => api.looseItem.opening({item_id:id,gross_wt:1,qty:1.5}))
+  assert.equal(balance().balance_wt,50)
+  api.looseItem.adjust({item_id:id,gross_wt:0,qty:-2,remark:'count'})
+  assert.equal(balance().balance_qty,98)
+  api.looseItem.adjust({item_id:id,gross_wt:1,qty:-3,remark:'recount'})
+  assert.equal(balance().balance_qty,95)
+  assert.equal(balance().balance_wt,51)
+  const supplier = api.party.save({name:'Counted supplier',party_type:'SUPPLIER'})
+  const beforeMetal = api.looseStock.summary({metal:'Gold'}).tagged_fine
+  const purchase = api.purchase.save({
+    head:{prefix:'MI',invoice_date:'2026-10-01',party_id:supplier,party_name:'Counted supplier',
+      metal:'Gold',gst_not_required:1},
+    items:[{item_id:id,item_name:'Counted lot',qty:10,gross_wt:5,net_wt:5,
+      purity:91.6,rate:7000,wastage_pct:0}],
+  })
+  assert.equal(balance().balance_qty,105)
+  assert.equal(balance().balance_wt,56)
+  assert.equal(api.looseStock.summary({metal:'Gold'}).tagged_fine, beforeMetal + 4.58)
+  const reopened = api.purchase.read({id:purchase.id}).items[0]
+  assert.equal(reopened.is_loose,0)
+  assert.equal(reopened.is_counted_metal,1)
+  const customer = api.party.save({name:'Quantity test',party_type:'CUSTOMER'})
+  const sale = qty => api.sale.save({head:{prefix:'COM',bill_date:'2026-10-01',party_id:customer,party_name:'Quantity test',gst_not_required:1,payment_mode:'Cash',amount_received:0},items:[{item_id:id,item_name:'Counted lot',qty,gross_wt:1,net_wt:1,purity:91.6,rate_per_gm:10}]})
+  assert.throws(() => sale(106))
+  assert.throws(() => sale(1.5))
+  assert.throws(() => sale(0))
+  assert.equal(balance().balance_qty,105)
+  const sold = sale(90)
+  assert.equal(balance().balance_qty,15)
+  assert.throws(() => api.looseItem.opening({item_id:id,gross_wt:50,qty:1}))
+  const opening = api.looseItem.ledger({item_id:id}).find(x => x.doc_type === 'OPENING')
+  assert.throws(() => api.looseItem.clearMovement({id:opening.id}))
+  api.sale.remove({id:sold.id})
+  assert.equal(balance().balance_qty,105)
+  assert.deepEqual(db.get().pragma('foreign_key_check'),[])
+  db.close(); db.open(tmp)
+  assert.equal(balance().balance_qty,105)
+  console.log('PASS quantity movements, mixed corrections, overselling, rollback, deletion and reopen')
+} finally { db.close() }

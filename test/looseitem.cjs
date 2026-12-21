@@ -102,6 +102,12 @@ app.whenReady().then(() => {
     })
     check('ten grams gone', balance(maniId).balance_wt, 115)
     check('out-weight recorded', balance(maniId).out_wt, 10)
+    const soldReport = (extra = {}) => api.reports.stock({ status: 'SOLD', ...extra }).looseSales
+    check('sold report includes partial loose sale', soldReport().find(r => r.id === maniId).sold_wt, 10)
+    check('paged sold report includes loose sale', soldReport({ page: 1 }).find(r => r.id === maniId).net_sold_wt, 10)
+    check('grouped export includes loose sale', soldReport({ groupBy: 'item' }).length, 1)
+    check('sold search excludes other items', soldReport({ search: 'missing item' }).length, 0)
+    check('piece filters exclude loose rows', soldReport({ location: 'test' }).length, 0)
     const bill = api.sale.read({ id: saleId })
     check('line priced in rupees', bill.total_amount, 600)
     check('line read back as loose', bill.items[0].is_loose, 1)
@@ -124,6 +130,7 @@ app.whenReady().then(() => {
     head('6. Deleting the bill puts the weight back')
     api.sale.remove({ id: saleId })
     check('ten grams returned', balance(maniId).balance_wt, 125)
+    check('deleted sale disappears from sold report', soldReport().length, 0)
 
     head('7. On a weight-wise bill beads are still paid for in rupees')
     // 10 g of 22K gold sold against nothing taken in: 9.16 g fine owed, settled
@@ -148,6 +155,37 @@ app.whenReady().then(() => {
 
     head('8. A loose item in use cannot be deleted')
     throws('deleting an item with movements', () => api.item.remove({ id: maniId }))
+
+    // The refusal has to say WHICH movement, or the shop is told a fact it can do
+    // nothing with. It named nothing at all before.
+    const maniBlocked = api.item.blockers({ id: maniId })
+    check('mani is blocked', maniBlocked.blocked, true)
+    const maniBills = api.looseItem.ledger({ item_id: maniId })
+      .filter((r) => r.doc_type === 'SALE').map((r) => r.doc_no)
+    check('names every bill holding its weight',
+      maniBills.every((no) => maniBlocked.message.includes(no)), true)
+    check('names the ledger entry it can clear itself', maniBlocked.message.includes('weight ledger'), true)
+    check('does not repeat one bill twice',
+      Math.max(...maniBills.map((no) => (maniBlocked.message.match(new RegExp(no, 'g')) || []).length)), 1)
+    check('a tagged item with pieces is blocked too', api.item.blockers({ id: payalId }).blocked, true)
+
+    // A purchase is named like a bill is — the old guard checked only tag_stock and
+    // item_stock, so an item bought but never tagged walked past both and died on
+    // the foreign key as a bare "FOREIGN KEY constraint failed".
+    const boughtId = api.item.save({
+      name: 'Kada', item_type_id: g22.item_type_id, item_group_id: g22.id,
+      design_id: null, weight_mode: 'WEIGHT', stock_mode: 'LOOSE_WT', uom: 'GRAM', hsn: '7117', image: '',
+    })
+    const kadaPurchase = api.purchase.save({
+      head: {
+        prefix: 'PUR', invoice_date: DAY, party_id: supplier, party_name: 'Bead Supplier',
+        metal: 'Gold', gst_not_required: 1, amount_paid: 0,
+      },
+      items: [{ item_id: boughtId, item_name: 'Kada', direction: 'IN', gross_wt: 12, net_wt: 12, purity: 0, rate: 35, wastage_pct: 0 }],
+    })
+    const kadaBlocked = api.item.blockers({ id: boughtId })
+    check('the purchase invoice is named', kadaBlocked.message.includes(kadaPurchase.invoice_no), true)
+    check('and named once', (kadaBlocked.message.match(new RegExp(kadaPurchase.invoice_no, 'g')) || []).length, 1)
 
     head('9. Physical count adjustment')
     api.looseItem.adjust({ item_id: maniId, gross_wt: -2, remark: 'counted short', entry_date: DAY })
@@ -244,6 +282,97 @@ app.whenReady().then(() => {
     check('and sold again', balance(doriId).balance_wt, 0)
     throws('undoing the return once those beads are resold', () => api.saleReturn.remove({ id: dr.id }))
     check('lot never goes below zero', balance(doriId).balance_wt, 0)
+    const doriSold = soldReport().find(r => r.id === doriId)
+    check('fully depleted lot stays in sold report', doriSold.sold_wt, 55)
+    check('sold report shows customer returns', doriSold.returned_wt, 10)
+    check('sold report nets returns from sales', doriSold.net_sold_wt, 45)
+    check('physical correction is not a sale', soldReport().find(r => r.id === maniId).sold_wt, 10)
+    check('in stock view has no sold movements', api.reports.stock({ status: 'IN_STOCK' }).looseSales.length, 0)
+    head('13. A hand-typed ledger entry can be cleared')
+    // The trap this closes: an opening weight or a count correction is the shop's
+    // own figure, not a document's, and there was no way to take one back. Book one
+    // in error and the item could never be deleted again, with nothing to undo.
+    const fuli2 = api.item.save({
+      name: 'Ghungroo', item_type_id: g22.item_type_id, item_group_id: g22.id,
+      design_id: null, weight_mode: 'WEIGHT', stock_mode: 'LOOSE_WT', uom: 'GRAM', hsn: '7117', image: '',
+    })
+    api.looseItem.opening({ item_id: fuli2, gross_wt: 300, rate: 35, entry_date: DAY })
+    const openingRow = api.looseItem.ledger({ item_id: fuli2 }).find((r) => r.doc_type === 'OPENING')
+    check('the opening is offered for clearing', openingRow.removable, 1)
+    api.looseItem.clearMovement({ id: openingRow.id })
+    check('lot back to nothing', balance(fuli2).balance_wt, 0)
+    check('nothing left in the way', api.item.blockers({ id: fuli2 }).blocked, false)
+    api.item.remove({ id: fuli2 })
+    check('and the item is deleted', api.item.list().some((i) => i.id === fuli2), false)
+
+    // A correction booked by mistake is undoable on the same terms. Recreated
+    // because the item above is gone now, and an id that no longer names an item
+    // is not a loose item at all.
+    const fuli3 = api.item.save({
+      name: 'Ghungroo', item_type_id: g22.item_type_id, item_group_id: g22.id,
+      design_id: null, weight_mode: 'WEIGHT', stock_mode: 'LOOSE_WT', uom: 'GRAM', hsn: '7117', image: '',
+    })
+    api.looseItem.opening({ item_id: fuli3, gross_wt: 40, rate: 35, entry_date: DAY })
+    api.looseItem.adjust({ item_id: fuli3, gross_wt: 7, remark: 'counted more', entry_date: DAY })
+    const adjRow = api.looseItem.ledger({ item_id: fuli3 }).slice(-1)[0]
+    check('a correction is a clearable entry', adjRow.removable, 1)
+    api.looseItem.clearMovement({ id: adjRow.id })
+    check('the correction is out, the opening stands', balance(fuli3).balance_wt, 40)
+
+    // A document's own movement is not the shop's to strike out — that goes when
+    // the document does, or the bill and the lot stop agreeing.
+    const saleRow = api.looseItem.ledger({ item_id: maniId }).find((r) => r.doc_type === 'SALE')
+    check('a bill row is not offered for clearing', saleRow.removable, 0)
+    throws('clearing a bill row by hand', () => api.looseItem.clearMovement({ id: saleRow.id }))
+    check('and mani\'s lot is untouched', balance(maniId).balance_wt, 113)
+
+    // Clearing grams that are already out on a bill would leave the lot owing
+    // weight it never held. 40 g opening, 30 g sold, nothing left to strike out.
+    const clearDori = api.item.save({
+      name: 'Moti', item_type_id: g22.item_type_id, item_group_id: g22.id,
+      design_id: null, weight_mode: 'WEIGHT', stock_mode: 'LOOSE_WT', uom: 'GRAM', hsn: '7117', image: '',
+    })
+    api.looseItem.opening({ item_id: clearDori, gross_wt: 40, rate: 35, entry_date: DAY })
+    api.sale.save({
+      head: {
+        prefix: 'Service', bill_date: DAY, party_id: customer, party_name: 'Walk-in',
+        gst_not_required: 1, weightwise: 1, payment_mode: 'Cash', amount_received: 0,
+      },
+      items: [{ item_id: clearDori, item_name: 'Moti', gross_wt: 30, net_wt: 30, purity: 0, rate_per_gm: 60 }],
+    })
+    const soldOpening = api.looseItem.ledger({ item_id: clearDori }).find((r) => r.doc_type === 'OPENING')
+    throws('clearing an opening whose grams are already sold',
+      () => api.looseItem.clearMovement({ id: soldOpening.id }))
+    check('lot still stands', balance(clearDori).balance_wt, 10)
+    check('still blocked by its bill', api.item.blockers({ id: clearDori }).blocked, true)
+
+    head('14. Shared stock filters include matching loose lots')
+    for (const status of ['IN_STOCK', 'ALL', 'SOLD']) {
+      for (const page of [undefined, 1]) {
+        const report = extra => api.reports.stock({ status, page, ...extra })
+        const lots = extra => {
+          const result = report(extra)
+          return status === 'SOLD' ? result.looseSales : result.loose
+        }
+        const label = `${status}/${page || 'export'}`
+        check(`${label} metal includes lots`, lots({ metal: 'Gold' }).some(r => r.id === maniId), true)
+        check(`${label} other metal excludes lots`, lots({ metal: 'Silver' }).length, 0)
+        check(`${label} item selection`, lots({ itemId: String(maniId) }).length, 1)
+        check(`${label} tagged item excludes lots`, lots({ itemId: payalId }).length, 0)
+        check(`${label} type selection`, lots({ typeId: g22.item_type_id }).some(r => r.id === maniId), true)
+        check(`${label} group selection`, lots({ group: g22.name }).some(r => r.id === maniId), true)
+        check(`${label} combined mismatch`, lots({ group: g22.name, metal: 'Silver' }).length, 0)
+        check(`${label} group search`, lots({ search: g22.name }).some(r => r.id === maniId), true)
+        check(`${label} search literal wildcard`, lots({ search: '%' }).length, 0)
+        const weight = status === 'SOLD' ? 10 : 113
+        check(`${label} inclusive weight bounds`, lots({ itemId: maniId, minWeight: weight, maxWeight: weight }).length, 1)
+        check(`${label} weight excludes outside bounds`, lots({ itemId: maniId, minWeight: weight + 1 }).length, 0)
+        check(`${label} shared filter has no exclusion notice`, report({ metal: 'Gold' }).looseExcluded, false)
+        check(`${label} piece filter explains exclusion`, report({ location: 'Tray' }).looseExcluded, true)
+        check(`${label} purchase filter cannot show unrelated lots`, lots({ purchaseId: 999999 }).length, 0)
+        if (status !== 'SOLD') check(`${label} totals follow filter`, report({ itemId: maniId }).looseTotals.balance_wt, 113)
+      }
+    }
   } catch (e) {
     fail++
     console.log('  ERROR', e && e.stack ? e.stack : e)

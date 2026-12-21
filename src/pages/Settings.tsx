@@ -1,12 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../lib/icons'
-import { Check, Field, Input, Loading, Modal, Segmented, Select, useAction, useAsync } from '../lib/ui'
-import { DEFAULT_INVOICE_CONFIG, invoiceHtml, loadConfig, type InvoiceConfig } from '../print/invoice'
+import { Check, Confirm, Field, Input, Loading, Modal, Segmented, Select, useAction, useAsync } from '../lib/ui'
+import { DEFAULT_INVOICE_CONFIG, invoiceHtml, type InvoiceConfig } from '../print/invoice'
+import { purchaseBillHtml } from '../print/purchase'
+import { urdBillHtml } from '../print/urd'
+import {
+  BILL_KINDS, SETTINGS_KEY, MAX_TEMPLATES, configForBill, configForKind, normalizeTemplateStore, duplicateTemplate, newTemplateId,
+  loadTemplateStore, removeTemplate, templateUseCount, type BillKind, type Template, type TemplateStore,
+} from '../print/templates'
+import type { PrintSettings } from '../print/lang'
 import { num } from '../lib/calc'
 import InvoiceLayoutEditor, { HeaderDesigner } from './InvoiceLayoutEditor'
 import Users from './Users'
 import GoogleDrive from './GoogleDrive'
 import MobileAccess from './MobileAccess'
+import { getBackupHealth } from '../lib/backupHealth'
+import ScaleSettings from './settings/ScaleSettings'
+import PrintPaySettings from './settings/PrintPaySettings'
 
 /**
  * Making Master and Wastage Master — default making charges and wastage
@@ -192,10 +202,10 @@ function LoyaltySettings() {
   )
 }
 
-export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
+export default function Settings({ tab: initialTab, role, edition }: { tab?: string; role?: string; edition?: string } = {}) {
   const run = useAction()
   const [tab, setTab] = useState<
-    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile'
+    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'scale' | 'whatsapp' | 'followups' | 'print'
   >((initialTab as any) || 'company')
   const [tabNavigation, setTabNavigation] = useState(() => localStorage.getItem('tab-list-navigation') === 'true')
   const [form, setForm] = useState<any>(null)
@@ -211,9 +221,23 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
     if (ok !== undefined) company.reload()
   }
 
+  const perms = useAsync(() => window.api.auth.permissions(), [])
+  const isOwner = perms.data?.restore_backup === true
+  const canConfigure = perms.data?.manage_settings ?? (role === 'owner')
+  const backupStatus = useAsync(
+    () => (role && role !== 'owner' ? Promise.resolve(null) : window.api.backup.status().catch(() => null)),
+    [role]
+  )
+  useEffect(() => {
+    if (role && role !== 'owner') return
+    const timer = window.setInterval(() => backupStatus.reload(), 10000)
+    return () => window.clearInterval(timer)
+  }, [role])
   const backup = async () => {
-    const res = await window.api.backup.create()
-    if (res?.ok) await run(async () => true, 'Backup saved')
+    try {
+      const res = await window.api.backup.create()
+      if (res?.ok) await run(async () => true, 'Backup saved')
+    } finally { backupStatus.reload() }
   }
 
   // Restore is two steps on purpose: pick and read the file, show the owner what
@@ -247,8 +271,6 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
   // let the main process back up, clear and restart.
   // Owner only. The main process refuses anyone else regardless; this just
   // keeps the button off a manager's or staff member's screen.
-  const perms = useAsync(() => window.api.auth.permissions(), [])
-  const isOwner = perms.data?.restore_backup === true
   const [clearing, setClearing] = useState<any>(null)
   const [clearWord, setClearWord] = useState('')
   const [clearBusy, setClearBusy] = useState(false)
@@ -267,18 +289,24 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
 
   if (!form) return <Loading rows={6} />
 
+  const backupHealth = getBackupHealth(backupStatus.data)
+
   return (
     <div className="content-narrow">
       <div className="tabs">
         {([
           ['company', 'Company'],
           ['invoice', 'Invoice Design'],
+          ...(canConfigure ? [['print', 'Print & Pay'] as const] : []),
           ['series', 'Bill Numbering'],
           ['accounts', 'Accounts'],
           ['rates', 'Making & Wastage'],
           ['users', 'Users'],
           ['data', 'Data & Backup'],
           ['mobile', 'Mobile View'],
+          ...(canConfigure ? [['followups', 'Follow-ups'] as const] : []),
+          ['scale', 'Weighing Scale'],
+          ...(role === 'owner' && edition === 'pro' ? [['whatsapp', 'WhatsApp Offers (Pro)'] as const] : []),
         ] as const).map(([k, label]) => (
           <button key={k} className="tab" aria-selected={tab === k} onClick={() => setTab(k as any)}>
             {label}
@@ -306,6 +334,12 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
                 </Field>
                 <Field label="Address" className="span-2">
                   <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+                </Field>
+                <Field label="Company name in local script">
+                  <Input value={form.name_local || ''} onChange={(e) => setForm({ ...form, name_local: e.target.value })} />
+                </Field>
+                <Field label="Address in local script">
+                  <Input value={form.address_local || ''} onChange={(e) => setForm({ ...form, address_local: e.target.value })} />
                 </Field>
                 <Field label="Phone"><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
                 <Field label="GSTIN"><Input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} /></Field>
@@ -350,6 +384,7 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
       )}
 
       {tab === 'invoice' && <InvoiceDesign company={company.data} />}
+      {tab === 'print' && canConfigure && <PrintPaySettings companyName={form.name} />}
 
       {tab === 'series' && (
         <div className="card">
@@ -449,7 +484,7 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
             {newAcc.acc_group === 'Bank Accounts' && (
               <>
                 <div className="span-2">
-                  <Check label="Card swap account" checked={!!newAcc.is_card_swap}
+                  <Check label="Card swipe / POS account" checked={!!newAcc.is_card_swap}
                     onChange={(b) => setNewAcc({ ...newAcc, is_card_swap: b ? 1 : 0 })} />
                   <p className="small muted" style={{ margin: '4px 0 0' }}>
                     The bank's swipe fee, split between the two sides. Only one account can
@@ -477,9 +512,45 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
       {tab === 'users' && <Users />}
 
       {tab === 'mobile' && <MobileAccess />}
+      {tab === 'followups' && canConfigure && <FollowUpSettings />}
+      {tab === 'scale' && <ScaleSettings />}
+      {tab === 'whatsapp' && role === 'owner' && edition === 'pro' && <WhatsAppSettings />}
 
       {tab === 'data' && (
         <>
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="card-head">
+            <span className="card-title">Backup Health</span>
+            <span className={`badge ${backupHealth.badgeClass}`}>{backupHealth.state}</span>
+            <span className="spacer" />
+            {isOwner && (
+              <button className="btn btn-primary btn-sm" onClick={backup}>
+                <Icon.download width={14} height={14} /> Back up now
+              </button>
+            )}
+          </div>
+          <div className="card-body">
+            <div className="row wrap" style={{ gap: 24 }}>
+              <div>
+                <div className="small muted">Status</div>
+                <div className="strong">{backupHealth.hint}</div>
+              </div>
+              <div>
+                <div className="small muted">Last local backup</div>
+                <div className="strong">{backupHealth.localText}</div>
+              </div>
+              <div>
+                <div className="small muted">Last Google Drive upload</div>
+                <div className="strong">{backupHealth.driveText}</div>
+              </div>
+            </div>
+            {backupHealth.errorText && (
+              <div className="small" style={{ color: 'var(--danger)', marginTop: 8 }}>
+                Last error: {backupHealth.errorText}
+              </div>
+            )}
+          </div>
+        </div>
         <div className="card">
           <div className="card-head"><span className="card-title">Data &amp; Backup</span></div>
           <div className="card-body">
@@ -497,6 +568,8 @@ export default function Settings({ tab: initialTab }: { tab?: string } = {}) {
               <div className="divider" />
               <div>
                 <div className="strong" style={{ marginBottom: 4 }}>Back up your data</div>
+                <div className="small muted">Last local backup: {backupStatus.data?.localAt ? `${new Date(backupStatus.data.localAt).toLocaleString()} - ${backupStatus.data.localPath}` : 'Not yet'}{backupStatus.data?.localError ? ` - ${backupStatus.data.localError}` : ''}</div>
+                <div className="small muted">Last Google Drive backup: {backupStatus.data?.driveAt ? new Date(backupStatus.data.driveAt).toLocaleString() : 'Not yet'}{backupStatus.data?.driveError ? ` - ${backupStatus.data.driveError}` : ''}</div>
                 <p className="small muted" style={{ marginBottom: 10, maxWidth: 520 }}>
                   Saves a complete copy of the database to a file you choose. Keep a copy on a
                   pen drive or cloud folder — do this at the end of every working day.
@@ -693,25 +766,109 @@ const SAMPLE = (company: any) => ({
 
 function InvoiceDesign({ company }: { company: any }) {
   const run = useAction()
-  const [cfg, setCfg] = useState<InvoiceConfig | null>(null)
+  const [store, setStore] = useState<TemplateStore | null>(null)
+  const [printSettings, setPrintSettings] = useState<PrintSettings>()
+  // Which template the design controls below are editing. The assignment table
+  // picks which template each bill USES; this picks which one you are changing.
+  const [editing, setEditing] = useState<string>('')
+  const [confirmDel, setConfirmDel] = useState<string | null>(null)
+  const [previewKind, setPreviewKind] = useState<BillKind>('service')
+  const [loadError, setLoadError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    window.api.settings.all().then((s) => setCfg(loadConfig(s.invoice_config)))
+    window.api.settings.all().then((settings) => {
+      const s = loadTemplateStore(settings)
+      setPrintSettings(settings)
+      setStore(s)
+      setEditing(s.templates[0]?.id || '')
+    }).catch((e) => setLoadError(e?.message || 'Could not load invoice templates'))
   }, [])
 
-  const html = useMemo(() => (cfg ? invoiceHtml(SAMPLE(company), cfg) : ''), [cfg, company])
+  const tpl = store?.templates.find((t) => t.id === editing) || store?.templates[0]
+  const cfg = tpl?.config
+  const html = useMemo(() => {
+    if (!cfg) return ''
+    const data = SAMPLE(company)
+    const design = configForBill(cfg, previewKind)
+    if (previewKind === 'oldgold') return urdBillHtml({ ...data, bill: {
+      ...data.sale, bill_no: 'OG1', urds: data.sale.urds, purchase_amount: 10800,
+      total_amount: 10800, amount_given: 8000, net_balance: 2800,
+    }, amount_in_words: 'Ten thousand eight hundred rupees only' }, design, printSettings)
+    if (previewKind === 'purchase') return purchaseBillHtml({ ...data, bill: {
+      invoice_no: 'PUR1', invoice_date: data.sale.bill_date, party_name: 'Sample Supplier',
+      metal: 'Gold', bill_amount: 55080, paid_amount: 10000, net_balance: 45080,
+      items: [{ item_name: 'Gold Ring', direction: 'IN', qty: 1, gross_wt: 12, net_wt: 12,
+        purity: 91.6, fine_plus_wastage: 10.992, rate: 4590, amount: 55080 }],
+    }, derived: { in_gross_wt: 12, in_net_wt: 12, in_fine_wt: 10.992 },
+    amount_in_words: 'Fifty five thousand eighty rupees only' }, design, printSettings)
+    if (previewKind === 'estimate') data.sale = { ...data.sale, prefix: 'ESM', bill_no: 'ESM1' }
+    return invoiceHtml(data, design, printSettings)
+  }, [cfg, company, previewKind, printSettings])
 
-  if (!cfg) return <Loading rows={4} />
+  if (loadError) return <div className="card card-body" role="alert">{loadError}</div>
+  if (!store || !cfg) return <Loading rows={4} />
 
-  const set = (patch: Partial<InvoiceConfig>) => setCfg({ ...cfg, ...patch })
+  /** Change the design inside the template being edited. */
+  const set = (patch: Partial<InvoiceConfig>) =>
+    setStore({ ...store, templates: store.templates.map((t) => (t.id === tpl.id ? { ...t, config: { ...t.config, ...patch } } : t)) })
+
+  const setAssigned = (kind: BillKind, id: string) =>
+    setStore({ ...store, assigned: { ...store.assigned, [kind]: id } })
+
+  const addTemplate = () => {
+    if (store.templates.length >= MAX_TEMPLATES) return
+    const id = newTemplateId(store.templates.map((t) => t.id))
+    setStore({
+      ...store,
+      templates: [...store.templates, { id, name: `Template ${store.templates.length + 1}`, config: { ...DEFAULT_INVOICE_CONFIG } }],
+    })
+    setEditing(id)
+  }
+
+  const copyTemplate = () => {
+    const next = duplicateTemplate(store, tpl.id, `${tpl.name} copy`)
+    setStore(next)
+    setEditing(next.templates[next.templates.length - 1].id)
+  }
+
+  const renameTemplate = (name: string) =>
+    setStore({ ...store, templates: store.templates.map((t) => (t.id === tpl.id ? { ...t, name } : t)) })
+
+  const deleteTemplate = () => {
+    const next = removeTemplate(store, confirmDel!)
+    setConfirmDel(null)
+    setStore(next)
+    if (editing === confirmDel) setEditing(next.templates[0].id)
+  }
 
   const save = () => run(
-    () => window.api.settings.set({ key: 'invoice_config', value: JSON.stringify(cfg) }),
-    'Invoice design saved'
+    async () => {
+      if (store.templates.some((t) => !t.name.trim())) throw new Error('Give every template a name before saving.')
+      const saved = normalizeTemplateStore(store)
+      setSaving(true)
+      try {
+        await window.api.settings.set({ key: SETTINGS_KEY, value: JSON.stringify(saved) })
+        // Keep older readers in step with the Service Bill's design.
+        await window.api.settings.set({ key: 'invoice_config', value: JSON.stringify(configForKind(saved, 'service')) })
+        setStore(saved)
+      } finally { setSaving(false) }
+    },
+    'Invoice templates saved'
   )
+
+  const users = templateUseCount(store, tpl.id)
 
   return (
     <>
+      <TemplateSection
+        store={store} editing={editing} tpl={tpl}
+        onPick={setEditing} onAdd={addTemplate} onCopy={copyTemplate}
+        onPreview={(kind, id) => { setPreviewKind(kind); setEditing(id) }}
+        onRename={renameTemplate} onDelete={(id) => setConfirmDel(id)}
+        onAssign={setAssigned}
+      />
+
       <div style={{ display: 'grid', gridTemplateColumns: '330px 1fr', gap: 14, alignItems: 'start' }}>
         <div className="col" style={{ gap: 14 }}>
           <div className="card">
@@ -755,15 +912,26 @@ function InvoiceDesign({ company }: { company: any }) {
             </div>
           </div>
 
+          <CustomerFieldsEditor cfg={cfg} onChange={set} />
+
           <HeaderDesigner cfg={cfg} onChange={set} />
         </div>
 
         <div className="card" style={{ position: 'sticky', top: 0 }}>
           <div className="card-head">
             <span className="card-title">Live Preview</span>
-            <span className="hint" style={{ marginLeft: 'auto' }}>Sample data, real print renderer</span>
+            <span className="hint" style={{ marginLeft: 'auto' }}>
+              Sample data, real print renderer · “{tpl.name}”
+            </span>
           </div>
           <div className="card-body" style={{ background: 'var(--surface-3)' }}>
+            <Field label="Preview bill type">
+              <Select value={previewKind} onChange={(v) => setPreviewKind(v as BillKind)}
+                options={BILL_KINDS.map((b) => ({ value: b.key, label: b.label }))} />
+            </Field>
+            {previewKind === 'purchase' || previewKind === 'oldgold' ? (
+              <p className="hint">These bills use a fixed A4 layout. Title, accent colour, logo, footer, signature and pending balance apply; sales columns, header designer and thermal settings do not.</p>
+            ) : null}
             <iframe
               title="Invoice preview"
               srcDoc={html}
@@ -777,14 +945,379 @@ function InvoiceDesign({ company }: { company: any }) {
       </div>
 
       <InvoiceLayoutEditor cfg={cfg} onChange={set} />
+
+      {confirmDel && (
+        <Confirm
+          title="Delete this template?"
+          confirmLabel="Delete template"
+          message={(() => {
+            const n = templateUseCount(store, confirmDel)
+            return n
+              ? `“${store.templates.find((t) => t.id === confirmDel)?.name}” is used by ${n} of ${BILL_KINDS.length} bill types. Deleting it points those types at the first remaining template — their bills will start printing in that design.`
+              : `“${store.templates.find((t) => t.id === confirmDel)?.name}” is not used by any bill type. Deleting it changes nothing that prints today.`
+          })()}
+          onConfirm={deleteTemplate} onCancel={() => setConfirmDel(null)} />
+      )}
+
       <div className="sticky-actions">
-        <button className="btn" onClick={() => setCfg({ ...DEFAULT_INVOICE_CONFIG })}>Reset to default</button>
+        <button className="btn" onClick={() => set({ ...DEFAULT_INVOICE_CONFIG })}>Reset this template</button>
         <span className="spacer" />
+        <span className="hint" style={{ marginRight: 8 }}>
+          {users ? `Used by ${users} of ${BILL_KINDS.length} bill types` : 'Not used by any bill type yet'}
+        </span>
         <button className="btn" onClick={() => window.api.print.html({ html })}>
           <Icon.print /> Test Print
         </button>
-        <button className="btn btn-primary" onClick={save}><Icon.save /> Save Design</button>
+        <button className="btn btn-primary" disabled={saving} onClick={save}><Icon.save /> {saving ? 'Saving…' : 'Save Templates'}</button>
       </div>
     </>
   )
 }
+
+const CUSTOMER_FIELD_SOURCES = [
+  { value: 'name', label: 'Customer name' },
+  { value: 'address', label: 'Address' },
+  { value: 'phone', label: 'Phone number' },
+  { value: 'gstin', label: 'GST number' },
+  { value: 'email', label: 'Email' },
+  { value: 'city', label: 'City' },
+  { value: 'state', label: 'State' },
+  { value: 'pincode', label: 'PIN code' },
+]
+
+function CustomerFieldsEditor({ cfg, onChange }: { cfg: InvoiceConfig; onChange: (p: Partial<InvoiceConfig>) => void }) {
+  const fields = cfg.customerFields || DEFAULT_INVOICE_CONFIG.customerFields
+  const update = (next: InvoiceConfig['customerFields']) => onChange({ customerFields: next })
+  return <div className="card">
+    <div className="card-head">
+      <span className="card-title">Customer details</span>
+      <span className="hint" style={{ marginLeft: 'auto' }}>Name, address and phone block</span>
+    </div>
+    <div className="card-body">
+      <p className="hint">Choose which customer fields print, rename their labels, and arrange them in order.</p>
+      <div className="col" style={{ gap: 8 }}>
+        {fields.map((field, i) => <div key={field.id} className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <Input aria-label={`Customer field ${i + 1} label`} value={field.label}
+            onChange={e => update(fields.map(f => f.id === field.id ? { ...f, label: e.target.value } : f))} />
+          <Select aria-label={`Customer field ${i + 1} source`} value={field.source}
+            options={CUSTOMER_FIELD_SOURCES} onChange={source => update(fields.map(f => f.id === field.id ? { ...f, source } : f))} />
+          <button className="btn btn-sm" disabled={!i} aria-label="Move customer field up"
+            onClick={() => { const next = [...fields]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; update(next) }}>↑</button>
+          <button className="btn btn-sm" disabled={i === fields.length - 1} aria-label="Move customer field down"
+            onClick={() => { const next = [...fields]; [next[i], next[i + 1]] = [next[i + 1], next[i]]; update(next) }}>↓</button>
+          <button className="btn btn-sm btn-danger" aria-label={`Remove ${field.label || 'customer field'}`}
+            onClick={() => update(fields.filter(f => f.id !== field.id))}>Remove</button>
+        </div>)}
+      </div>
+      <button className="btn btn-sm" style={{ marginTop: 10 }} onClick={() => update([...fields,
+        { id: `customer-field-${Date.now()}`, label: 'New field', source: 'name' }])}>+ Add field</button>
+    </div>
+  </div>
+}
+
+/**
+ * The template library: which designs exist, and which kind of bill each one
+ * prints with.
+ *
+ * Both halves have to be here together. A template the shop has built but not
+ * assigned prints nothing, and a bill type with no template of its own silently
+ * follows the GST bill — so the table names the fallback rather than leaving the
+ * shopkeeper to discover it at the counter.
+ */
+function TemplateSection({ store, editing, tpl, onPick, onAdd, onCopy, onRename, onDelete, onAssign, onPreview }: {
+  store: TemplateStore
+  editing: string
+  tpl: Template
+  onPick: (id: string) => void
+  onAdd: () => void
+  onCopy: () => void
+  onRename: (name: string) => void
+  onDelete: (id: string) => void
+  onAssign: (kind: BillKind, id: string) => void
+  onPreview: (kind: BillKind, id: string) => void
+}) {
+  return (
+    <>
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <span className="card-title">Bill Templates</span>
+          <span className="hint" style={{ marginLeft: 'auto' }}>
+            Each kind of bill prints with the template assigned to it
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+            {store.templates.map((t) => (
+              <button
+                key={t.id}
+                className={`btn btn-sm${t.id === editing ? ' btn-primary' : ''}`}
+                aria-pressed={t.id === editing}
+                title={`Edit “${t.name}”`}
+                onClick={() => onPick(t.id)}
+              >
+                {t.name}
+                {templateUseCount(store, t.id)
+                  ? <span className="muted small"> · {templateUseCount(store, t.id)}</span>
+                  : null}
+              </button>
+            ))}
+            <span className="spacer" />
+            <button className="btn btn-sm" onClick={onAdd} disabled={store.templates.length >= MAX_TEMPLATES}><Icon.plus /> New template</button>
+            <button className="btn btn-sm" onClick={onCopy} disabled={store.templates.length >= MAX_TEMPLATES}
+              title="Start a new template from a copy of this one">
+              <Icon.plus /> Duplicate
+            </button>
+            <button className="btn btn-sm btn-danger" onClick={() => onDelete(tpl.id)}
+              disabled={store.templates.length <= 1}
+              title={store.templates.length <= 1
+                ? 'The last template cannot be deleted — every bill needs one'
+                : `Delete “${tpl.name}”`}>
+              <Icon.trash /> Delete
+            </button>
+          </div>
+
+          <div className="form-grid" style={{ gap: 12, marginBottom: 12 }}>
+            <Field label="Template Name" hint="How you will recognise it in the list above"
+              className="span-2">
+              <Input value={tpl.name} maxLength={60} onChange={(e) => onRename(e.target.value)} />
+            </Field>
+          </div>
+
+          <table className="data">
+            <thead>
+              <tr><th>Bill Type</th><th>Prints With</th><th>Title On The Bill</th></tr>
+            </thead>
+            <tbody>
+              {BILL_KINDS.map((b) => {
+                const t = store.templates.find((x) => x.id === store.assigned[b.key])!
+                // The custom drag-and-drop layout only exists on the sales
+                // template. Saying so beats letting the shop build one that never
+                // appears on a purchase bill.
+                const layoutIgnored = !!t.config.layout && b.key !== 'service' && b.key !== 'estimate'
+                // An estimate that still reads TAX INVOICE is the commonest thing
+                // to get wrong here, and it is on the customer's copy.
+                const title = configForKind(store, b.key).title
+                return (
+                  <tr key={b.key}>
+                    <td>
+                      <div className="strong">{b.label}</div>
+                      <div className="muted small">{b.hint}</div>
+                    </td>
+                    <td>
+                      <Select
+                        value={store.assigned[b.key]}
+                        onChange={(v) => onAssign(b.key, v)}
+                        options={store.templates.map((t) => ({ value: t.id, label: t.name }))}
+                        aria-label={`Template for the ${b.label}`}
+                      />
+                      {store.assigned[b.key] === store.assigned.service && b.key !== 'service' ? (
+                        <div className="hint">Uses the same template as Service Bill.</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      <div className="mono small">{title}</div>
+                      <button className="btn btn-ghost btn-sm" onClick={() => onPreview(b.key, t.id)}>Edit & preview</button>
+                      {layoutIgnored ? (
+                        <div className="hint">The custom layout does not apply to this bill type.</div>
+                      ) : null}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function WhatsAppSettings() {
+  const api = window.api.waBroadcast
+  const run = useAction()
+  const settings = useAsync(() => api ? api.settings() : Promise.resolve(null), [api])
+  const [form, setForm] = useState({ phoneNumberId: '', templateName: '', lang: 'en', apiVersion: '' })
+  const [token, setToken] = useState('')
+  const [replace, setReplace] = useState(false)
+  const [mobile, setMobile] = useState('')
+  const [image, setImage] = useState<WaImage | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (settings.data) setForm({ phoneNumberId: settings.data.phoneNumberId, templateName: settings.data.templateName, lang: settings.data.lang || 'en', apiVersion: settings.data.apiVersion || '' }) }, [settings.data])
+  if (!api) return <div className="card card-body">WhatsApp offers are not available in this version</div>
+  if (settings.loading) return <Loading rows={3} />
+  if (settings.error) return <div className="card card-body" role="alert">{settings.error} <button className="btn" onClick={settings.reload}>Try again</button></div>
+  const save = async () => {
+    setBusy(true)
+    const result = await run(() => api.saveSettings({ ...form, ...(token ? { token } : {}) }), 'WhatsApp settings saved')
+    setBusy(false)
+    if (result) { settings.setData(result); setToken(''); setReplace(false) }
+  }
+  const test = async () => {
+    if (!image) return
+    setBusy(true)
+    await run(() => api.test({ mobile, imagePath: image.path, message: 'Please visit us to see our new collection.' }), 'WhatsApp accepted the test. Check your phone to confirm it arrived.')
+    setBusy(false)
+  }
+  return <div className="card"><div className="card-head"><span className="card-title">WhatsApp Offers (Pro)</span></div><div className="card-body">
+    <p className="small muted">For the vendor: use an approved MARKETING template with an image header and exactly two body variables: {'{{1}}'} customer name and {'{{2}}'} offer message. Finish Marketing Messages API onboarding for this business in Meta Business Manager (offers are sent through it; Meta stops marketing messages on the plain Cloud API on 13 Oct 2027). Keep the Graph API version current. If a customer replies STOP, untick their consent; replies are not handled automatically.</p>
+    <div className="form-grid cols-2">
+      <Field label="Phone number ID"><Input aria-label="Phone number ID" value={form.phoneNumberId} onChange={e => setForm({ ...form, phoneNumberId: e.target.value })} /></Field>
+      <Field label="Template name"><Input aria-label="Template name" value={form.templateName} onChange={e => setForm({ ...form, templateName: e.target.value })} /></Field>
+      <Field label="Template language code"><Input aria-label="Template language code" value={form.lang} onChange={e => setForm({ ...form, lang: e.target.value })} /></Field>
+      <Field label="Graph API version"><Input aria-label="Graph API version" value={form.apiVersion} onChange={e => setForm({ ...form, apiVersion: e.target.value })} /></Field>
+      <Field label="Access token">{settings.data?.tokenSaved && !replace ? <div>saved ✓ <button className="btn btn-sm" onClick={() => setReplace(true)}>Replace</button></div> : <Input aria-label="Access token" type="password" autoComplete="new-password" value={token} onChange={e => setToken(e.target.value)} />}</Field>
+    </div>
+    <button className="btn btn-primary" disabled={busy} onClick={save}>Save</button>
+    <h3>Send test to my number</h3><Field label="Mobile"><Input aria-label="Test mobile" value={mobile} onChange={e => setMobile(e.target.value)} /></Field>
+    <button className="btn" onClick={async () => { const picked = await run(() => api.pickImage()); if (picked) setImage(picked) }}>Choose test photo</button> {image && <span>{image.name}</span>}
+    {image && <div><img src={image.dataUrl} alt="Selected test" style={{ maxWidth: 180, maxHeight: 140 }} /></div>}
+    <p><button className="btn" disabled={busy || !mobile.trim() || !image} onClick={test}>Send test to my number</button></p>
+  </div></div>
+}
+
+const FOLLOWUP_KIND_LABELS: { key: string; label: string; hasAmount?: boolean }[] = [
+  { key: 'payment_due', label: 'Payment Due', hasAmount: true },
+  { key: 'birthday', label: 'Birthday Wishes' },
+  { key: 'anniversary', label: 'Anniversary Wishes' },
+  { key: 'scheme', label: 'Scheme Instalment Due', hasAmount: true },
+  { key: 'order', label: 'Order Ready', hasAmount: true },
+  { key: 'order_due', label: 'Order Due / Overdue', hasAmount: true },
+  { key: 'repair', label: 'Repair Ready' },
+  { key: 'memo', label: 'Approval Memo Out' },
+]
+
+function FollowUpSettings() {
+  const run = useAction()
+  const [dueDays, setDueDays] = useState('15')
+  const [memoDays, setMemoDays] = useState('7')
+  const [defaultLang, setDefaultLang] = useState<'en' | 'hi'>('en')
+  const [editLang, setEditLang] = useState<'en' | 'hi'>('en')
+  const [tpls, setTpls] = useState<{ en: Record<string, string>; hi: Record<string, string> }>({ en: {}, hi: {} })
+  const [loaded, setLoaded] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (!window.api.followups) { setLoaded(true); return }
+    window.api.followups.templates().then((cfg) => {
+      setDueDays(String(cfg.dueDays ?? 15))
+      setMemoDays(String(cfg.memoDays ?? 7))
+      setDefaultLang(cfg.defaultLang === 'hi' ? 'hi' : 'en')
+      setTpls(cfg.templates || { en: {}, hi: {} })
+      setLoaded(true)
+    }).catch(() => setLoaded(true))
+  }, [])
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      await run(async () => {
+        const d = Math.max(0, Math.trunc(Number(dueDays) || 0))
+        const m = Math.max(0, Math.trunc(Number(memoDays) || 0))
+        await window.api.settings.set({ key: 'followup_due_days', value: String(d) })
+        await window.api.settings.set({ key: 'followup_memo_days', value: String(m) })
+        await window.api.settings.set({ key: 'followup_default_lang', value: defaultLang })
+        for (const lang of ['en', 'hi'] as const) {
+          for (const k of FOLLOWUP_KIND_LABELS) {
+            await window.api.settings.set({
+              key: `followup_tpl_${k.key}_${lang}`,
+              value: tpls[lang]?.[k.key] || '',
+            })
+          }
+        }
+        return true
+      }, 'Follow-up templates & rules saved')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!loaded) return <Loading rows={4} />
+
+  return (
+    <>
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <span className="card-title">Follow-up Thresholds &amp; Language</span>
+        </div>
+        <div className="card-body">
+          <div className="form-grid cols-3">
+            <Field label="Payment due after (days)" hint="Customers with no activity for more than N days (default 15)">
+              <Input
+                className="right"
+                inputMode="numeric"
+                value={dueDays}
+                onChange={(e) => setDueDays(e.target.value)}
+              />
+            </Field>
+            <Field label="Approval memo out after (days)" hint="Unsettled customer approval memos older than N days (default 7)">
+              <Input
+                className="right"
+                inputMode="numeric"
+                value={memoDays}
+                onChange={(e) => setMemoDays(e.target.value)}
+              />
+            </Field>
+            <Field label="Default WhatsApp language">
+              <Segmented
+                value={defaultLang}
+                onChange={(v) => setDefaultLang(v as 'en' | 'hi')}
+                options={[
+                  { value: 'en', label: 'English' },
+                  { value: 'hi', label: 'हिन्दी' },
+                ]}
+              />
+            </Field>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <span className="card-title">WhatsApp Message Templates</span>
+          <span className="spacer" />
+          <Segmented
+            value={editLang}
+            onChange={(v) => setEditLang(v as 'en' | 'hi')}
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'hi', label: 'हिन्दी' },
+            ]}
+          />
+        </div>
+        <div className="card-body">
+          <p className="small muted" style={{ marginBottom: 12 }}>
+            Placeholders: <code className="mono">{'{name}'}</code>, <code className="mono">{'{shop}'}</code>,{' '}
+            <code className="mono">{'{amount}'}</code>, <code className="mono">{'{order_no}'}</code>,{' '}
+            <code className="mono">{'{due_date}'}</code>. Birthday &amp; anniversary messages never include amounts,
+            and staff without financial access never see rupee amounts. Messages open in WhatsApp for you to review and press Send.
+          </p>
+          <div className="col" style={{ gap: 12 }}>
+            {FOLLOWUP_KIND_LABELS.map((k) => (
+              <Field key={k.key} label={k.label}>
+                <textarea
+                  className="textarea"
+                  rows={2}
+                  value={tpls[editLang]?.[k.key] || ''}
+                  onChange={(e) =>
+                    setTpls((prev) => ({
+                      ...prev,
+                      [editLang]: { ...prev[editLang], [k.key]: e.target.value },
+                    }))
+                  }
+                />
+              </Field>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="sticky-actions">
+        <span className="spacer" />
+        <button className="btn btn-primary" disabled={saving} onClick={save}>
+          <Icon.save /> {saving ? 'Saving…' : 'Save Follow-up Settings'}
+        </button>
+      </div>
+    </>
+  )
+}
+

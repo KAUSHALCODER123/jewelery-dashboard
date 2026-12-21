@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { ReportActions } from '../lib/grid'
 import { Input, Loading, Segmented, useAsync } from '../lib/ui'
 import { money, todayISO } from '../lib/format'
+import { TallyExportButton } from './TaxExport'
 
 /** April–March financial year that a date falls in. */
 function fyStart(iso: string) {
@@ -35,8 +36,10 @@ export default function AccountBooks() {
       <div className="toolbar">
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} />
         <span className="muted">to</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
+        <Input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
         <button className="btn btn-sm" onClick={() => { setFrom(fyStart(today)); setTo(today) }}>This FY</button>
+        <span className="spacer" />
+        <TallyExportButton from={from} to={to} />
         <span className="spacer" />
       </div>
 

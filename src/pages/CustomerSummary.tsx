@@ -22,6 +22,7 @@ export default function CustomerSummary({ partyId, go }: { partyId: number; go: 
     { label: 'Order Advance', value: `₹${money(open.advance || 0)}`, route: 'orders' },
     { label: 'Open Orders', value: open.orders || 0, route: 'orders' },
     { label: 'Gold Schemes', value: open.schemes || 0, route: 'schemes' },
+    { label: 'Gold Loans', value: `${open.gold_loans || 0} · ₹${money(open.gold_loan_principal || 0)}`, route: 'gold-loans' },
     { label: 'Repairs', value: open.repairs || 0, route: 'repairs' },
     { label: 'Reservations', value: open.reservations || 0, route: 'reservations' },
   ]
@@ -108,7 +109,7 @@ export default function CustomerSummary({ partyId, go }: { partyId: number; go: 
                       // Receipts, orders, repairs and reservations open on their
                       // register; only a sale opens straight on the document.
                       else if (e.type === 'VOUCHER') go('receipts', { partyId })
-                      else go({ ORDER: 'orders', REPAIR: 'repairs', RESERVATION: 'reservations' }[e.type as string] || 'dashboard')
+                      else go({ ORDER: 'orders', REPAIR: 'repairs', RESERVATION: 'reservations', GOLD_LOAN: 'gold-loans' }[e.type as string] || 'dashboard')
                     }}>
                       <td>{dmy(e.doc_date)}</td>
                       <td><span className="badge">{e.type}</span></td>

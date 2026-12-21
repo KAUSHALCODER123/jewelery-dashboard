@@ -23,16 +23,24 @@ app.whenReady().then(async () => {
   const { auth, bootstrap } = require('../electron/auth.cjs')
   bootstrap()
   auth.login({ username: 'admin', password: 'admin' })  // harness signs in as owner
+  auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
 
-  for (const [g, ms] of Object.entries({ ...api, auth }))
+  const { dashboard } = require('../electron/dashboard.cjs')
+  const { followups } = require('../electron/followups.cjs')
+  for (const [g, ms] of Object.entries({ ...api, auth, dashboard, followups }))
     for (const [n, fn] of Object.entries(ms))
       ipcMain.handle(`${g}:${n}`, (_e, p) => {
         try { return { ok: true, data: fn(p ?? {}) } }
         catch (e) { return { ok: false, error: e.message } }
       })
   ipcMain.handle('app:info', () => ({ version: '1.0.0', dataDir: tmp }))
+  ipcMain.handle('app:edition', () => ({ edition: 'pro' }))
+  ipcMain.handle('backup:status', () => ({}))
   ipcMain.handle('print:html', () => ({ ok: true }))
   ipcMain.handle('send:whatsapp', () => ({ ok: true }))
+  ipcMain.handle('send:whatsappFile', () => ({ ok: true, attached: true }))
+  ipcMain.handle('print:pdfFile', () => ({ ok: true, filePath: 'C:\\Temp\\bill.pdf' }))
+  ipcMain.handle('file:reveal', () => ({ ok: true }))
   ipcMain.handle('send:sms', () => ({ ok: true }))
   ipcMain.handle('send:email', () => ({ ok: true }))
 
@@ -72,22 +80,23 @@ app.whenReady().then(async () => {
     const settings = [...document.querySelectorAll('.nav-item')].find(b => b.textContent.includes('Settings')); settings.click(); await pause()
     const toggle = [...document.querySelectorAll('label')].find(l => l.textContent.includes('Navigate list rows')); toggle.querySelector('input').click(); await pause()
     click('Invoice Design'); await pause(); click('Enable custom layout'); await pause()
-    click('+ Add field'); await pause()
+    const layout = document.querySelector('.invoice-canvas').closest('.card')
+    ;[...layout.querySelectorAll('button')].find(b => b.textContent.trim() === '+ Add field').click(); await pause()
     const input = [...document.querySelectorAll('.field')].find(f => f.querySelector('label')?.textContent.trim() === 'Field label').querySelector('input')
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Customer reference')
     input.dispatchEvent(new Event('input', { bubbles: true })); await pause()
     const drag = new DataTransfer(); drag.setData('application/invoice-field', 'header')
     document.querySelectorAll('.invoice-cell')[2].dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: drag })); await pause()
-    click('Save Design'); await pause()
-    const saved = JSON.parse((await window.api.settings.all()).invoice_config)
+    click('Save Templates'); await pause()
+    const saved = JSON.parse((await window.api.settings.all()).invoice_templates).templates[0].config
     const count = document.querySelectorAll('.invoice-block').length
     const nav = localStorage.getItem('tab-list-navigation')
     document.querySelectorAll('.nav-item')[0].click(); await pause(); settings.click(); await pause(); click('Invoice Design'); await pause()
     return { count, nav, saved, reloaded: document.querySelectorAll('.invoice-block').length }
   })()`)
-  assert.equal(result.count, 9); assert.equal(result.reloaded, 9); assert.equal(result.nav, 'true')
+  assert.equal(result.count, 9); assert.equal(result.reloaded, result.count); assert.equal(result.nav, 'true')
   assert.equal(result.saved.layout.fields.find(f => f.id === 'header').row, 2)
-  assert.ok(result.saved.layout.fields.some(f => f.label === 'Customer reference'))
+  assert.ok(result.saved.layout.fields.some(f => f.kind === 'custom' && f.label === 'Customer reference'))
   assert.equal(errors.length, 0, errors.join('\n'))
 
   // Tab walks down lists: the Series dropdown moves to the next series (React

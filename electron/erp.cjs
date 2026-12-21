@@ -96,7 +96,7 @@ function tagSearchPaged({ q, includeSold = false, page, pageSize } = {}) {
 // unsettled digital; alerts carry real routes with matching predicates.
 function dashboardV2({ business_date } = {}) {
   const db = get()
-  const t = business_date || new Date().toISOString().slice(0, 10)
+  const t = business_date || calc.localISODate()
   const monthStart = t.slice(0, 8) + '01'
   const todaySales = db.prepare(`SELECT COALESCE(SUM(total_amount),0) v, COUNT(*) n FROM sale WHERE bill_date=?`).get(t)
   const monthSales = db.prepare(`SELECT COALESCE(SUM(total_amount),0) v, COUNT(*) n FROM sale WHERE bill_date>=?`).get(monthStart)
@@ -156,7 +156,8 @@ const TIMELINE = `
   UNION ALL SELECT 'VOUCHER', id, voucher_no, voucher_date, amount FROM voucher WHERE party_id=@p
   UNION ALL SELECT 'ORDER', id, order_no, order_date, total_amount FROM order_booking WHERE party_id=@p
   UNION ALL SELECT 'REPAIR', id, '', substr(created_at,1,10), estimate FROM repair_job WHERE customer_id=@p
-  UNION ALL SELECT 'RESERVATION', id, '', substr(created_at,1,10), 0 FROM reservation WHERE customer_id=@p`
+  UNION ALL SELECT 'RESERVATION', id, '', substr(created_at,1,10), 0 FROM reservation WHERE customer_id=@p
+  UNION ALL SELECT 'GOLD_LOAN', id, loan_no, loan_date, principal FROM gold_loan WHERE party_id=@p`
 function customerSummary({ party_id, page, pageSize } = {}) {
   const db = get()
   const party = db.prepare(`SELECT * FROM party WHERE id=?`).get(party_id)
@@ -178,7 +179,9 @@ function customerSummary({ party_id, page, pageSize } = {}) {
       (SELECT COALESCE(SUM(advance_amount),0) FROM order_booking WHERE party_id=@p AND status NOT IN ('DELIVERED','CANCELLED')) advance,
       (SELECT COUNT(*) FROM gss_account WHERE party_id=@p AND closed=0) schemes,
       (SELECT COUNT(*) FROM repair_job WHERE customer_id=@p AND status NOT IN ('DELIVERED','CANCELLED')) repairs,
-      (SELECT COUNT(*) FROM reservation WHERE customer_id=@p AND status='ACTIVE') reservations`).get(p)
+      (SELECT COUNT(*) FROM reservation WHERE customer_id=@p AND status='ACTIVE') reservations,
+      (SELECT COUNT(*) FROM gold_loan WHERE party_id=@p AND status='ACTIVE') gold_loans,
+      (SELECT COALESCE(SUM(principal_outstanding),0) FROM gold_loan WHERE party_id=@p AND status='ACTIVE') gold_loan_principal`).get(p)
   return {
     party, moneyBalance: calc.r2(Number(party.opening_balance) * (party.opening_dr_cr === 'Dr' ? 1 : -1) + Number(moneyBal)),
     metalBalances: metals, open, timeline, ...pg, total,

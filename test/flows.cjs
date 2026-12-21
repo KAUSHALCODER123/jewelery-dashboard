@@ -92,13 +92,19 @@ app.whenReady().then(async () => {
   const { auth, bootstrap } = require('../electron/auth.cjs')
   bootstrap()
   auth.login({ username: 'admin', password: 'admin' })  // harness signs in as owner
+  auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
 
-  for (const [g, ms] of Object.entries({ ...api, auth }))
+  const { dashboard } = require('../electron/dashboard.cjs')
+  const { followups } = require('../electron/followups.cjs')
+  const photo = require('../electron/photos.cjs')
+  for (const [g, ms] of Object.entries({ ...api, auth, dashboard, followups, photo }))
     for (const [n, fn] of Object.entries(ms))
       ipcMain.handle(`${g}:${n}`, (_e, p) => {
         try { return { ok: true, data: fn(p ?? {}) } } catch (e) { return { ok: false, error: e.message } }
       })
   ipcMain.handle('app:info', () => ({ version: '1.0.0', dataDir: tmp }))
+  ipcMain.handle('app:edition', () => ({ edition: 'pro' }))
+  ipcMain.handle('backup:status', () => ({}))
   ipcMain.handle('print:html', () => ({ ok: true }))
   ipcMain.handle('print:pdf', () => ({ ok: true }))
   ipcMain.handle('file:saveText', () => ({ ok: true }))
@@ -120,7 +126,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('backup:restore', (_e, p) => { restoreCalledWith = p; return { ok: true, safety: 'x.db' } })
   ipcMain.handle('gdrive:status', () => ({ ok: true, data: { configured: false, connected: false } }))
   for (const c of ['gdrive:listBackups']) ipcMain.handle(c, () => ({ ok: true, data: [] }))
-  for (const c of ['send:whatsapp', 'send:sms', 'send:email']) ipcMain.handle(c, () => ({ ok: true }))
+  for (const c of ['send:whatsapp', 'send:whatsappFile', 'send:sms', 'send:email']) {
+    ipcMain.handle(c, () => ({ ok: true }))
+  }
+  ipcMain.handle('print:pdfFile', () => ({ ok: true, filePath: 'C:\\Temp\\bill.pdf' }))
+  ipcMain.handle('file:reveal', () => ({ ok: true }))
 
   const S = seed(api)
 
@@ -144,8 +154,8 @@ app.whenReady().then(async () => {
     const dash = await js(`return {
       tiles: [...document.querySelectorAll('.stat')].map(s => s.textContent.trim()),
       rows: document.querySelectorAll('.data tbody tr').length }`)
-    check('four stat tiles', dash.tiles.length, 4)
-    ok('stock tile shows fine weight', /g fine/.test(dash.tiles[2]))
+    check('six stat tiles', dash.tiles.length, 6)
+    ok('stock tile shows fine weight', dash.tiles.some(tile => /g fine/.test(tile)))
 
     // ── 2. Create a customer through the UI ───────────────────────────
     head('2. Customers — create through the form')
@@ -247,7 +257,7 @@ app.whenReady().then(async () => {
     check('bill amount incl. hallmark', tot['Bill Amount'], '50,535.00')
     // 3% is shown as the two halves the printed bill carries, never as one line.
     check('CGST @ 1.5%', tot['CGST @ 1.5%'], '758.03')
-    check('SGST @ 1.5%', tot['SGST @ 1.5%'], '758.03')
+    check('SGST @ 1.5%', tot['SGST @ 1.5%'], '758.02')
     check('total', tot['Total'], '₹52,051.05')
 
     // ── Reverse calculation: name a figure, let the making land on it ──
@@ -473,7 +483,7 @@ app.whenReady().then(async () => {
       }`)
     ok('gross weight pair shown', /Gross Wt/.test(pos.text))
     ok('net weight pair shown', /Net Wt/.test(pos.text))
-    ok('final weight pair shown', /Final Wt/.test(pos.text))
+    ok('fine weight pair shown', /Fine Wt/.test(pos.text))
     ok('a metal heading is present', pos.metals.length > 0)
     ok('the URD stock block is there', /URD Stock Details/.test(pos.text))
     ok('cash and bank both listed',

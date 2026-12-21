@@ -54,14 +54,57 @@ app.whenReady().then(async () => {
   const { auth, bootstrap } = require('../../electron/auth.cjs')
   bootstrap()
   auth.login({ username: 'admin', password: 'admin' })
+  // The app refuses to go past the login screen on the default password.
+  auth.changePassword({ currentPassword: 'admin', newPassword: 'parivar-demo' })
 
-  for (const [g, ms] of Object.entries({ ...api, auth }))
+  const { dashboard } = require('../../electron/dashboard.cjs')
+  const { followups } = require('../../electron/followups.cjs')
+  const photo = require('../../electron/photos.cjs')
+  // The tag printer is a stand-in: the film shows the settings and the test tag,
+  // it never sends bytes to a real printer.
+  const rawPrint = require('../../electron/raw-print.cjs').createRawPrint({
+    api, getPrinters: async () => [{ name: 'TSC TE244' }], send: async () => {},
+  })
+  // Tally / GSTR-1: the files are built for real (so the problem check is
+  // genuine); only the save-to-disk dialog is skipped.
+  const taxExportLib = require('../../electron/tax-export.cjs')
+  const taxExport = {
+    tallyConfig: () => taxExportLib.tallyConfig(dbmod.get()),
+    tally: (p) => ({ saved: true, count: taxExportLib.buildTallyExport(dbmod.get(), p).documents.length }),
+    gstr1Preview: (p) => {
+      const { problems } = taxExportLib.buildGstr1(dbmod.get(), api.reports, p)
+      return { review: 'demo', problems }
+    },
+    gstr1: () => ({ saved: true }),
+  }
+
+  for (const [g, ms] of Object.entries({ ...api, auth, dashboard, followups, photo, rawPrint, taxExport }))
     for (const [n, fn] of Object.entries(ms))
-      ipcMain.handle(`${g}:${n}`, (_e, p) => {
-        try { return { ok: true, data: fn(p ?? {}) } } catch (e) { return { ok: false, error: e.message } }
+      ipcMain.handle(`${g}:${n}`, async (_e, p) => {
+        try { return { ok: true, data: await fn(p ?? {}) } } catch (e) { return { ok: false, error: e.message } }
       })
   ipcMain.handle('app:info', () => ({ version: '1.24.0', dataDir: tmp }))
-  for (const c of ['print:html', 'print:pdf', 'file:saveText'])
+  ipcMain.handle('app:edition', () => ({ edition: 'pro' }))
+  ipcMain.handle('backup:status', () => ({ localAt: new Date().toISOString(), localPath: 'D:\\Backups\\parivar-today.db' }))
+  ipcMain.handle('backup:create', () => ({ ok: true, filePath: '' }))
+  // "Print" shows the real bill HTML the app generated, on screen, the way a
+  // print preview would — so the film can show the QR and the Hindi labels.
+  ipcMain.handle('print:html', async (_e, p) => {
+    const html = JSON.stringify(String(p?.html || ''))
+    await w.webContents.executeJavaScript(`(() => {
+      document.getElementById('__demo_print')?.remove()
+      const wrap = document.createElement('div')
+      wrap.id = '__demo_print'
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(30,20,15,.55);display:grid;place-items:center'
+      const frame = document.createElement('iframe')
+      frame.style.cssText = 'width:820px;height:860px;border:0;background:#fff;box-shadow:0 20px 60px rgba(0,0,0,.4);border-radius:6px'
+      frame.srcdoc = ${html}
+      wrap.appendChild(frame)
+      document.body.appendChild(wrap)
+    })()`)
+    return { ok: true }
+  })
+  for (const c of ['print:pdf', 'file:saveText'])
     ipcMain.handle(c, () => ({ ok: true }))
   ipcMain.handle('gdrive:status', () => ({ ok: true, data: { configured: false, connected: false } }))
   ipcMain.handle('gdrive:listBackups', () => ({ ok: true, data: [] }))
@@ -75,6 +118,7 @@ app.whenReady().then(async () => {
   const { tradingHistory: history } = require('./history.cjs')
   const tradingHistory = () => history(api, S)
   try { tradingHistory() } catch (e) { console.log('history:', e.message) }
+  try { await require('./whatsnew-seed.cjs').seedWhatsNew(api, S) } catch (e) { console.log('whatsnew:', e.message) }
 
   const types = api.itemType.list()
   const groups = api.itemGroup.list()
@@ -82,6 +126,7 @@ app.whenReady().then(async () => {
     goldTypeId: types.find((t) => t.name === 'Gold')?.id,
     g22Id: groups.find((g) => g.name === '22K Gold')?.id,
     pendantId: null,   // filled after the item scene creates it
+    latestSaleId: S.latestSaleId,
   }
 
   const w = new BrowserWindow({
@@ -91,6 +136,8 @@ app.whenReady().then(async () => {
       contextIsolation: true, sandbox: false,
     },
   })
+  // A beat that silently does nothing is usually a renderer error; show it.
+  w.webContents.on('console-message', (_e, level, message) => { if (level >= 2) console.log('   renderer:', message.slice(0, 200)) })
   await w.loadFile(path.join(__dirname, '..', '..', 'dist', 'index.html'))
   await new Promise((r) => setTimeout(r, 2500))
   await w.webContents.executeJavaScript(HELPERS)
@@ -109,6 +156,8 @@ app.whenReady().then(async () => {
       const started = Date.now()
       try {
         const img = await w.webContents.capturePage()
+        // The first capture can land before the window has painted.
+        if (img.isEmpty()) throw new Error("empty frame")
         const file = `p${PART}-f${String(n).padStart(6, '0')}.jpg`
         fs.writeFileSync(path.join(FRAMES, file), img.toJPEG(82))
         frames.push({ file, t: started - t0 })
@@ -154,7 +203,7 @@ app.whenReady().then(async () => {
           fired.add(i)
           // Ids that only exist once an earlier scene has created the record are
           // carried as tokens and filled in here, at the moment the beat fires.
-          const code = beats[i].js.replace('%PENDANT%', ids.pendantId ?? '')
+          const code = beats[i].js.replaceAll('%PENDANT%', ids.pendantId ?? '')
           await js(code)
         }
       }

@@ -1,0 +1,33 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Defaults: 1% earn, ₹1 per point ────────────
+  PASS  earn rate seeded = 1
+  PASS  redeem value seeded = 1
+
+── 2. A member earns points on a bill ────────────
+  PASS  bill earned 500 points = 500
+  PASS  member balance is 500 = 500
+  PASS  balance flags the member as enabled = true
+
+── 3. A non-member earns nothing ─────────────────
+  PASS  no points for a non-member = 0
+  PASS  non-member balance stays zero = 0
+
+── 4. Redeeming points discounts the next bill ───
+  PASS  200 points redeemed = 200
+  PASS  ₹200 discount applied = 200
+  PASS  bill total reduced by 200 = 49800
+  PASS  still earns on the goods value = 500
+  PASS  balance nets earn and redeem = 800
+
+── 5. Cannot redeem more than the balance ────────
+  PASS  redemption capped at the balance = 800
+  PASS  discount is the capped value = 800
+  PASS  balance after big redeem = 500
+
+── 6. Deleting a bill self-corrects the balance ──
+  PASS  balance recomputed after delete = 800
+
+16 passed, 0 failed

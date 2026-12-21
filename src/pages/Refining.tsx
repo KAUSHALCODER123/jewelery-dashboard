@@ -252,7 +252,7 @@ function RefiningForm({ id, onDone }: { id: number | null; onDone: () => void })
                   <th style={{ width: 80, textAlign: 'right' }}>Net Wt</th>
                   <th style={{ width: 66, textAlign: 'right' }}>Purity</th>
                   <th style={{ width: 82, textAlign: 'right' }}>Fine Wt</th>
-                  <th style={{ width: 80, textAlign: 'right' }}>Rate/Gm</th>
+                  <th style={{ width: 80, textAlign: 'right' }}>Rate (₹/g)</th>
                   <th style={{ width: 78, textAlign: 'right' }}>Wastage</th>
                   <th style={{ width: 100, textAlign: 'right' }}>Amount</th>
                 </tr>

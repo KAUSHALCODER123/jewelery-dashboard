@@ -31,6 +31,18 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
   const d = rep.data
   const rows: any[] = (d?.rows || []).filter((r: any) => source === 'ALL' || r.source === source)
   const tot = !d ? null : source === 'ALL' ? d.totals : d.bySource[source]
+  // The month strip must describe the same source-filtered rows as the table.
+  // Using the API's all-source roll-up here made the card contradict its own
+  // selected source whenever the user chose sale bills or old-gold bills.
+  const byMonth = Object.entries(rows.reduce((all: Record<string, any[]>, r: any) => {
+    const month = String(r.date).slice(0, 7)
+    ;(all[month] ||= []).push(r)
+    return all
+  }, {})).map(([month, monthRows]) => ({ month, ...oldGoldTotals(monthRows as any[]) }))
+  const filteredSource = {
+    SALE: oldGoldTotals(rows.filter((r) => r.source === 'SALE')),
+    URD: oldGoldTotals(rows.filter((r) => r.source === 'URD')),
+  }
 
   const report = () => ({
     baseName: `old-gold-${from}-to-${to}`,
@@ -59,7 +71,7 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
       <div className="toolbar">
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} />
         <span className="muted">to</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
+        <Input type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
         <button className="btn btn-sm" onClick={() => { setFrom(monthStartISO()); setTo(today) }}>This month</button>
         <button className="btn btn-sm" onClick={() => { setFrom(fyStart(today)); setTo(today) }}>This FY</button>
         <Segmented value={source} onChange={(v) => setSource(v as any)}
@@ -78,7 +90,7 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
         {d && <ReportActions build={report} />}
       </div>
 
-      {rep.loading || !d || !tot ? <Loading rows={6} /> : (
+      {!d || !tot ? <Loading rows={6} /> : (
         <>
           <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(5, minmax(0,1fr))' }}>
             <div className="stat">
@@ -93,13 +105,13 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
             </div>
             <div className="stat">
               <div className="stat-label">On Sale Bills</div>
-              <div className="stat-value num">{wt(d.bySource.SALE.net_wt)} g</div>
-              <div className="stat-meta">₹{money(d.bySource.SALE.amount)} · {d.bySource.SALE.bills} bills</div>
+              <div className="stat-value num">{wt(filteredSource.SALE.net_wt)} g</div>
+              <div className="stat-meta">₹{money(filteredSource.SALE.amount)} · {filteredSource.SALE.bills} bills</div>
             </div>
             <div className="stat">
               <div className="stat-label">On Old Gold Bills</div>
-              <div className="stat-value num">{wt(d.bySource.URD.net_wt)} g</div>
-              <div className="stat-meta">₹{money(d.bySource.URD.amount)} · {d.bySource.URD.bills} bills</div>
+              <div className="stat-value num">{wt(filteredSource.URD.net_wt)} g</div>
+              <div className="stat-meta">₹{money(filteredSource.URD.amount)} · {filteredSource.URD.bills} bills</div>
             </div>
             <div className="stat">
               <div className="stat-label">URD Gold in Safe Now</div>
@@ -163,7 +175,7 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
             </div>
           </div>
 
-          {d.byMonth.length > 1 && (
+          {byMonth.length > 1 && (
             <div className="card">
               <div className="card-head"><span className="card-title">Month by Month</span></div>
               <div className="card-body flush">
@@ -173,7 +185,7 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
                       <th className="r">Net Wt</th><th className="r">Avg Rate/g</th><th className="r">Amount</th></tr>
                   </thead>
                   <tbody>
-                    {d.byMonth.map((m: any) => (
+                    {byMonth.map((m: any) => (
                       <tr key={m.month}>
                         <td className="strong">{m.month}</td>
                         <td className="r num">{m.bills}</td>
@@ -192,4 +204,16 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
       )}
     </div>
   )
+}
+
+function oldGoldTotals(rows: any[]) {
+  const gross_wt = rows.reduce((sum, r) => sum + Number(r.gross_wt || 0), 0)
+  const net_wt = rows.reduce((sum, r) => sum + Number(r.net_wt || 0), 0)
+  const amount = rows.reduce((sum, r) => sum + Number(r.amount || 0), 0)
+  return {
+    gross_wt, net_wt, amount,
+    lines: rows.length,
+    bills: new Set(rows.map((r) => `${r.source}:${r.doc_no}`)).size,
+    avg_rate: net_wt ? amount / net_wt : 0,
+  }
 }

@@ -1,0 +1,20 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+  PASS  mixed line needs no item master = null
+  PASS  mixed line name survives reopen = Mixed / Miscellaneous Metal
+  PASS  whole mixed lot waits for labels = 100
+  PASS  mixed lot enters the loose gold pool = 91.6
+  PASS  purchase appears in Tag & Barcode = true
+  PASS  rings use part of the mixed purchase = 60
+  PASS  different item types share the purchase = 2
+  PASS  mixed purchase fully tallies = TALLIED
+  PASS  all four resulting pieces are linked = 4
+  PASS  metal changed form without being duplicated = 0
+  PASS  saved mixed purchase keeps both allocations = 2
+  PASS  allocated Mani appears in loose stock = 100
+  PASS  allocated Fuli appears in loose stock = 100
+  PASS  only 300 g remains available to tag = 300
+  PASS  metal pool receives only unallocated 300 g fine weight = 274.8
+
+15 passed, 0 failed

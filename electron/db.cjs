@@ -1,21 +1,75 @@
 const path = require('node:path')
 const fs = require('node:fs')
 const Database = require('better-sqlite3')
+const PHOTO_OWNER_TABLES = Object.freeze({ item: 'item', tag: 'tag_stock', order: 'order_booking', repair: 'repair_job', loan: 'gold_loan' })
 
 let db = null
 
-function open(userDataDir) {
+function recoverRestore(dir, live) {
+  const journal = path.join(dir, 'restore-journal.json')
+  if (!fs.existsSync(journal)) {
+    if (!fs.existsSync(live) && fs.readdirSync(dir).some(n => /^\.pre-restore-.*\.db$|^(?:pre-restore|before-clear)-.*\.db$/.test(n))) {
+      throw new Error('The shop database is missing but a restore copy exists. Please recover it before starting.')
+    }
+    return
+  }
+  const state = JSON.parse(fs.readFileSync(journal, 'utf8'))
+  for (const key of ['aside', 'staged', 'safety']) {
+    if (typeof state[key] !== 'string' || path.dirname(path.resolve(state[key])) !== path.resolve(dir)) throw new Error('Invalid restore journal. Please recover the shop database before starting.')
+  }
+  let message
+  if (state.step === 'install-complete' && fs.existsSync(live)) {
+    // Only a verified installation receives this marker.
+    message = 'An interrupted restore was completed. The restored books were kept.'
+  } else if (fs.existsSync(state.aside)) {
+    // If the stage was installed, its sidecars must never be replayed on the original.
+    if (!fs.existsSync(state.staged)) {
+      for (const suffix of ['-wal', '-shm']) { try { fs.unlinkSync(live + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e } }
+    }
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (fs.existsSync(state.aside + suffix)) {
+        try { fs.unlinkSync(live + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e }
+        fs.renameSync(state.aside + suffix, live + suffix)
+      }
+    }
+    message = 'An interrupted restore was rolled back. Your original books were recovered.'
+  } else if (state.step === 'prepared' && fs.existsSync(live)) {
+    message = 'An interrupted restore was cancelled. Your original books were kept.'
+  } else if (fs.existsSync(state.safety)) {
+    for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(live + suffix) } catch (e) { if (e.code !== 'ENOENT') throw e } }
+    fs.copyFileSync(state.safety, live)
+    message = 'An interrupted restore was recovered from its safety copy.'
+  } else {
+    throw new Error('Could not recover the interrupted restore. Please recover the shop database before starting.')
+  }
+  if (message.startsWith('An interrupted restore was completed')) message += ' Re-check WhatsApp offer permissions \u2014 the backup may not include recent opt-outs.'
+  fs.writeFileSync(path.join(dir, 'restore-recovery-notice.txt'), message)
+  console.warn('[restore recovery]', message)
+  for (const file of [state.staged, state.aside, state.aside + '-wal', state.aside + '-shm']) {
+    try { fs.unlinkSync(file) } catch (e) { if (e.code !== 'ENOENT') throw e }
+  }
+  fs.unlinkSync(journal)
+}
+
+function open(userDataDir, { skipRestoreRecovery = false } = {}) {
   const dir = path.join(userDataDir, 'data')
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, 'parivar.db')
 
+  if (!skipRestoreRecovery) recoverRestore(dir, file)
   db = new Database(file)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
+  require('./item-mode-migration.cjs')(db)
 
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8')
   db.exec(schema)
   migrate()
+  db.exec(`CREATE TABLE IF NOT EXISTS photo (id INTEGER PRIMARY KEY, owner_type TEXT NOT NULL CHECK(owner_type IN ('item','tag','order','repair','loan')), owner_id INTEGER NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, bytes BLOB NOT NULL, thumb BLOB NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP, actor TEXT); CREATE INDEX IF NOT EXISTS idx_photo_owner ON photo(owner_type, owner_id);`)
+  for (const [type, table] of Object.entries(PHOTO_OWNER_TABLES)) {
+    db.exec(`CREATE TRIGGER IF NOT EXISTS photo_after_delete_${table} AFTER DELETE ON ${table}
+      BEGIN DELETE FROM photo WHERE owner_type='${type}' AND owner_id=OLD.id; END;`)
+  }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_stock_discovery ON tag_stock(status,item_id,net_wt);
     CREATE INDEX IF NOT EXISTS idx_stock_location ON tag_stock(location,shelf_tray,status);
     CREATE INDEX IF NOT EXISTS idx_stock_huid ON tag_stock(huid COLLATE NOCASE);
@@ -73,7 +127,7 @@ function foldLooseItemTags() {
          direction, remark, entry_date) VALUES (?,?,?,?,?,'ADJUST',?,'IN',?,?)`
       ).run(t.item_id, Number(t.gross_wt) || 0, Number(t.qty) || 0, Number(t.purchase_rate) || 0,
             Math.round((Number(t.gross_wt) || 0) * (Number(t.purchase_rate) || 0) * 100) / 100,
-            t.tag, `Moved into the lot from tag ${t.tag}`, t.entry_date || new Date().toISOString().slice(0, 10))
+            t.tag, `Moved into the lot from tag ${t.tag}`, t.entry_date || require('./calc.cjs').localISODate())
       db.prepare(`DELETE FROM loose_stock WHERE doc_type = 'OPENING' AND doc_id = ? AND is_tagged = 1`)
         .run(t.id)
       // A tag nothing else points at can simply go; one a hold or count still
@@ -102,7 +156,9 @@ function oldestOpenPurchase(dbh, metal, net, onDate) {
     `SELECT p.id,
        (SELECT COALESCE(SUM(pi.net_wt),0) FROM purchase_item pi LEFT JOIN item i ON i.id = pi.item_id
          WHERE pi.purchase_id = p.id AND pi.direction = 'IN'
-           AND COALESCE(i.stock_mode, 'TAG') <> 'LOOSE_WT')
+           AND COALESCE(i.stock_mode, 'TAG') NOT IN ('LOOSE_WT','LOOSE_QTY_WT'))
+       - (SELECT COALESCE(SUM(a.gross_wt),0) FROM purchase_item_allocation a
+          JOIN purchase_item pi ON pi.id=a.purchase_item_id WHERE pi.purchase_id=p.id)
        - (SELECT COALESCE(SUM(net_wt),0) FROM tag_stock WHERE purchase_id = p.id)
        - (SELECT COALESCE(SUM(net_wt),0) FROM sale_item
            WHERE purchase_id = p.id AND tag_stock_id IS NULL)
@@ -131,7 +187,7 @@ function backfillLooseSales() {
        LEFT JOIN item_group g ON g.id = i.item_group_id
        LEFT JOIN item_type it ON it.id = g.item_type_id
        WHERE si.tag_stock_id IS NULL AND si.purchase_id IS NULL AND si.net_wt > 0
-         AND COALESCE(i.stock_mode, 'TAG') <> 'LOOSE_WT'
+         AND COALESCE(i.stock_mode, 'TAG') NOT IN ('LOOSE_WT','LOOSE_QTY_WT')
        ORDER BY s.bill_date, s.id, si.line_no`
     ).all()
     const set = db.prepare(`UPDATE sale_item SET purchase_id = ? WHERE id = ?`)
@@ -145,7 +201,7 @@ function backfillLooseSales() {
        JOIN sale_return r ON r.id = ri.return_id
        LEFT JOIN item i ON i.id = ri.item_id
        WHERE ri.tag_stock_id IS NULL AND ri.purchase_id IS NULL AND r.against_sale_id IS NOT NULL
-         AND COALESCE(i.stock_mode, 'TAG') <> 'LOOSE_WT'`
+         AND COALESCE(i.stock_mode, 'TAG') NOT IN ('LOOSE_WT','LOOSE_QTY_WT')`
     ).all()
     const soldFrom = db.prepare(
       `SELECT purchase_id FROM sale_item
@@ -169,6 +225,7 @@ function backfillLooseSales() {
 function migrate() {
   const columns = (table) =>
     db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
+
 
   // Distinguishes movements of *tagged pieces* from movements of *loose metal*,
   // so the two can be reported separately and a conversion can move weight from
@@ -207,6 +264,53 @@ function migrate() {
   const addCol = (table, col, decl) => {
     if (!columns(table).includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`)
   }
+  addCol('party', 'whatsapp_offers', 'INTEGER NOT NULL DEFAULT 0')
+  db.exec(`CREATE TABLE IF NOT EXISTS wa_broadcast (
+    id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, actor TEXT NOT NULL,
+    message TEXT NOT NULL, image_name TEXT NOT NULL, template TEXT NOT NULL,
+    lang TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, client_key TEXT
+  );`)
+  addCol('wa_broadcast', 'client_key', 'TEXT')
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS wa_broadcast_client_key ON wa_broadcast(client_key) WHERE client_key IS NOT NULL')
+  const recipientSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='wa_broadcast_recipient'").get()?.sql || ''
+  if (recipientSql && !recipientSql.includes('claimed_at')) {
+    db.transaction(() => {
+      db.exec(`ALTER TABLE wa_broadcast_recipient RENAME TO wa_broadcast_recipient_old;
+      CREATE TABLE wa_broadcast_recipient (
+        id INTEGER PRIMARY KEY, broadcast_id INTEGER NOT NULL REFERENCES wa_broadcast(id),
+        party_id INTEGER, name TEXT NOT NULL, phone TEXT NOT NULL, status TEXT NOT NULL,
+        wa_message_id TEXT, error TEXT, sent_at TEXT, claimed_at TEXT,
+        UNIQUE(broadcast_id, party_id)
+      );
+      INSERT INTO wa_broadcast_recipient(id,broadcast_id,party_id,name,phone,status,wa_message_id,error,sent_at)
+        SELECT r.id,r.broadcast_id,r.party_id,COALESCE(p.name,''),r.phone,
+          CASE r.status WHEN 'SENT' THEN 'ACCEPTED' WHEN 'SENDING' THEN 'UNKNOWN' ELSE r.status END,
+          r.wa_message_id,r.error,r.sent_at FROM wa_broadcast_recipient_old r LEFT JOIN party p ON p.id=r.party_id;
+      DROP TABLE wa_broadcast_recipient_old;`)
+    })()
+  } else if (!recipientSql) {
+    db.exec(`CREATE TABLE wa_broadcast_recipient (
+      id INTEGER PRIMARY KEY, broadcast_id INTEGER NOT NULL REFERENCES wa_broadcast(id),
+      party_id INTEGER, name TEXT NOT NULL, phone TEXT NOT NULL, status TEXT NOT NULL,
+      wa_message_id TEXT, error TEXT, sent_at TEXT, claimed_at TEXT,
+      UNIQUE(broadcast_id, party_id)
+    )`)
+  }
+  addCol('wa_broadcast_recipient', 'claim_run_id', 'TEXT')
+  for (const row of db.prepare('SELECT DISTINCT broadcast_id,phone FROM wa_broadcast_recipient').all()) {
+    if (!/^\+[1-9]\d{9,14}$/.test(row.phone)) db.prepare("UPDATE wa_broadcast SET status='ARCHIVED' WHERE id=?").run(row.broadcast_id)
+  }
+  addCol('sale', 'client_key', 'TEXT')
+  addCol('sale', 'gst_intra', 'INTEGER')
+  // Which original bill line a sales-return row came from (stable line number;
+  // sale_item ids change when a bill is re-saved). NULL on older returns.
+  addCol('sale_return_item', 'sale_line_no', 'INTEGER')
+  // How a sales-return refund went out: 'Cash' (drawer), 'Bank' (UPI/card/NEFT), or 'Split'.
+  addCol('sale_return', 'refund_mode', "TEXT DEFAULT 'Cash'")
+  addCol('sale_return', 'refund_cash', 'REAL NOT NULL DEFAULT 0')
+  addCol('sale_return', 'refund_bank', 'REAL NOT NULL DEFAULT 0')
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS sale_client_key_unique ON sale(client_key) WHERE client_key IS NOT NULL`)
   // Making charged as a percentage of the metal value. Existing rows get 0, so a
   // bill priced per gram of making is unaffected.
   addCol('sale_item', 'mkg_pct', 'REAL NOT NULL DEFAULT 0')
@@ -227,6 +331,16 @@ function migrate() {
   addCol('purchase', 'paid_fine_wt', 'REAL NOT NULL DEFAULT 0')
   addCol('purchase', 'paid_fine_rate', 'REAL NOT NULL DEFAULT 0')
   addCol('purchase', 'paid_fine_amount', 'REAL NOT NULL DEFAULT 0')
+  // A real piece rarely lands on an invoice's net weight to the milligram. The
+  // owner can accept that final short/over difference without rewriting either
+  // the purchase or its tags; later tag changes expose a new difference again.
+  addCol('purchase', 'tally_adjustment_net', 'REAL NOT NULL DEFAULT 0')
+  db.exec(`CREATE TABLE IF NOT EXISTS purchase_item_allocation (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    purchase_item_id INTEGER NOT NULL REFERENCES purchase_item(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES item(id),
+    gross_wt REAL NOT NULL CHECK (gross_wt > 0)
+  )`)
   addCol('tag_stock', 'purchase_id', 'INTEGER REFERENCES purchase(id)')
   addCol('tag_stock', 'stone_rate', 'REAL NOT NULL DEFAULT 0')
   addCol('tag_stock', 'diamond_wt', 'REAL NOT NULL DEFAULT 0')
@@ -268,6 +382,10 @@ function migrate() {
   // Barcode reprint protection: when a piece's label was last printed, and how
   // many times. A tag never printed has an empty date, which is what the
   // "Not Printed Only" filter looks for.
+  addCol('company', 'name_local', "TEXT NOT NULL DEFAULT ''")
+  addCol('company', 'address_local', "TEXT NOT NULL DEFAULT ''")
+  addCol('item_group', 'print_name_local', "TEXT NOT NULL DEFAULT ''")
+  addCol('item', 'print_name_local', "TEXT NOT NULL DEFAULT ''")
   addCol('tag_stock', 'label_printed_at', "TEXT DEFAULT ''")
   addCol('tag_stock', 'label_print_count', 'INTEGER NOT NULL DEFAULT 0')
 
@@ -299,7 +417,10 @@ function migrate() {
   // Direct-amount bills: the line's typed amount (GST included on a GST bill)
   // is kept as typed, so reopening the bill shows the figure that was agreed.
   addCol('sale', 'direct_amount', 'INTEGER NOT NULL DEFAULT 0')
+  addCol('sale', 'hide_item_amounts', 'INTEGER NOT NULL DEFAULT 0')
   addCol('sale_item', 'entered_amount', 'REAL NOT NULL DEFAULT 0')
+  // NULL retains calculated pricing on existing old gold bills.
+  addCol('sale_urd', 'entered_amount', 'REAL')
   // Accounts enrolled before the account carried its own terms inherit them
   // from their scheme template, which is where they lived at the time.
   db.exec(`
@@ -337,6 +458,7 @@ function migrate() {
   // but a loose item's weight has to come off that item's own lot, so the return
   // has to say which item it was.
   addCol('purchase_return_item', 'item_id', 'INTEGER')
+  addCol('purchase_return_item', 'purchase_line_no', 'INTEGER')
 
   // Which bill an order became. Orders delivered before this column existed have
   // no way to say, so they stay NULL — cancelling one of those old bills still
@@ -521,6 +643,16 @@ function migrate() {
     name TEXT NOT NULL UNIQUE, applied_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     detail TEXT DEFAULT ''
   );
+  CREATE TABLE IF NOT EXISTS followup_done (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind       TEXT NOT NULL,
+    ref_id     INTEGER NOT NULL,
+    period_key TEXT NOT NULL,
+    actor      TEXT DEFAULT '',
+    done_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    UNIQUE (kind, ref_id, period_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_followup_done_lookup ON followup_done(kind, ref_id, period_key);
   `)
   for (const m of ['erp_r1_r4_baseline']) {
     db.prepare(`INSERT OR IGNORE INTO migration_log (name, detail) VALUES (?,?)`).run(m, 'ERP plan R1-R4 foundation tables')
@@ -595,6 +727,9 @@ function seed() {
     // weight scheme's gain) is its own cost. Redeemed through the scheme
     // liability it drove that account negative and never reached the P&L.
     ['5120', 'Scheme Bonus', 'Expense', 'Indirect Expense', 1],
+    ['1200', 'Gold Loans Receivable', 'Asset', 'Current Asset', 1],
+    ['4200', 'Gold Loan Interest', 'Income', 'Revenue', 1],
+    ['5130', 'Staff Salary', 'Expense', 'Indirect Expense', 1],
   ]
   const insAcc = db.prepare(
     `INSERT OR IGNORE INTO account (code, name, acc_type, acc_group, is_system) VALUES (?,?,?,?,?)`
@@ -618,6 +753,9 @@ function seed() {
     ['KARAGIR_ISSUE', 'KI', 'Material issued to karagir'],
     ['KARAGIR_RECEIVE', 'KR', 'Order received from karagir'],
     ['TRANSFER', 'TR', 'Stock transfer between branches'],
+    ['GOLD_LOAN', 'GL', 'Gold loan'],
+    ['GOLD_LOAN_RECEIPT', 'GLR', 'Gold loan receipt'],
+    ['STAFF', 'STF', 'Staff member'],
   ]
   const insSeries = db.prepare(
     `INSERT OR IGNORE INTO voucher_series (doc_type, prefix, label) VALUES (?,?,?)`
@@ -695,4 +833,4 @@ function peekDocNo(docType, prefix) {
   return `${prefix}${row ? row.next_no : 1}`
 }
 
-module.exports = { open, get, close, nextDocNo, peekDocNo, defaultFyStart, oldestOpenPurchase }
+module.exports = { open, get, close, nextDocNo, peekDocNo, defaultFyStart, oldestOpenPurchase, PHOTO_OWNER_TABLES }

@@ -1,0 +1,56 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+══ Twelve months of trading ══════════════════════════════
+  PASS  a year of bills went through = 48
+  PASS  the books footed after every single document = 0
+  PASS  and that was checked many times = true
+
+══ Diwali — a month of trade in one afternoon ════════════
+  PASS  twelve bills in one day = 12
+  PASS  the day book counted them all = 12
+  PASS  and totalled them correctly = 1483756.2000000002
+  PASS  the books still foot after the rush = 13636980
+  PASS  and the day did move the books = true
+
+══ CONSERVATION — where did every gram go? ═══════════════
+  PASS  the ledger position equals the trays plus the pool = 408
+  PASS  and the tagged part is really on the shelf = true
+  PASS  no gold was invented = true
+
+══ The same customer, a dozen visits later ═══════════════
+  PASS  Anita: statement still matches after a year = 1567875.55
+  PASS  Bharat: statement still matches after a year = 1543877.55
+  PASS  Chetna: statement still matches after a year = 1417801.2
+  PASS  Dinesh: statement still matches after a year = 1320423.85
+  PASS  Eknath: statement still matches after a year = 1317258.85
+
+══ A scheme that actually runs its course ════════════════
+  PASS  eleven instalments to pay = 11
+  PASS  member paid 33,000 over the year = 33000
+  PASS  shop adds 3,000 at maturity = 36000
+  PASS  and it only counted as matured once complete = true
+  PASS  books still foot with a scheme liability sitting there = 13669980
+  PASS  the liability is the money actually collected = 33000
+
+══ Year end ══════════════════════════════════════════════
+  PASS  trial balance foots = 13669980
+  PASS  balance sheet balances = 7807130.7
+  PASS  the year made a profit = true
+  PASS  closing stock is more than just the tagged pieces = true
+  PASS  the difference is the loose metal in the safe = true
+  PASS  the balance sheet carries the same closing stock = 2966942.7
+  PASS  cash book agrees with the trial balance = 33000
+  PASS  a full year of GST reconciles = 216729
+  PASS  the supplier account survived a year of buying and paying = -6412680
+
+══ Reports do not disagree with each other ═══════════════
+  PASS  stock report piece count equals the trays = 12
+  PASS  debtors still tie to the trial balance = 7167237
+  PASS  MIS sees the year’s sales = true
+  PASS  and its revenue equals what those pieces were billed at = 7224300
+
+════════════════════════════════════════════════════════════
+35 passed, 0 failed
+════════════════════════════════════════════════════════════

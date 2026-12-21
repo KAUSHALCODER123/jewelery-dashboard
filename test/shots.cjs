@@ -27,7 +27,11 @@ app.whenReady().then(async () => {
       })
   ipcMain.handle('app:info', () => ({ version: '1.0.0', dataDir: tmp }))
   ipcMain.handle('print:html', () => ({ ok: true }))
-  for (const c of ['send:whatsapp', 'send:sms', 'send:email']) ipcMain.handle(c, () => ({ ok: true }))
+  for (const c of ['send:whatsapp', 'send:whatsappFile', 'send:sms', 'send:email']) {
+    ipcMain.handle(c, () => ({ ok: true }))
+  }
+  ipcMain.handle('print:pdfFile', () => ({ ok: true, filePath: 'C:\\Temp\\bill.pdf' }))
+  ipcMain.handle('file:reveal', () => ({ ok: true }))
 
   // ── Sample shop data ──
   api.company.save({ ...api.company.read(), name: 'Parivar Jewellers', address: 'MG Road, Pune',

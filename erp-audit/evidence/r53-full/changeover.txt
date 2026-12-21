@@ -1,0 +1,47 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. An unanswered question is not a pass ───────
+  PASS  nothing counted as checked = 0
+  PASS  and nothing counted as agreeing = 0
+  PASS  every line says so = true
+  PASS  no difference is invented = true
+  PASS  a blank form reports zero agreement, not total agreement = 0
+
+── 2. It shows our own figure to check against ───
+  PASS  cash is the opening balance = 100000
+  PASS  the customer owes the bill = 144200
+  PASS  gold on hand is nil — the piece was sold = 0
+  PASS  and the units are labelled = g
+
+── 3. It catches a difference and says where to look 
+  PASS  two figures were checked = 2
+  PASS  one agrees = 1
+  PASS  one differs = 1
+  PASS  cash agrees = agrees
+  PASS  debtors differ = differs
+  PASS  by exactly the gap = 4200
+  PASS  and it says where to chase it = true
+  PASS  the debtor is named = true
+
+── 4. It agrees when the books really do agree ───
+  PASS  three checked = 3
+  PASS  all three agree = 3
+  PASS  none differ = 0
+
+── 5. A gram is held to a tighter tolerance than a rupee 
+  PASS  40 paise is treated as agreement = agrees
+  PASS  ten milligrams is not = differs
+  PASS  and the gap is reported = 0.01
+
+── 6. It flags the usual reason stock will not tie 
+  PASS  the unpriced piece is counted = 1
+  PASS  it is in the weight = 14.16
+  PASS  but contributes nothing to the value = 54960
+
+── 7. The check moves with the date ──────────────
+  PASS  before the bill, nobody owed anything = 0
+  PASS  so it agrees on that date = agrees
+
+28 passed, 0 failed

@@ -1,0 +1,28 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+  PASS  loan number = GL1
+  PASS  loan persisted = 1
+  PASS  assessed value = 205184
+  PASS  cash paid out = 100000
+  PASS  loan asset debited = 100000
+  PASS  cannot release before settlement: ₹100000.00 is still due; receive it before releasing the gold
+  PASS  active packet cannot be reused: This custody packet number is already attached to an active loan
+  PASS  30-day interest = 1479.45
+  PASS  interest cleared first = 1479.45
+  PASS  first principal reduction = 8520.55
+  PASS  principal after first payment = 91479.45
+  PASS  interest on reduced principal = 1353.39
+  PASS  principal fully repaid = 0
+  PASS  interest fully repaid = 0
+  PASS  loan asset settled = 3.637978807091713e-12
+  PASS  interest income credited = 2832.84
+  PASS  payment history retained = 2
+  PASS  loan closed = CLOSED
+  PASS  release recipient retained = Meera Shah
+  PASS  audit lifecycle = 4
+  PASS  closed loan no longer overdue = 0
+  PASS  closed business day blocks disbursement: 01/Apr/2026 is closed in Daily Closing — the owner must reopen it first.
+  PASS  loan survives database restart = GL1
+
+Gold loans: 23 passed, 0 failed

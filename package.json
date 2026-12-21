@@ -1,7 +1,8 @@
 {
   "name": "parivar-jewellery-erp",
+  "edition": "pro",
   "productName": "Parivar Jewellery ERP",
-  "version": "1.30.0",
+  "version": "1.30.7",
   "description": "Jewellery ERP desktop software — sales, invoicing, purchase, item creation, CRM and refining",
   "main": "electron/main.cjs",
   "author": "Parivar",
@@ -18,14 +19,19 @@
     "test:full": "electron ./test/full.cjs",
     "demo": "electron ./scripts/seed-demo.cjs",
     "test:flows": "vite build && electron ./test/flows.cjs",
-    "test:all": "vite build && node ./test/parse.cjs && electron ./test/e2e.cjs && electron ./test/full.cjs && electron ./test/auth.cjs && electron ./test/backup.cjs && electron ./test/weightwise.cjs && electron ./test/acstock.cjs && electron ./test/returns.cjs && electron ./test/oldgold.cjs && electron ./test/untagged.cjs && electron ./test/karagir.cjs && electron ./test/books.cjs && electron ./test/orderbooking.cjs && electron ./test/rated.cjs && electron ./test/multimetal.cjs && electron ./test/outstanding.cjs && electron ./test/registers.cjs && electron ./test/gst.cjs && electron ./test/stockmaster.cjs && electron ./test/looseitem.cjs && electron ./test/looseflow.cjs && electron ./test/purchasetally.cjs && electron ./test/tag-summary.cjs && electron ./test/print-logo.cjs && electron ./test/loyalty.cjs && electron ./test/gssweight.cjs && electron ./test/stockedit.cjs && electron ./test/ratemaster.cjs && electron ./test/splitpay.cjs && electron ./test/gridcard.cjs && electron ./test/misreports.cjs && electron ./test/daybook.cjs && electron ./test/bugfixes.cjs && electron ./test/shopmonth.cjs && electron ./test/shopstress.cjs && electron ./test/shopyear.cjs && electron ./test/changeover.cjs && electron ./test/changeoverday.cjs && electron ./test/faults.cjs && electron ./test/gdrive.cjs && electron ./test/mobile.cjs && electron ./test/hunt.cjs && electron ./test/custom-design.cjs && electron ./test/custom-design-ui.cjs && electron ./test/direct-amount.cjs && electron ./test/loosepool.cjs && electron ./test/inventory-discovery.cjs && electron ./test/erp-core.cjs && electron ./test/repairs-hallmark.cjs && electron ./test/custody-catalogue.cjs && electron ./test/closing-count-park.cjs && electron ./test/stockguards.cjs && electron ./test/accounts-hunt.cjs && electron ./test/books-orders.cjs && electron ./test/locks.cjs && electron ./test/ui.cjs && electron ./test/layout.cjs && electron ./test/flows.cjs",
+    "test:all": "vite build && node ./test/parse.cjs && electron ./test/e2e.cjs && electron ./test/full.cjs && electron ./test/auth.cjs && electron ./test/backup.cjs && electron ./test/weightwise.cjs && electron ./test/acstock.cjs && electron ./test/returns.cjs && electron ./test/oldgold.cjs && electron ./test/untagged.cjs && electron ./test/karagir.cjs && electron ./test/books.cjs && electron ./test/orderbooking.cjs && electron ./test/rated.cjs && electron ./test/multimetal.cjs && electron ./test/outstanding.cjs && electron ./test/registers.cjs && electron ./test/gst.cjs && electron ./test/cp-tax-export.cjs && electron ./test/tally-send.cjs && electron ./test/stockmaster.cjs && electron ./test/looseitem.cjs && electron ./test/looseflow.cjs && electron ./test/purchasetally.cjs && electron ./test/mixed-purchase.cjs && electron ./test/tag-summary.cjs && electron ./test/last-labelled.cjs && electron ./test/print-logo.cjs && electron ./test/loyalty.cjs && electron ./test/gssweight.cjs && electron ./test/stockedit.cjs && electron ./test/ratemaster.cjs && electron ./test/splitpay.cjs && electron ./test/gridcard.cjs && electron ./test/misreports.cjs && electron ./test/daybook.cjs && electron ./test/bugfixes.cjs && electron ./test/shopmonth.cjs && electron ./test/shopstress.cjs && electron ./test/shopyear.cjs && electron ./test/changeover.cjs && electron ./test/changeoverday.cjs && electron ./test/faults.cjs && electron ./test/purchase-print.cjs && electron ./test/gdrive.cjs && electron ./test/mobile.cjs && electron ./test/hunt.cjs && electron ./test/custom-design.cjs && electron ./test/custom-design-ui.cjs && electron ./test/direct-amount.cjs && electron ./test/loosepool.cjs && electron ./test/inventory-discovery.cjs && electron ./test/erp-core.cjs && electron ./test/repairs-hallmark.cjs && electron ./test/custody-catalogue.cjs && electron ./test/closing-count-park.cjs && electron ./test/stockguards.cjs && electron ./test/accounts-hunt.cjs && electron ./test/books-orders.cjs && electron ./test/locks.cjs && electron ./test/ui.cjs && electron ./test/layout.cjs && electron ./test/flows.cjs && electron ./test/gold-loans.cjs && electron ./test/staff-payroll.cjs && electron ./test/zz-audit-reports.cjs",
+    "test:gold-loans": "electron ./test/gold-loans.cjs",
+    "test:staff": "electron ./test/staff-payroll.cjs",
     "test:looseitem": "electron ./test/looseitem.cjs",
     "test:looseflow": "electron ./test/looseflow.cjs",
     "test:purchasetally": "electron ./test/purchasetally.cjs",
     "test:tag-summary": "vite build && electron ./test/tag-summary.cjs",
     "test:parse": "node ./test/parse.cjs",
+    "test:invoice-templates": "node ./test/invoice-templates.cjs",
     "test:splitpay": "electron ./test/splitpay.cjs",
     "test:backup": "electron ./test/backup.cjs",
+    "test:purchase-print": "electron ./test/purchase-print.cjs",
+    "test:purchase-preview": "electron ./test/shots-purchase-preview.cjs",
     "test:weightwise": "electron ./test/weightwise.cjs",
     "test:acstock": "electron ./test/acstock.cjs",
     "test:returns": "electron ./test/returns.cjs",
@@ -37,6 +43,7 @@
     "test:outstanding": "electron ./test/outstanding.cjs",
     "test:registers": "electron ./test/registers.cjs",
     "test:gst": "electron ./test/gst.cjs",
+    "test:tally": "electron ./test/cp-tax-export.cjs && electron ./test/tally-send.cjs",
     "test:stockmaster": "electron ./test/stockmaster.cjs",
     "test:loyalty": "electron ./test/loyalty.cjs",
     "test:gssweight": "electron ./test/gssweight.cjs",
@@ -45,6 +52,7 @@
     "test:loosepool": "electron ./test/loosepool.cjs",
     "test:erp": "electron ./test/inventory-discovery.cjs && electron ./test/erp-core.cjs && electron ./test/repairs-hallmark.cjs && electron ./test/custody-catalogue.cjs && electron ./test/closing-count-park.cjs",
     "test:direct-amount": "electron ./test/direct-amount.cjs",
+    "test:mixed-purchase": "electron ./test/mixed-purchase.cjs",
     "test:custom-design": "vite build && electron ./test/custom-design.cjs && electron ./test/custom-design-ui.cjs",
     "manual": "electron ./scripts/make-manual.cjs",
     "test:auth": "electron ./test/auth.cjs",
@@ -54,6 +62,7 @@
     "test:gridcard": "electron ./test/gridcard.cjs",
     "test:misreports": "electron ./test/misreports.cjs",
     "test:daybook": "electron ./test/daybook.cjs",
+    "test:reports-audit": "electron ./test/zz-audit-reports.cjs",
     "test:bugfixes": "electron ./test/bugfixes.cjs",
     "test:shopmonth": "electron ./test/shopmonth.cjs",
     "test:shopstress": "electron ./test/shopstress.cjs",
@@ -67,7 +76,11 @@
     "manual:owner": "electron ./scripts/make-manual.cjs docs/shop-owner-manual.html docs/Parivar-Shop-Owner-Manual.pdf",
     "demo:features": "vite build && electron ./scripts/demo/features.cjs",
     "demo:tour": "vite build && node ./scripts/demo/tour-all.mjs",
-    "test:print-logo": "electron ./test/print-logo.cjs"
+    "test:print-logo": "electron ./test/print-logo.cjs",
+    "test:wa-bill": "electron ./test/wa-bill.cjs",
+    "test:templates": "electron ./test/templates.cjs",
+    "test:tpl-ui": "vite build && electron ./test/tpl-ui.cjs",
+    "test:startup": "vite build && cross-env NODE_ENV=production electron ./test/startup.cjs"
   },
   "dependencies": {
     "better-sqlite3": "^11.7.0",
@@ -119,7 +132,8 @@
       "buildResources": "build"
     },
     "asarUnpack": [
-      "**/*.node"
+      "**/*.node",
+      "**/*.ps1"
     ]
   }
 }

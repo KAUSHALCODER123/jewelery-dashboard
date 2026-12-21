@@ -1,0 +1,15 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+PASS online snapshot integrity with active writer
+PASS snapshot excludes uncommitted data
+PASS interrupted restore preserves original data
+PASS restore swaps and reopens
+PASS restore safety is verified
+PASS populated allocation cleared
+PASS clear preserves foreign keys
+PASS allocation and weight restored
+PASS local snapshot once per local day
+PASS retains last 14 local days
+PASS Drive failure is reported without throwing
+11 passed, 0 failed

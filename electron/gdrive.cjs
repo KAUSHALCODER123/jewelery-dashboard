@@ -28,6 +28,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { shell, safeStorage } = require('electron')
 const { get } = require('./db.cjs')
+const { snapshot, exclusive } = require('./backup.cjs')
+const os = require('node:os')
 
 const SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
@@ -355,6 +357,7 @@ async function prune(token, folderId) {
 let userDataDir = ''
 const init = (dir) => { userDataDir = dir }
 
+let backupRunning = null
 const gdrive = {
   /** Everything Settings needs to render the Google Drive panel. */
   status: () => ({
@@ -405,13 +408,19 @@ const gdrive = {
   },
 
   /** Checkpoint the database and upload a copy. */
-  backupNow: async () => {
+  backupNow: () => {
+    if (backupRunning) return backupRunning
+    backupRunning = exclusive(async () => {
     const token = await getAccessToken()
-    const src = path.join(userDataDir, 'data', 'parivar.db')
-
-    // Fold the write-ahead log into the main file so the copy is complete.
-    get().pragma('wal_checkpoint(TRUNCATE)')
-    const buffer = fs.readFileSync(src)
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-drive-'))
+    let buffer
+    try {
+      const file = path.join(tempDir, 'backup.db')
+      await snapshot(get(), file)
+      buffer = fs.readFileSync(file)
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true })
+    }
 
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
     const name = `parivar-backup-${stamp}.db`
@@ -427,6 +436,8 @@ const gdrive = {
       name, id: file.id, bytes: buffer.length,
       kept: pruned.kept, removed: pruned.removed,
     }
+    }).finally(() => { backupRunning = null })
+    return backupRunning
   },
 
   /** The backups currently sitting in Drive. */
@@ -458,7 +469,8 @@ const gdrive = {
     if (setting('gdrive_auto_daily') !== '1') return { skipped: 'off' }
     if (!setting('gdrive_refresh_token')) return { skipped: 'not connected' }
     const last = setting('gdrive_last_backup_at')
-    if (last && Date.now() - new Date(last).getTime() < 20 * 3600 * 1000) {
+    const { localDay } = require('./backup-scheduler.cjs')
+    if (last && localDay(new Date(last)) === localDay(new Date())) {
       return { skipped: 'already backed up today' }
     }
     return gdrive.backupNow()

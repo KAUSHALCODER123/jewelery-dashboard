@@ -90,7 +90,8 @@ function Mis() {
     }
   }
 
-  if (rep.loading || !d) return <Loading rows={6} />
+  // Keep the toolbar and prior table mounted while a changed filter reloads.
+  if (!d) return <Loading rows={6} />
   const rows: any[] = (d as any)[view] || []
 
   return (
@@ -103,7 +104,7 @@ function Mis() {
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)}
               style={{ width: 150 }} />
             <span className="muted">to</span>
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)}
+            <Input type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)}
               style={{ width: 150 }} />
             <button className="btn btn-sm"
               onClick={() => { setFrom(fyStart(today)); setTo(today) }}>This FY</button>
@@ -178,7 +179,7 @@ function Mis() {
                     <tr key={i}>
                       {r.map((c, j) => (
                         <td key={j} className={typeof c === 'number' ? 'r num' : ''}>
-                          {typeof c === 'number' ? money(c) : (c ?? '—')}
+                          {formatValue(exportData().headers[j], c)}
                         </td>
                       ))}
                     </tr>
@@ -195,7 +196,10 @@ function Mis() {
 
 function SchemeReports() {
   const [kind, setKind] = useState('allocated')
-  const rep = useAsync(() => window.api.reports.schemeReport({ kind }), [kind])
+  const today = todayISO()
+  const [from, setFrom] = useState(fyStart(today))
+  const [to, setTo] = useState(today)
+  const rep = useAsync(() => window.api.reports.schemeReport({ kind, from, to }), [kind, from, to])
   const rows: any[] = rep.data?.rows || []
 
   const COLS: Record<string, { headers: string[]; row: (r: any) => any[] }> = {
@@ -240,9 +244,16 @@ function SchemeReports() {
             { value: 'received', label: 'Received' },
             { value: 'sales', label: 'Scheme Sales' },
           ]} />
+        {kind !== 'master' && <>
+          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} />
+          <span className="muted">to</span>
+          <Input type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
+          <button className="btn btn-sm" onClick={() => { setFrom(fyStart(today)); setTo(today) }}>This FY</button>
+        </>}
         <span className="spacer" />
         <ReportActions build={() => ({
           baseName: `scheme-${kind}`, title: `Gold Scheme — ${kind}`,
+          meta: kind === 'master' ? undefined : `${from} to ${to}`,
           headers: spec.headers, rows: rows.map(spec.row),
         })} />
       </div>
@@ -264,10 +275,7 @@ function SchemeReports() {
                     <tr key={i}>
                       {spec.row(r).map((c, j) => (
                         <td key={j} className={typeof c === 'number' ? 'r num' : ''}>
-                          {typeof c === 'number'
-                            ? (spec.headers[j].includes('g') && !spec.headers[j].includes('₹')
-                                ? wt(c) : money(c))
-                            : (c || '—')}
+                          {formatValue(spec.headers[j], c)}
                         </td>
                       ))}
                     </tr>
@@ -280,4 +288,15 @@ function SchemeReports() {
       </div>
     </div>
   )
+}
+
+/** Report grids mix rupees, physical weights and counts.  Formatting every
+ * number as money silently rounds gold weights and makes counts look monetary. */
+function formatValue(header: string, value: unknown) {
+  if (value === null || value === undefined || value === '') return '—'
+  if (typeof value !== 'number') return String(value)
+  if (/(Wt|Weight|Grams|Accrued g|Balance g|Fine Wt|Per Period)/.test(header)) return wt(value)
+  if (/(Purity|Margin|%)/.test(header)) return `${num(value).toFixed(2)}%`
+  if (/(Age|Quiet|Days|Bills|Lines|Pieces|Members|Paid|Due|Paying|Total$)/.test(header)) return String(Math.round(value))
+  return money(value)
 }

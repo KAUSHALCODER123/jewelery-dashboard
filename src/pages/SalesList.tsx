@@ -2,13 +2,15 @@ import React, { useState } from 'react'
 import { Icon } from '../lib/icons'
 import { Empty, Input, Loading, useAsync, useDebounced } from '../lib/ui'
 import { dmy, money, monthStartISO, toCsv, todayISO } from '../lib/format'
-import { buildInvoice, billMessage, printInvoice } from '../lib/printing'
+import { printInvoice, shareInvoice } from '../lib/printing'
+import { ShareHint, useBillShare } from '../lib/share'
 
 export default function SalesList({ go }: { go: (n: string, p?: any) => void }) {
   const [from, setFrom] = useState(monthStartISO())
   const [to, setTo] = useState(todayISO())
   const [search, setSearch] = useState('')
   const q = useDebounced(search, 250)
+  const { share, busy, ask, setAsk } = useBillShare()
 
   const list = useAsync(() => window.api.sale.list({ from, to, search: q }), [from, to, q])
 
@@ -18,12 +20,8 @@ export default function SalesList({ go }: { go: (n: string, p?: any) => void }) 
 
   const print = async (id: number) => { await printInvoice(id) }
 
-  const whatsapp = async (id: number) => {
-    const b = await buildInvoice(id)
-    if (!b) return
-    const mobile = b.data.sale.mobile || b.data.party?.whatsapp || b.data.party?.mobile
-    await window.api.send.whatsapp({ mobile, text: billMessage(b.data) })
-  }
+  /** Open WhatsApp on this bill's chat, with the bill's own PDF ready to attach. */
+  const whatsapp = (id: number) => share(() => shareInvoice(id))
 
   const exportCsv = async () => {
     const csv = toCsv(
@@ -38,6 +36,7 @@ export default function SalesList({ go }: { go: (n: string, p?: any) => void }) 
 
   return (
     <div>
+      <ShareHint ask={ask} onClose={() => setAsk(null)} />
       <div className="toolbar">
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} />
         <span className="muted">to</span>
@@ -93,7 +92,8 @@ export default function SalesList({ go }: { go: (n: string, p?: any) => void }) 
                         <button className="btn btn-ghost btn-icon btn-sm" title="Print" onClick={() => print(r.id)}>
                           <Icon.print />
                         </button>
-                        <button className="btn btn-ghost btn-icon btn-sm" title="Send on WhatsApp"
+                        <button className="btn btn-ghost btn-icon btn-sm" disabled={busy}
+                          title="Send this bill on WhatsApp, with its PDF attached"
                           onClick={() => whatsapp(r.id)}><Icon.whatsapp /></button>
                         <button className="btn btn-ghost btn-icon btn-sm" title="Return goods from this bill"
                           onClick={() => go('returns', { saleId: r.id })}><Icon.back /></button>

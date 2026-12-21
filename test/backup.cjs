@@ -44,7 +44,7 @@ const head = (t) => console.log(`\n── ${t} ${'─'.repeat(Math.max(0, 46 - t
 
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-run-')))
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-backup-'))
   const dataDir = path.join(tmp, 'data')
   const db = require('../electron/db.cjs')
@@ -105,12 +105,12 @@ app.whenReady().then(() => {
     check('parties now', api.party.list({ type: 'CUSTOMER' }).length, 2)
 
     head('6. Restore rolls the shop back')
-    const res = backups.restore({ filePath: backupFile, dataDir, db, stamp: 'test' })
+    const res = await backups.restore({ filePath: backupFile, dataDir, db, stamp: 'test' })
     ok('safety copy written', fs.existsSync(res.safety))
-    ok('write-ahead log cleared', !fs.existsSync(path.join(dataDir, 'parivar.db-wal')))
+    ok('restored database reopened', !!db.get())
 
     // Restore closes the handle; reopening is what the app restart does.
-    db.open(tmp)
+    // Restore reopens the live connection.
     check('tags after restore', api.tagStock.list({ status: 'IN_STOCK' }).length, 1)
     check('parties after restore', api.party.list({ type: 'CUSTOMER' }).length, 1)
     check('cost price survived restore',
@@ -120,8 +120,8 @@ app.whenReady().then(() => {
     // The pre-restore copy is a valid backup, so the work from step 5 is not lost.
     const undo = backups.inspect(res.safety)
     check('safety copy holds the newer books', undo.counts.parties, 2)
-    backups.restore({ filePath: res.safety, dataDir, db, stamp: 'test2' })
-    db.open(tmp)
+    await backups.restore({ filePath: res.safety, dataDir, db, stamp: 'test2' })
+    // Restore reopens the live connection.
     check('back to the newer books', api.party.list({ type: 'CUSTOMER' }).length, 2)
     check('and the newer stock', api.tagStock.list({ status: 'IN_STOCK' }).length, 2)
 
@@ -130,7 +130,7 @@ app.whenReady().then(() => {
     const bytes = fs.readFileSync(backupFile)
     bytes.fill(0, 200, 4096)          // scribble over the first pages
     fs.writeFileSync(corrupt, bytes)
-    rejects('damaged file refused', () => backups.restore({ filePath: corrupt, dataDir, db }))
+    try { await backups.restore({ filePath: corrupt, dataDir, db }); check('damaged file refused', false, true) } catch { check('damaged file refused', true, true) }
     check('live books untouched', api.party.list({ type: 'CUSTOMER' }).length, 2)
 
     head('9. Every table is either kept or cleared')
@@ -163,7 +163,7 @@ app.whenReady().then(() => {
     const groupsBefore = api.itemGroup.list().length
     const usersBefore = db.get().prepare(`SELECT COUNT(*) c FROM app_user`).get().c
 
-    const cleared = backups.clearEntries({ dataDir, db, stamp: 'test3' })
+    const cleared = await backups.clearEntries({ dataDir, db, stamp: 'test3' })
     const after = backups.summarise(db.get())
     check('customers cleared', after.counts.parties, 0)
     check('tags cleared', after.counts.tags, 0)
@@ -189,8 +189,8 @@ app.whenReady().then(() => {
     head('11. The clear can be undone from its safety copy')
     const saved = backups.inspect(cleared.safety)
     check('safety copy holds the old bills', saved.counts.sales, before.counts.sales)
-    backups.restore({ filePath: cleared.safety, dataDir, db, stamp: 'test4' })
-    db.open(tmp)
+    await backups.restore({ filePath: cleared.safety, dataDir, db, stamp: 'test4' })
+    // Restore reopens the live connection.
     check('old customers back', api.party.list({ type: 'CUSTOMER' }).length, before.counts.parties)
   } catch (e) {
     fail++

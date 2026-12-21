@@ -1,6 +1,8 @@
+import calc from '../../electron/calc.cjs'
 import { money, wt, dmy } from '../lib/format'
 import { applyLayout, normalizeLayout, type InvoiceLayout } from './layout'
 import { DEFAULT_HEADER, HEADER_CSS, headerBandHtml, normalizeHeader, type HeaderDesign } from './header'
+import { printLanguage, type PrintSettings } from './lang'
 import shopLogo from '../assets/parivar-jewellers.jpeg?inline'
 
 const esc = (s: any) =>
@@ -23,6 +25,8 @@ export type InvoiceConfig = {
   columnWidths?: Record<string, number>
   minRows?: number
   footerNote: string
+  /** Fields shown in the customer details block, in print order. */
+  customerFields: { id: string; label: string; source: string }[]
   /** Shop header design; "standard" prints the original centred header. */
   header: HeaderDesign
 }
@@ -40,6 +44,12 @@ export const DEFAULT_INVOICE_CONFIG: InvoiceConfig = {
   cols: { hsn: true, purity: true, huid: true, qty: true, gross: true, net: true, rate: true, mkg: true,
     stone: false, mkgamt: false, hallmark: false },
   footerNote: '',
+  customerFields: [
+    { id: 'customer-name', label: 'Name', source: 'name' },
+    { id: 'customer-address', label: 'Address', source: 'address' },
+    { id: 'customer-phone', label: 'Phone', source: 'phone' },
+    { id: 'customer-gstin', label: 'GST No', source: 'gstin' },
+  ],
   header: DEFAULT_HEADER,
 }
 
@@ -47,7 +57,25 @@ export function loadConfig(raw?: string | null): InvoiceConfig {
   if (!raw) return DEFAULT_INVOICE_CONFIG
   try {
     const p = JSON.parse(raw)
-    return { ...DEFAULT_INVOICE_CONFIG, ...p, layout: normalizeLayout(p.layout), header: normalizeHeader(p.header), cols: { ...DEFAULT_INVOICE_CONFIG.cols, ...(p.cols || {}) } }
+    const cfg = {
+      ...DEFAULT_INVOICE_CONFIG, ...p,
+      layout: normalizeLayout(p.layout),
+      header: normalizeHeader(p.header),
+      cols: { ...DEFAULT_INVOICE_CONFIG.cols, ...(p.cols || {}) },
+      customerFields: Array.isArray(p.customerFields) && p.customerFields.length
+        ? p.customerFields.map((f: any, i: number) => ({
+          id: String(f?.id || `customer-field-${i + 1}`),
+          label: String(f?.label || 'Field').slice(0, 60),
+          source: String(f?.source || 'name'),
+        }))
+        : DEFAULT_INVOICE_CONFIG.customerFields,
+    }
+    // The accent lands straight in a style attribute on the sheet, so it is
+    // checked here rather than left to the renderer: a saved value that is not a
+    // plain colour would otherwise have to be caught every time a bill prints,
+    // and a value that reaches the page as CSS is not just ugly.
+    if (!/^#[0-9a-f]{6}$/i.test(String(cfg.accent))) cfg.accent = DEFAULT_INVOICE_CONFIG.accent
+    return cfg
   } catch {
     return DEFAULT_INVOICE_CONFIG
   }
@@ -61,28 +89,31 @@ const pendingMetal = (s: any) =>
     : 0
 const wt3 = (n: number) => Number(n || 0).toFixed(3)
 
-export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
+export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>, settings?: PrintSettings) {
   const cfg = loadConfig(JSON.stringify(cfgIn || {}))
   if (!/^#[0-9a-f]{6}$/i.test(cfg.accent)) cfg.accent = DEFAULT_INVOICE_CONFIG.accent
   // The column settings are made on the A4 sheet. Only a custom layout, which
   // the shop builds on purpose, is allowed to replace the thermal receipt.
-  if (cfg.paper === 'THERMAL' && !cfg.layout) return thermalHtml(data, cfg)
+  if (cfg.paper === 'THERMAL' && !cfg.layout) return thermalHtml(data, cfg, settings)
 
   const { company: c, sale: s, party: p, pending_balance, amount_in_words } = data
+  const { label, title, value, css } = printLanguage(settings)
+  const address = value(c?.address, c?.address_local)
   const pendingWt = pendingMetal(s)
   // A direct-amount bill charged no making — it is inside the typed amount —
   // so its making columns would only print zeros.
   const direct = !!Number(s.direct_amount)
+  const hideItemAmounts = direct && !!Number(s.hide_item_amounts)
   const C = direct ? { ...cfg.cols, mkg: false, mkgamt: false } : cfg.cols
 
-  const gstHalf = (Number(s.gst_amount) || 0) / 2
+  const gst = calc.invoiceGst(s.gst_amount, s.state, c?.state, s.gst_intra)
   const halfPct = ((Number(s.gst_pct) || 0) / 2).toFixed(2).replace(/\.?0+$/, '')
 
   // Only the enabled columns are rendered, so widths stay sane at any combination.
   const columns = [
     { k: 'no', label: 'NO', w: 22, on: true, cls: 'c', get: (_it: any, i: number) => String(i + 1) },
     { k: 'name', label: 'Item Name', w: 0, on: true, cls: '', get: (it: any) =>
-      `${esc(it.item_name)}${it.tag ? ` <span class="tag">${esc(it.tag)}</span>` : ''}` },
+      `${value(it.item_name, it.print_name_local)}${it.tag ? ` <span class="tag">${esc(it.tag)}</span>` : ''}` },
     { k: 'hsn', label: 'HSN', w: 44, on: C.hsn, cls: 'c', get: (it: any) => esc(it.hsn || '') },
     { k: 'purity', label: 'Purity', w: 42, on: C.purity, cls: 'r', get: (it: any) => it.purity ? money(it.purity) : '' },
     { k: 'huid', label: 'HUID', w: 58, on: C.huid, cls: 'c small', get: (it: any) => esc(it.huid || '') },
@@ -98,9 +129,9 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
     { k: 'stone', label: 'St.Wt', w: 46, on: C.stone, cls: 'r', get: (it: any) => Number(it.stone_wt) ? wt(it.stone_wt) : '' },
     { k: 'mkgamt', label: 'Mkg Amt', w: 60, on: C.mkgamt, cls: 'r', get: (it: any) => money(it.mkg_amount) },
     { k: 'hallmark', label: 'Hallmark', w: 52, on: C.hallmark, cls: 'r', get: (it: any) => Number(it.hallmark_charges) ? money(it.hallmark_charges) : '' },
-    { k: 'amt', label: 'Amount', w: 72, on: true, cls: 'r', get: (it: any) => money(it.total_amount) },
+    { k: 'amt', label: 'Amount', w: 72, on: !hideItemAmounts, cls: 'r', get: (it: any) => money(it.total_amount) },
   ].filter((x) => !!x.on && C[x.k] !== false)
-  if (!columns.length) columns.push({ k: 'name', label: 'Item Name', w: 0, on: true, cls: '', get: (it: any) => esc(it.item_name) })
+  if (!columns.length) columns.push({ k: 'name', label: 'Item Name', w: 0, on: true, cls: '', get: (it: any) => value(it.item_name, it.print_name_local) })
   const order = cfg.columnOrder || []
   columns.sort((a, b) => (order.indexOf(a.k) < 0 ? 999 : order.indexOf(a.k)) - (order.indexOf(b.k) < 0 ? 999 : order.indexOf(b.k)))
   for (const col of columns) {
@@ -109,7 +140,7 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
   }
 
   const head = columns
-    .map((col) => `<th${col.w ? ` style="width:${col.w}px"` : ''}>${esc(col.label)}</th>`)
+    .map((col) => `<th${col.w ? ` style="width:${col.w}px"` : ''}>${label(col.label)}</th>`)
     .join('')
 
   const rows = (s.items || [])
@@ -132,17 +163,17 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
     if (col.k === 'gross') return `<td class="r">${wt(totalGross)}</td>`
     if (col.k === 'net') return `<td class="r">${wt(totalNet)}</td>`
     if (col.k === 'amt') return `<td class="r">${money(s.goods_amount)}</td>`
-    if (col.k === 'name') return `<td class="r">Total</td>`
+    if (col.k === 'name') return `<td class="r">${label('Total')}</td>`
     return '<td></td>'
   }).join('')
 
   const urdBlock = cfg.showUrd && (s.urds || []).length
     ? `<div class="urd">
-         <div class="urd-title">Old Gold Received</div>
+         <div class="urd-title">${label('Old Gold Received')}</div>
          <table class="urd-tbl">
-           <tr><th>Description</th><th class="r">Gross</th><th class="r">Net</th><th class="r">Purity</th><th class="r">Fine</th><th class="r">Rate</th><th class="r">Amount</th></tr>
+           <tr><th>${label('Description')}</th><th class="r">${label('Gross')}</th><th class="r">${label('Net')}</th><th class="r">${label('Purity')}</th><th class="r">${label('Fine')}</th><th class="r">${label('Rate (₹/g)')}</th><th class="r">${label('Amount')}</th></tr>
            ${(s.urds || []).map((u: any) => `<tr>
-                 <td>${esc(u.name)}${u.description ? ` — ${esc(u.description)}` : ''}</td>
+                 <td>${label(String(u.name ?? ''))}${u.description ? ` — ${esc(u.description)}` : ''}</td>
                  <td class="r">${wt(u.gross_wt)}</td><td class="r">${wt(u.net_wt)}</td>
                  <td class="r">${money(u.purity)}</td><td class="r">${wt(u.final_wt)}</td>
                  <td class="r">${money(u.rate)}</td><td class="r">${money(u.amount)}</td>
@@ -152,14 +183,25 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
     : ''
 
   // Empty for the standard header, which keeps its original markup and styles.
-  const band = headerBandHtml(cfg.header, c, cfg.title, shopLogo)
+  const band = headerBandHtml(cfg.header, c, cfg.title, shopLogo, settings)
 
   const line = (k: string, v: string, cls = '') =>
     `<tr class="${cls}"><td class="k">${k}</td><td class="v">${v}</td></tr>`
 
+  const customerValue = (source: string) => ({
+    name: s.party_name || 'Cash Customer',
+    address: s.address || p?.address || '',
+    phone: s.mobile || p?.mobile || '',
+    gstin: p?.gstin || '',
+    email: p?.email || '',
+    city: p?.city || '',
+    state: p?.state || '',
+    pincode: p?.pincode || '',
+  } as Record<string, any>)[source] ?? ''
+
   const html = `<!doctype html>
 <meta charset="utf-8">
-<title>Invoice ${esc(s.bill_no)}</title>
+<title>${title('Invoice')} ${esc(s.bill_no)}</title>
 <style>
   @page { size: ${cfg.paper === 'THERMAL' ? 'auto' : 'A4'}; margin: ${cfg.paper === 'THERMAL' ? '3mm' : '10mm'}; }
   ${cfg.paper === 'THERMAL' ? 'body { width:72mm; max-width:100%; }' : ''}
@@ -210,30 +252,28 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
   .urd-title { font-weight: 700; font-size: 9.5px; margin-bottom: 2px; }
   .urd-tbl { width: 100%; border-collapse: collapse; font-size: 9.5px; }
   .urd-tbl th, .urd-tbl td { border: 1px solid #999; padding: 2px 4px; }${band ? HEADER_CSS : ''}
-</style>
+${css}</style>
 <div class="sheet">
   <!--block:header-->
   ${band || `<div class="hd">
     ${cfg.showLogo ? `<img class="shop-logo" src="${shopLogo}" alt="Parivar Jewellers">` : ''}
-    <div class="co">${esc(c?.name || 'Demo')}</div>
-    ${c?.address ? `<div class="co-sub">${esc(c.address)}</div>` : ''}
-    <div class="co-sub">Contact No.: ${esc(c?.phone || '')} ${c?.gstin ? `&nbsp;&nbsp; GST No: ${esc(c.gstin)}` : ''}</div>
-    <div class="ti">${esc(cfg.title)}</div>
+    <div class="co">${value(c?.name || 'Demo', c?.name_local)}</div>
+    ${address ? `<div class="co-sub">${address}</div>` : ''}
+    <div class="co-sub">${label('Contact No.')}: ${esc(c?.phone || '')} ${c?.gstin ? `&nbsp;&nbsp; ${label('GST No')}: ${esc(c.gstin)}` : ''}</div>
+    <div class="ti">${label(cfg.title)}</div>
   </div>`}
 
   <!--block:customer-->
   <div class="meta">
     <div class="l">
-      <div><b>Name</b>: ${esc(s.party_name || 'Cash Customer')}</div>
-      <div><b>Address</b>: ${esc(s.address || p?.address || '')}</div>
-      <div><b>Phone</b>: ${esc(s.mobile || p?.mobile || '')}</div>
-      <div><b>GST No</b>: ${esc(p?.gstin || '')}</div>
+      ${(cfg.customerFields || DEFAULT_INVOICE_CONFIG.customerFields).map(f =>
+        `<div><b>${label(f.label)}</b>: ${f.source === 'name' && !s.party_name ? label('Cash Customer') : esc(customerValue(f.source))}</div>`).join('')}
     </div>
     <div class="r2">
-      <div><b>Bill No</b>: ${esc(s.bill_no)}</div>
-      <div><b>Date</b>: ${dmy(s.bill_date)}</div>
-      <div><b>Payment</b>: ${s.is_credit ? 'CREDIT' : 'CASH'}</div>
-      ${s.manual_no ? `<div><b>Manual No</b>: ${esc(s.manual_no)}</div>` : ''}
+      <div><b>${label('Bill No')}</b>: ${esc(s.bill_no)}</div>
+      <div><b>${label('Date')}</b>: ${dmy(s.bill_date)}</div>
+      <div><b>${label('Payment')}</b>: ${label(s.is_credit ? 'CREDIT' : 'CASH')}</div>
+      ${s.manual_no ? `<div><b>${label('Manual No')}</b>: ${esc(s.manual_no)}</div>` : ''}
     </div>
   </div>
 
@@ -249,55 +289,59 @@ export function invoiceHtml(data: any, cfgIn?: Partial<InvoiceConfig>) {
   <!--block:totals-->
   <div class="split">
     <div class="left">
-      <div class="words"><b>Amount In Words:</b> ${esc(amount_in_words)}</div>
+      <div class="words"><b>${label('Amount In Words')}:</b> ${esc(amount_in_words)}</div>
       <div class="pay">
-        <span>By Cheque: ${s.payment_mode === 'Cheque' ? money(s.amount_received) : '0'}</span>
-        <span>By NEFT: ${s.payment_mode === 'NEFT' ? money(s.amount_received) : '0'}</span>
-        <span>By Card/UPI: ${s.payment_mode === 'UPI' || s.payment_mode === 'Card' ? money(s.amount_received) : '0'}</span>
+        ${(s.payments?.length ? s.payments : [{ mode: s.payment_mode || 'Cash', amount: s.amount_received }]).map((p: any) =>
+          `<span>${label('By')} ${label(String(p.mode ?? ''))}: ${money(p.amount)}</span>`).join('')}
       </div>
       ${cfg.showBank ? `<div class="bank">
-        <b>Bank Details:</b><br>
-        Bank Name: ${esc(c?.bank_name || '')} &nbsp;&nbsp; Account No: ${esc(c?.account_no || '')}<br>
-        Branch: ${esc(c?.branch || '')} &nbsp;&nbsp; IFSC Code: ${esc(c?.ifsc || '')}
+        <b>${label('Bank Details')}:</b><br>
+        ${label('Bank Name')}: ${esc(c?.bank_name || '')} &nbsp;&nbsp; ${label('Account No')}: ${esc(c?.account_no || '')}<br>
+        ${label('Branch')}: ${esc(c?.branch || '')} &nbsp;&nbsp; ${label('IFSC Code')}: ${esc(c?.ifsc || '')}
       </div>` : ''}
     </div>
     <div class="right">
       <table class="tot">
-        ${direct ? '' : line('Making Amt:', money(s.making_amount))}
-        ${line('Basic Amt:', money(s.bill_amount))}
-        ${Number(s.gst_amount) ? line(`CGST ${halfPct}%:`, money(gstHalf)) : ''}
-        ${Number(s.gst_amount) ? line(`SGST ${halfPct}%:`, money(gstHalf)) : ''}
-        ${line('Discount:', money(Number(s.bill_discount) + Number(s.making_discount)))}
-        ${line('Other Amount:', money(s.other_amount))}
-        ${Number(s.tcs_amount) ? line('TCS:', money(s.tcs_amount)) : ''}
-        ${line('Total Amount:', money(s.total_amount), 'grand')}
-        ${line('Old Purchase Amt:', money(s.urd_amount))}
-        ${line('Cash Received:', money(s.amount_received))}
-        ${line('Balance:', money(s.net_balance), 'bal')}
-        ${pendingWt ? line('Gold Pending (g):', wt3(pendingWt), 'bal') : ''}
+        ${direct ? '' : line(label('Making Amt') + ':', money(s.making_amount))}
+        ${line(label('Basic Amt') + ':', money(s.bill_amount))}
+        ${Number(s.gst_amount) ? (gst.intra
+          ? line(`${label('CGST')} ${halfPct}%:`, money(gst.cgst)) + line(`${label('SGST')} ${halfPct}%:`, money(gst.sgst))
+          : line(`${label('IGST')} ${Number(s.gst_pct) || 0}%:`, money(s.gst_amount))) : ''}
+        ${line(label('Discount') + ':', money(Number(s.bill_discount) + Number(s.making_discount)))}
+        ${line(label('Other Amount') + ':', money(s.other_amount))}
+        ${Number(s.tcs_amount) ? line(label('TCS') + ':', money(s.tcs_amount)) : ''}
+        ${line(label('Total Amount') + ':', money(s.total_amount), 'grand')}
+        ${line(label('Old Purchase Amt') + ':', money(s.urd_amount))}
+        ${line(label('Amount Received') + ':', money(s.amount_received))}
+        ${line(label('Balance') + ':', money(s.net_balance), 'bal')}
+        ${pendingWt ? line(label('Gold Pending (g)') + ':', wt3(pendingWt), 'bal') : ''}
       </table>
     </div>
   </div>
 
   <!--block:declaration-->
-  ${cfg.showDeclaration && c?.declaration ? `<div class="decl">${esc(c.declaration)}</div>` : ''}
+  ${cfg.showDeclaration && c?.declaration ? `<div class="decl">${label(c.declaration)}</div>` : ''}
   <!--block:note-->
   ${cfg.footerNote ? `<div class="note">${esc(cfg.footerNote)}</div>` : ''}
 
   <!--block:signature-->
   ${cfg.showSignature ? `<div class="sign">
-    <div class="s1">Customer Sign</div>
-    <div class="s2">${cfg.showPendingBalance ? `Pending Balance: ${money(pending_balance)}` : ''}</div>
-    <div class="s3">For ${esc(c?.name || 'Demo')}</div>
+    <div class="s1">${label('Customer Sign')}</div>
+    <div class="s2">${cfg.showPendingBalance ? `${label('Pending Balance')}: ${money(pending_balance)}` : ''}</div>
+    <div class="s3">${label('For')} ${value(c?.name || 'Demo', c?.name_local)}</div>
   </div>` : ''}
 </div>`
   return applyLayout(html, cfg.layout, data)
 }
 
 /** 3-inch thermal receipt — for counter estimates and quick bills. */
-function thermalHtml(data: any, cfg: InvoiceConfig) {
+function thermalHtml(data: any, cfg: InvoiceConfig, settings?: PrintSettings) {
   const { company: c, sale: s, amount_in_words } = data
+  const gst = calc.invoiceGst(s.gst_amount, s.state, c?.state, s.gst_intra)
+  const { label, title, value, css } = printLanguage(settings)
+  const address = value(c?.address, c?.address_local)
   const pendingWt = pendingMetal(s)
+  const hideItemAmounts = !!Number(s.direct_amount) && !!Number(s.hide_item_amounts)
   const row = (k: string, v: string, b = false) =>
     `<div class="l${b ? ' b' : ''}"><span>${k}</span><span>${v}</span></div>`
 
@@ -322,35 +366,37 @@ function thermalHtml(data: any, cfg: InvoiceConfig) {
   .it .n { font-weight: 600; }
   .it .d { display: flex; justify-content: space-between; font-size: 10px; color: #333; }
   .w { font-size: 10px; margin-top: 4px; }
-</style>
+${css}</style>
 <div class="ct receipt-header">
   ${cfg.showLogo ? `<img class="shop-logo" src="${shopLogo}" alt="Parivar Jewellers">` : ''}
-  <div class="co">${esc(c?.name || 'Demo')}</div>
-  ${c?.address ? `<div style="font-size:10px">${esc(c.address)}</div>` : ''}
-  ${c?.phone ? `<div style="font-size:10px">Ph: ${esc(c.phone)}</div>` : ''}
-  <div class="ti">${esc(cfg.title)}</div>
+  <div class="co">${value(c?.name || 'Demo', c?.name_local)}</div>
+  ${address ? `<div style="font-size:10px">${address}</div>` : ''}
+  ${c?.phone ? `<div style="font-size:10px">${label('Ph')}: ${esc(c.phone)}</div>` : ''}
+  <div class="ti">${label(cfg.title)}</div>
 </div>
 <hr>
-${row('Bill No', esc(s.bill_no))}
-${row('Date', dmy(s.bill_date))}
-${row('Customer', esc(s.party_name || 'Cash'))}
+${row(label('Bill No'), esc(s.bill_no))}
+${row(label('Date'), dmy(s.bill_date))}
+${row(label('Customer'), s.party_name ? esc(s.party_name) : label('Cash'))}
 <hr>
 ${(s.items || []).map((it: any) => `
   <div class="it">
-    <div class="n">${esc(it.item_name)}${it.tag ? ` (${esc(it.tag)})` : ''}</div>
-    <div class="d"><span>${wt(it.net_wt)} g${Number(s.direct_amount) ? '' : ` × ${money(it.rate_per_gm)}`}</span><span>${money(it.total_amount)}</span></div>
-    ${Number(it.mkg_amount) ? `<div class="d"><span>Making</span><span>${money(it.mkg_amount)}</span></div>` : ''}
+    <div class="n">${value(it.item_name, it.print_name_local)}${it.tag ? ` (${esc(it.tag)})` : ''}</div>
+    <div class="d"><span>${wt(it.net_wt)} g${Number(s.direct_amount) ? '' : ` × ${money(it.rate_per_gm)}`}</span>${hideItemAmounts ? '' : `<span>${money(it.total_amount)}</span>`}</div>
+    ${Number(it.mkg_amount) ? `<div class="d"><span>${label('Making')}</span><span>${money(it.mkg_amount)}</span></div>` : ''}
   </div>`).join('')}
 <hr>
-${row('Basic', money(s.bill_amount))}
-${Number(s.gst_amount) ? row(`GST ${s.gst_pct}%`, money(s.gst_amount)) : ''}
-${row('Total', money(s.total_amount), true)}
-${Number(s.urd_amount) ? row('Less Old Gold', `-${money(s.urd_amount)}`) : ''}
-${Number(s.amount_received) ? row('Received', money(s.amount_received)) : ''}
-${row('Balance', money(s.net_balance), true)}
-${pendingWt ? row('Gold Pending (g)', wt3(pendingWt), true) : ''}
+${row(label('Basic'), money(s.bill_amount))}
+${Number(s.gst_amount) ? (gst.intra
+  ? row(`${label('CGST')} ${Number(s.gst_pct) / 2}%`, money(gst.cgst)) + row(`${label('SGST')} ${Number(s.gst_pct) / 2}%`, money(gst.sgst))
+  : row(`${label('IGST')} ${s.gst_pct}%`, money(s.gst_amount))) : ''}
+${row(label('Total'), money(s.total_amount), true)}
+${Number(s.urd_amount) ? row(label('Less Old Gold'), `-${money(s.urd_amount)}`) : ''}
+${(s.payments?.length ? s.payments : (Number(s.amount_received) ? [{ mode: s.payment_mode || 'Cash', amount: s.amount_received }] : [])).map((p: any) => row(`${label('By')} ${label(String(p.mode ?? ''))}`, money(p.amount))).join('')}
+${row(label('Balance'), money(s.net_balance), true)}
+${pendingWt ? row(label('Gold Pending (g)'), wt3(pendingWt), true) : ''}
 <hr>
 <div class="w">${esc(amount_in_words)}</div>
 ${cfg.footerNote ? `<div class="ct" style="margin-top:6px">${esc(cfg.footerNote)}</div>` : ''}
-<div class="ct" style="margin-top:6px">Thank you — visit again</div>`
+<div class="ct" style="margin-top:6px">${label('Thank you — visit again')}</div>`
 }

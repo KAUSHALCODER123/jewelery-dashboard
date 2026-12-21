@@ -1,0 +1,50 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Book an order with two dates and old gold ──
+  PASS  order number = NO1
+
+── 2. Both dates are stored, distinct ────────────
+  PASS  customer delivery date = 2026-08-10
+  PASS  karagir date is its own field = 2026-08-05
+  PASS  old gold line saved = 1
+  PASS  old gold fine weight (10 x 100%) = 10
+  PASS  old gold amount (10 x 5000) = 50000
+
+── 3. Old gold pays the order down and posts to the gold khata 
+  PASS  order total = 100000
+  PASS  balance after old gold = 50000
+  PASS  customer gold khata (Cr 10 g) = -10
+  PASS  no money moved at booking = 0
+
+── 4. Tracking shows a karagir deadline ahead of the customer date 
+  PASS  customer days left = 9
+  PASS  karagir days left (tighter) = 4
+  PASS  neither overdue yet = false
+  PASS  karagir now overdue = true
+  PASS  customer promise not yet breached = false
+
+── 5. Editing the order does not double the old gold 
+  PASS  still one old gold line = 1
+  PASS  gold khata unchanged after re-save = -10
+
+── 6. On conversion the old gold carries to the bill, metal not double-counted 
+  PASS  old gold carried onto the invoice = 50000
+  PASS  order marked delivered = DELIVERED
+  PASS  gold khata nets to 10 g owed (20 sold − 10 old gold) = 10
+
+── 7. An advance stays on the day the customer actually paid it 
+  PASS  the advance is in the till on the booking day = true
+  PASS  and it is still there after the bill is raised = 20000
+  PASS  customer is credited the advance exactly once = 144800
+
+── 8. Cancelling the bill re-opens the order ─────
+  PASS  deleting an order that has been invoiced is refused = true
+  PASS  the order is open again = RECEIVED
+  PASS  the advance is still in the till = 20000
+  PASS  and the customer is still credited it = -20000
+  PASS  it can be billed again = DELIVERED
+  PASS  still credited the advance exactly once = 144800
+
+29 passed, 0 failed

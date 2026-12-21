@@ -1,14 +1,20 @@
+import { PhotoThumb } from '../lib/photo'
+import { nextRate } from '../lib/ratePrefill'
+import { RateStrip, type RateBoard } from '../lib/RateStrip'
+import calc from '../../electron/calc.cjs'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../lib/icons'
 import {
   Autocomplete, Check, Confirm, Field, Input, Modal, Segmented, Select,
   useAction, useAsync,
 } from '../lib/ui'
-import { num, saleTotals } from '../lib/calc'
+import { allocateDirectTotal, num, saleTotals } from '../lib/calc'
 import { drcr, money, todayISO, wt } from '../lib/format'
-import { buildInvoice, billMessage, pdfInvoice, printInvoice } from '../lib/printing'
+import { pdfInvoice, printInvoice, shareInvoice } from '../lib/printing'
+import { ShareHint, useBillShare } from '../lib/share'
 import { GridSettingsButton, Rate10Cell, useGridCols, type GridCol } from '../lib/grid'
 import { Pagination } from '../lib/inventory'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
 const OVER_SETTLED = 'Settling more metal than is owed — check the Balance Weight rows.'
 
@@ -40,7 +46,7 @@ const blankHead = () => ({
   party_id: null as number | null, party_name: '', address: '', mobile: '', area: '',
   state: 'Maharashtra', salesman: '',
   is_credit: 0, payment_mode: 'Cash',
-  gst_not_required: 0, weightwise: 0, direct_amount: 0,
+  gst_not_required: 0, weightwise: 0, direct_amount: 0, hide_item_amounts: 0,
   gst_pct: 3, bill_discount: 0, making_discount: 0, other_amount: 0,
   manual_urd_amount: 0, tcs_pct: 0, amount_received: 0, loyalty_redeem: 0,
   gss_id: '', gss_rate: '', gss_redeem: '', gss_return: '',
@@ -59,7 +65,7 @@ const ITEM_COLS: GridCol[] = [
   // was sold out of. A tagged piece already knows its purchase.
   { key: 'purchase_id', label: 'From Purchase', width: 150 },
   { key: 'qty', label: 'Qty', width: 54 },
-  { key: 'gross_wt', label: 'Gross Wt', width: 78 },
+  { key: 'gross_wt', label: 'Gross Wt', width: 98 },
   { key: 'purity', label: 'Purity', width: 66 },
   { key: 'stone_wt', label: 'Stone Wt', width: 70 },
   { key: 'stone_rate', label: 'Stone Rate', width: 74 },
@@ -85,9 +91,14 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   go: (n: string, p?: any) => void; saleId?: number; partyId?: number; openParked?: boolean
 }) {
   const run = useAction()
+  const { share: shareShare, busy: sharing, ask: shareAsk, setAsk: setShareAsk } = useBillShare()
   const grid = useGridCols('sale.items', ITEM_COLS)
   const cols = grid.cols
   const [head, setHead] = useState<any>(blankHead())
+  const [rateBoard, setRateBoard] = useState<RateBoard | null>(null)
+  const [rateItems, setRateItems] = useState<any[]>([])
+  useEffect(() => { window.api.item.list().then(setRateItems).catch(() => {}) }, [])
+
   const [items, setItems] = useState<any[]>([blankItem()])
   const [urds, setUrds] = useState<any[]>([])
   // Weightwise settlement, keyed by metal. Only what the user typed lives here;
@@ -96,6 +107,11 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   // Empty = the bill was settled a single way, on head.payment_mode.
   const [payments, setPayments] = useState<any[]>([])
   const [busy, setBusy] = useState(false)
+  const saveBusy = useRef(false)
+  const draftKey = useRef(crypto.randomUUID())
+  const committed = useRef<{ id: number; bill_no?: string; snapshot: string } | null>(null)
+  const [companyState, setCompanyState] = useState('')
+  useEffect(() => { window.api.company.read().then((c: any) => setCompanyState(c?.state || '')) }, [])
   const [confirmDel, setConfirmDel] = useState(false)
   const [custQuery, setCustQuery] = useState('')
   const [custBalance, setCustBalance] = useState<number | null>(null)
@@ -117,6 +133,10 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   // Reverse calculation: the figure the customer named, and what the fit did.
   const [targetAmount, setTargetAmount] = useState('')
   const [fitNote, setFitNote] = useState('')
+  // One negotiated amount for a basket of pieces. Applying it fills the
+  // per-line direct amounts so returns and reports remain itemized.
+  const [itemsTotal, setItemsTotal] = useState('')
+  const [itemsTotalNote, setItemsTotalNote] = useState('')
 
   const series = useAsync(() => window.api.series.list({ docType: 'SALE' }), [])
   // Purchases with metal still unlabelled — what an untagged line can be sold
@@ -259,6 +279,8 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   const cardFee = t.card_charge_customer
   // Same half-and-half the printed invoice uses.
   const halfPct = (num(t.gst_pct) / 2).toFixed(2).replace(/\.?0+$/, '')
+  const intra = calc.isIntraState(head.state, companyState)
+  const gst = calc.gstSplit(t.gst_amount, intra)
   const gssReturn = Math.max(0, Math.min(
     num(head.gss_return), (gssBal?.redeem_value ?? 0) - t.gss_amount))
 
@@ -276,16 +298,77 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   const setItem = (i: number, patch: any) => {
     setItems((rows) => {
-      const next = rows.map((r, ix) => (ix === i ? { ...r, ...patch } : r))
+      const next = rows.map((r, ix) => {
+        if (ix !== i) return r
+        const merged = { ...r, ...patch }
+        if (Object.prototype.hasOwnProperty.call(patch, 'rate_per_gm')) { merged._todayRate = false; merged._rateTouched = true }
+        else if (patch.item_id !== undefined || patch.purity !== undefined || patch.tag_stock_id !== undefined) {
+          const item = rateItems.find(x => x.id === merged.item_id)
+          const group = rateBoard?.rates.find(x => x.item_group_id === item?.item_group_id)
+          const result = nextRate({ current: r.rate_per_gm, isManual: !!r._rateTouched || (!!r.rate_per_gm && r._todayRate === undefined), purity: merged.purity, metal: group?.metal || item?.type_name, board: rateBoard?.rates || [], groupId: item?.item_group_id })
+          merged.rate_per_gm = result.rate
+          merged._todayRate = !!result.rate && !result.isManual
+          merged._carryRate = false
+          if (result.isManual) merged._rateTouched = true
+          if (!result.isManual && !result.rate && !r._todayRate && patch.tag_stock_id) {
+            const same = rows.slice(0, i).reverse().find(x => num(x.rate_per_gm) > 0 && num(x.purity) === num(merged.purity))
+            if (same) { merged.rate_per_gm = same.rate_per_gm; merged._carryRate = true }
+          }
+        }
+        return merged
+      })
       const last = next[next.length - 1]
       if (last && (last.item_name || num(last.gross_wt) > 0)) next.push(blankItem())
       return next
     })
   }
 
+  useEffect(() => {
+    if (!rateBoard) return
+    setItems(rows => rows.map(r => {
+      const item = rateItems.find(x => x.id === r.item_id)
+      const group = rateBoard.rates.find(x => x.item_group_id === item?.item_group_id)
+      const result = nextRate({ current: r.rate_per_gm, isManual: !!r._rateTouched || (!!r.rate_per_gm && r._todayRate === undefined), purity: r.purity, metal: group?.metal || item?.type_name, board: rateBoard.rates, groupId: item?.item_group_id })
+      return { ...r, rate_per_gm: !result.rate && r._carryRate ? r.rate_per_gm : result.rate, _carryRate: !result.rate && r._carryRate, _rateTouched: result.isManual, _todayRate: !!result.rate && !result.isManual }
+    }))
+    setUrds(rows => rows.map(r => {
+      const result = nextRate({ current: r.rate, isManual: !!r._rateTouched || (!!r.rate && r._todayRate === undefined), purity: r.purity, metal: 'Gold', board: rateBoard.rates })
+      return { ...r, rate: result.rate, _rateTouched: result.isManual, _todayRate: !!result.rate && !result.isManual }
+    }))
+  }, [rateBoard, rateItems])
+
+  const applyItemsTotal = () => run(async () => {
+    const target = num(itemsTotal)
+    if (!(target > 0)) throw new Error('Enter the total amount for all items')
+    const indexes = items
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => r.item_name)
+    if (!indexes.length) throw new Error('Add at least one item before applying the total')
+    const allocated = allocateDirectTotal(indexes.map(({ r }) => r), target)
+    setItems((rows) => rows.map((r, i) => {
+      const at = indexes.findIndex((x) => x.i === i)
+      return at >= 0 ? { ...r, entered_amount: allocated[at].entered_amount } : r
+    }))
+    setHead((h: any) => ({ ...h, direct_amount: 1, weightwise: 0 }))
+    setItemsTotalNote(
+      `₹${money(target)} split across ${allocated.length} item${allocated.length === 1 ? '' : 's'}; ` +
+      'you can still adjust any line amount.'
+    )
+  }, 'Items total applied')
+
   const setUrdRow = (i: number, patch: any) => {
     setUrds((rows) => {
-      const next = rows.map((r, ix) => (ix === i ? { ...r, ...patch } : r))
+      const next = rows.map((r, ix) => {
+        if (ix !== i) return r
+        const merged = { ...r, ...patch }
+        if (Object.prototype.hasOwnProperty.call(patch, 'rate')) { merged._todayRate = false; merged._rateTouched = true }
+        else if (patch.purity !== undefined) {
+          const result = nextRate({ current: r.rate, isManual: !!r._rateTouched || (!!r.rate && r._todayRate === undefined), purity: merged.purity, metal: 'Gold', board: rateBoard?.rates || [] })
+          merged.rate = result.rate
+          merged._todayRate = !!result.rate && !result.isManual
+        }
+        return merged
+      })
       const last = next[next.length - 1]
       if (last && (num(last.gross_wt) > 0)) next.push(blankUrd())
       return next
@@ -294,12 +377,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   /** Fill a line from a scanned/selected stock tag. */
   const applyTag = (i: number, ts: any) => {
-    // Same purity as a line above means the same metal and karat, so the rate
-    // typed there is the rate for this piece too — no retyping per line.
-    const sameRate = items.slice(0, i).reverse()
-      .find((r) => num(r.rate_per_gm) > 0 && num(r.purity) === num(ts.purity))?.rate_per_gm
     setItem(i, {
-      ...(sameRate && !num(items[i]?.rate_per_gm) ? { rate_per_gm: sameRate } : {}),
       tag: ts.tag, tag_stock_id: ts.id, item_id: ts.item_id, purchase_id: '',
       item_name: ts.item_name, hsn: ts.hsn || '',
       gross_wt: ts.gross_wt, stone_wt: ts.stone_wt, net_wt: ts.net_wt,
@@ -328,9 +406,10 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       tag: '', tag_stock_id: null, item_id: it.id, is_loose: 1, purchase_id: '',
       item_name: it.name, hsn: it.hsn || '',
       gross_wt: '', stone_wt: '', diamond_wt: '', net_wt: '',
-      // Beads carry no purity: their grams are not metal and must not become
-      // fine weight on a weight-wise bill.
-      purity: 0, mkg_per_gm: '', mkg_pct: '', hallmark_charges: '', huid: '', qty: '',
+      // Weight-only lots such as beads carry no purity. Counted lots such as
+      // coins retain their group's purity and are part of metal settlement.
+      purity: it.stock_mode === 'LOOSE_WT' ? 0 : (it.group_purity || 0),
+      mkg_per_gm: '', mkg_pct: '', hallmark_charges: '', huid: '', qty: '',
     })
   }
 
@@ -443,6 +522,8 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
     const p = await run(() => window.api.parked.read({ id: row.id }))
     if (!p) return
     if (p.status !== 'PARKED') { refreshParkedCount(); return run(async () => { throw new Error(`That bill was already ${p.status.toLowerCase()}`) }) }
+    draftKey.current = crypto.randomUUID()
+    committed.current = null
     const d = p.draft || {}
     // A draft parked on a series that has since been retired (COM) goes onto
     // the default series rather than one the picker no longer offers.
@@ -506,13 +587,18 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
     return filled
   }
 
+  // Ignore the server-assigned identity when comparing the draft after creation.
+  const { id: _id, bill_no: _billNo, ...draftHead } = head
+  const snapshot = JSON.stringify({ head: draftHead, items, urds, metals, payments, custQuery })
+  const committedClean = !!committed.current && committed.current.snapshot === snapshot
   const doSave = async () => {
-    setBusy(true)
+    if (committedClean) return committed.current
+    if (lockReason) return
     const res = await run(async () => {
       const filled = validate()
       const sale = {
         head: {
-          ...head, party_name: head.party_name || custQuery,
+          ...head, client_key: draftKey.current, party_name: head.party_name || custQuery,
           gss_id: head.gss_id ? Number(head.gss_id) : null,
         },
         items: filled,
@@ -529,53 +615,57 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       }
       return window.api.sale.save(sale)
     }, 'Bill saved')
-    setBusy(false)
+    if (res) {
+      committed.current = { id: res.id, bill_no: res.bill_no, snapshot }
+      if (!head.id) setHead((h: any) => ({ ...h, id: res.id, bill_no: res.bill_no || h.bill_no }))
+    }
     return res
   }
 
-  const saveOnly = async () => {
-    const res = await doSave()
-    if (res) go('sales.new', { id: res.id })
+  const withSaveGuard = async (action: () => Promise<void>) => {
+    if (saveBusy.current) return
+    saveBusy.current = true
+    setBusy(true)
+    try { await action() } finally { saveBusy.current = false; setBusy(false) }
   }
 
+  const saveOnly = () => withSaveGuard(async () => {
+    const res = await doSave()
+    if (res) go('sales.new', { id: res.id })
+  })
+
   /** Save and clear the screen for the next customer. */
-  const saveNew = async () => {
+  const saveNew = () => withSaveGuard(async () => {
     const res = await doSave()
     // A fresh route remounts the page: blank bill, next number reserved.
     if (res) go('sales.new', { fresh: Date.now() })
-  }
+  })
 
-  const savePrint = async () => {
-    const res = head.id ? { id: head.id } : await doSave()
+  const savePrint = () => withSaveGuard(async () => {
+    const res = await doSave()
     if (!res) return
-    if (!head.id) {
-      // Newly created — re-fetch so the print carries the reserved bill number.
-      await print(res.id)
-      go('sales.new', { id: res.id })
-    } else {
-      await doSave()
-      await print(head.id)
-    }
-  }
+    await print(res.id)
+    if (!head.id) go('sales.new', { id: res.id })
+  })
 
   const print = async (id: number) => { await printInvoice(id) }
 
-  /** Open WhatsApp with a plain-text summary of this bill. */
-  const whatsapp = async () => {
+  /**
+   * Open WhatsApp on this bill's chat with the bill's own PDF ready to attach.
+   * An unsaved bill is saved first, so the customer gets the real bill number
+   * rather than a draft.
+   */
+  const whatsapp = () => withSaveGuard(async () => {
     const id = head.id ?? (await doSave())?.id
     if (!id) return
-    const b = await buildInvoice(id)
-    if (!b) return
-    const mobile = head.mobile || b.data.party?.whatsapp || b.data.party?.mobile
-    const res = await window.api.send.whatsapp({ mobile, text: billMessage(b.data) })
-    if (!res?.ok) run(async () => { throw new Error(res?.error || 'Could not open WhatsApp') })
-  }
+    await shareShare(() => shareInvoice(id))
+  })
 
-  const savePdf = async () => {
+  const savePdf = () => withSaveGuard(async () => {
     const res = head.id ? { id: head.id } : await doSave()
     if (!res) return
     await pdfInvoice(res.id)
-  }
+  })
 
   const remove = async () => {
     setConfirmDel(false)
@@ -584,6 +674,8 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
   }
 
   const reset = () => {
+    committed.current = null
+    draftKey.current = crypto.randomUUID()
     setHead(blankHead()); setItems([blankItem()]); setUrds([]); setMetals([])
     setPayments([]); setShowUrd(false)
     setCustQuery(''); setCustBalance(null); setLoyalty(null); go('sales.new')
@@ -591,7 +683,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   // Ctrl+S saves, Ctrl+P saves and prints — from any field on the bill.
   const keys = useRef({ saveOnly, savePrint, blocked: false })
-  keys.current = { saveOnly, savePrint, blocked: busy || overSettled }
+  keys.current = { saveOnly, savePrint, blocked: busy || overSettled || (!!lockReason && !committedClean) }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || document.querySelector('.modal')) return
@@ -610,6 +702,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
 
   return (
     <div>
+      <RateStrip onRates={setRateBoard} />
       {/* ── Customer & bill header ─────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-body">
@@ -705,6 +798,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-head">
           <span className="card-title">Items</span>
+          {items.some(r => r._todayRate) && <span className="small muted">Today's rate applied</span>}
           <span className="hint" style={{ marginLeft: 'auto', marginRight: 8 }}>
             Scan or type a tag / item name — weights fill in automatically
           </span>
@@ -782,6 +876,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                         )
                         case 'item_name': return (
                           <td key={c.key} style={{ position: 'relative' }}>
+                            {r.tag_stock_id && <PhotoThumb ownerType="tag" ownerId={r.tag_stock_id} />}
                             <ItemCell row={r} onPick={(ts) => applyTag(i, ts)}
                               onPickLoose={(it) => applyLoose(i, it)}
                               // Typing over a picked item unpicks it. item_id has
@@ -794,7 +889,12 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                           </td>
                         )
                         // Weight changes invalidate the net weight so it re-derives.
-                        case 'gross_wt': case 'stone_wt': case 'diamond_wt': return (
+                        case 'gross_wt': return (
+                          <NumCell key={c.key} v={r.gross_wt}
+                            on={(v) => setItem(i, { gross_wt: v, net_wt: '' })}
+                            onScale={!r.tag_stock_id ? (g) => setItem(i, { gross_wt: String(g), net_wt: '' }) : undefined} />
+                        )
+                        case 'stone_wt': case 'diamond_wt': return (
                           <NumCell key={c.key} v={r[c.key]} on={(v) => setItem(i, { [c.key]: v, net_wt: '' })} />
                         )
                         // Rate is typed per ten grams; the line keeps per gram.
@@ -813,10 +913,10 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                         // Direct amount: the amount is typed, GST included on a GST bill.
                         // The raw text is bound (not the computed figure) so '2000.' can
                         // be typed on the way to '2000.50'.
-                        case 'total_amount': case 'item_total': if (head.direct_amount) return (
-                          <NumCell key={c.key} v={items[i]?.entered_amount}
-                            on={(v) => setItem(i, { entered_amount: v })} />
-                        )
+                        case 'total_amount': case 'item_total': if (head.direct_amount) return head.hide_item_amounts
+                          ? <td key={c.key} className="r muted small">Hidden</td>
+                          : <NumCell key={c.key} v={items[i]?.entered_amount}
+                              on={(v) => setItem(i, { entered_amount: v })} />
                         // falls through
                         case 'mkg_amount': return (
                           <td key={c.key}>
@@ -835,6 +935,12 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
               </tbody>
             </table>
           </div>
+
+          {/* Weight totals, styled like the purchase bill's strip */}
+          <div className="row wrap" style={{ gap: 22, padding: '12px 16px', borderTop: '1px solid var(--line-soft)' }}>
+            <W label="Total — Gross" v={t.total_gross_wt} />
+            <W label="Total — Net" v={t.total_net_wt} />
+          </div>
         </div>
       </div>
 
@@ -842,6 +948,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="card-head">
           <span className="card-title">Old Gold Received (URD)</span>
+          {urds.some(r => r._todayRate) && <span className="small muted">Today's rate applied </span>}
           {t.urd_amount > 0 && <span className="badge badge-gold">₹{money(t.urd_amount)}</span>}
           <button className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }}
             onClick={() => { setShowUrd((v) => !v); if (!urds.length) setUrds([blankUrd()]) }}>
@@ -857,7 +964,7 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                     <th style={{ width: 28 }}></th>
                     <th style={{ width: 130 }}>Name</th>
                     <th style={{ minWidth: 150 }}>Description</th>
-                    <th style={{ width: 84, textAlign: 'right' }}>Gross Wt</th>
+                    <th style={{ width: 100, textAlign: 'right' }}>Gross Wt</th>
                     <th style={{ width: 84, textAlign: 'right' }}>Net Wt</th>
                     <th style={{ width: 76, textAlign: 'right' }}>Purity %</th>
                     <th style={{ width: 88, textAlign: 'right' }}>Rate</th>
@@ -872,7 +979,8 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                       </td>
                       <td><input value={u.name} onChange={(e) => setUrdRow(i, { name: e.target.value })} /></td>
                       <td><input value={u.description} onChange={(e) => setUrdRow(i, { description: e.target.value })} /></td>
-                      <NumCell v={u.gross_wt} on={(v) => setUrdRow(i, { gross_wt: v, net_wt: v })} />
+                      <NumCell v={u.gross_wt} on={(v) => setUrdRow(i, { gross_wt: v, net_wt: v })}
+                        onScale={(g) => setUrdRow(i, { gross_wt: String(g), net_wt: String(g) })} />
                       <NumCell v={u.net_wt} on={(v) => setUrdRow(i, { net_wt: v })} />
                       <NumCell v={u.purity} on={(v) => setUrdRow(i, { purity: v })} />
                       {/* Fine weight is still what the old gold is priced, stocked
@@ -1045,6 +1153,23 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                 </div>
                 {fitNote && <p className="small ok" style={{ margin: '2px 2px 6px' }}>{fitNote}</p>}
               </div>}
+              <div className="span-2">
+                <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+                  <Field label="One Total for All Items (₹)" className="grow"
+                    hint="GST-inclusive; safely fills each item's amount for the invoice">
+                    <Input className="right" inputMode="decimal" value={itemsTotal}
+                      placeholder="e.g. 200000"
+                      onChange={(e) => { setItemsTotal(e.target.value); setItemsTotalNote('') }} />
+                  </Field>
+                  <button type="button" className="btn" style={{ marginBottom: 2 }}
+                    onClick={applyItemsTotal} disabled={!(num(itemsTotal) > 0)}>
+                    <Icon.balance /> Apply Total
+                  </button>
+                </div>
+                {itemsTotalNote && (
+                  <p className="small ok" style={{ margin: '2px 2px 6px' }}>{itemsTotalNote}</p>
+                )}
+              </div>
               <Field label="Bill Discount (₹)">
                 <Input className="right" inputMode="decimal" value={head.bill_discount || ''}
                   onChange={(e) => setHead({ ...head, bill_discount: e.target.value })} />
@@ -1132,8 +1257,19 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                     onChange={(b) => setHead({ ...head, weightwise: b ? 1 : 0 })} />
                 )}
                 <Check label="Direct amount (type the amount; rate only prints)" checked={!!head.direct_amount}
-                  onChange={(b) => setHead({ ...head, direct_amount: b ? 1 : 0, ...(b ? { weightwise: 0 } : {}) })} />
+                  onChange={(b) => setHead({ ...head, direct_amount: b ? 1 : 0,
+                    ...(b ? { weightwise: 0 } : { hide_item_amounts: 0 }) })} />
+                {!!head.direct_amount && (
+                  <Check label="Show only final total (hide item amounts)"
+                    checked={!!head.hide_item_amounts}
+                    onChange={(b) => setHead({ ...head, hide_item_amounts: b ? 1 : 0 })} />
+                )}
               </div>
+              {!!head.direct_amount && !!head.hide_item_amounts && (
+                <p className="span-2 small muted" style={{ margin: '-4px 0 0' }}>
+                  Item amounts stay saved for calculation, but are hidden on screen, print, PDF and WhatsApp invoices.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -1154,12 +1290,10 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
                 v={money(t.bill_amount)} cls="sep" />
               {(t.bill_discount > 0 || t.making_discount > 0) &&
                 <Row k="Discount" v={`− ${money(t.bill_discount + t.making_discount)}`} />}
-              {/* Split on screen the way it is split on the printed bill: a 3%
-                  sale is CGST 1.5% and SGST 1.5%, never one 3% line. */}
-              {t.gst_amount > 0 && <>
-                <Row k={`CGST @ ${halfPct}%`} v={money(t.gst_amount / 2)} />
-                <Row k={`SGST @ ${halfPct}%`} v={money(t.gst_amount / 2)} />
-              </>}
+              {t.gst_amount > 0 && (intra ? <>
+                <Row k={`CGST @ ${halfPct}%`} v={money(gst.cgst)} />
+                <Row k={`SGST @ ${halfPct}%`} v={money(gst.sgst)} />
+              </> : <Row k={`IGST @ ${num(t.gst_pct)}%`} v={money(t.gst_amount)} />)}
               {t.other_amount > 0 && <Row k="Other" v={money(t.other_amount)} />}
               {cardPct > 0 && (
                 <Row k={`Card Charges (${cardPct}%${splitOn ? ` on ${money(cardSwiped)} swiped` : ''})`}
@@ -1213,23 +1347,26 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
             <Icon.trash /> Delete
           </button>
         )}
-        <button className="btn" onClick={whatsapp} title="Send on WhatsApp">
-          <Icon.whatsapp /> WhatsApp
+        <button className="btn" onClick={whatsapp} disabled={sharing || busy}
+          title="Open WhatsApp on this bill's chat, with the bill PDF ready to attach">
+          {sharing ? <span className="spinner" /> : <Icon.whatsapp />} WhatsApp
         </button>
-        <button className="btn" onClick={savePdf}><Icon.download /> PDF</button>
-        <button className="btn" onClick={saveOnly} disabled={busy || overSettled || !!lockReason}
+        <button className="btn" onClick={savePdf} disabled={busy || (!head.id && (!!lockReason || overSettled))}><Icon.download /> PDF</button>
+        <button className="btn" onClick={saveOnly} disabled={busy || overSettled || (!!lockReason && !committedClean)}
           title={lockReason || (overSettled ? OVER_SETTLED : 'Save (Ctrl+S)')}>
           {busy ? <span className="spinner" /> : <Icon.save />} Save
         </button>
-        <button className="btn" onClick={saveNew} disabled={busy || overSettled || !!lockReason}
+        <button className="btn" onClick={saveNew} disabled={busy || overSettled || (!!lockReason && !committedClean)}
           title={lockReason || (overSettled ? OVER_SETTLED : 'Save this bill and start a fresh one')}>
           <Icon.plus /> Save & New
         </button>
-        <button className="btn btn-primary" onClick={savePrint} disabled={busy || overSettled}
+        <button className="btn btn-primary" onClick={savePrint} disabled={busy || overSettled || (!!lockReason && !committedClean)}
           title={overSettled ? OVER_SETTLED : 'Save & Print (Ctrl+P)'}>
           <Icon.print /> Save & Print
         </button>
       </div>
+
+      <ShareHint ask={shareAsk} onClose={() => setShareAsk(null)} />
 
       {parkedOpen && (
         <ParkedBills onClose={() => setParkedOpen(false)} onResume={askResume}
@@ -1322,7 +1459,34 @@ function Row({ k, v, cls = '' }: { k: string; v: string; cls?: string }) {
   )
 }
 
-function NumCell({ v, on }: { v: any; on: (v: string) => void }) {
+/** One weight figure in the totals strip under the items — as on the purchase bill. */
+function W({ label, v }: { label: string; v: any }) {
+  return (
+    <div>
+      <div className="small muted">{label}</div>
+      <div className="num" style={{ fontSize: 14 }}>{wt(v)} g</div>
+    </div>
+  )
+}
+
+function NumCell({ v, on, onScale }: { v: any; on: (v: string) => void; onScale?: (g: number) => void }) {
+  if (onScale) {
+    return (
+      <td>
+        <div className="row" style={{ gap: 2 }}>
+          <input className="right" inputMode="decimal" value={v ?? ''}
+            style={{ minWidth: 0, flex: 1 }}
+            onChange={(e) => {
+              const t = e.target.value
+              if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
+              on(t)
+            }}
+            {...scaleWeightProps(onScale, (e) => e.target.select())} />
+          <ScaleButton compact onWeight={onScale} />
+        </div>
+      </td>
+    )
+  }
   return (
     <td>
       <input className="right" inputMode="decimal" value={v ?? ''}
@@ -1412,7 +1576,7 @@ function ItemCell({ row, onPick, onPickLoose, onText }: {
                   <b>{ts.name}</b>
                   <span className="muted"> · {ts.group_name}</span>
                   <span className="badge badge-mute"> loose </span>
-                  <span className="muted"> · {wt(ts.balance_wt)}g in stock</span>
+                  <span className="muted"> · {wt(ts.balance_wt)}g{ts.stock_mode === 'LOOSE_QTY_WT' ? ` · ${ts.balance_qty} pcs` : ''} in stock</span>
                 </>
               ) : (
                 <>

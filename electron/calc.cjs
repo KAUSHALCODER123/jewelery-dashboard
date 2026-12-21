@@ -76,6 +76,40 @@ function saleLine(line, opts) {
   return { ...line, net_wt: r3(net), total_amount, mkg_amount, stone_amount, diamond_amount, item_total }
 }
 
+/**
+ * Split one negotiated, GST-inclusive items total across the invoice lines.
+ * Line values are retained for returns, reports and invoice auditability.
+ */
+function allocateDirectTotal(items, total) {
+  if (!items.length) return []
+  const target = r2(nn(total))
+  const normal = items.map((l) => nn(saleLine(l).item_total))
+  const weights = items.map((l) => nn(
+    l.net_wt != null && l.net_wt !== '' ? l.net_wt : netWeight(l)
+  ))
+  const quantities = items.map((l) => nn(l.qty))
+  const basis = normal.every((v) => v > 0)
+    ? normal
+    : weights.every((v) => v > 0)
+      ? weights
+      : quantities.every((v) => v > 0)
+        ? quantities
+        : items.map(() => 1)
+  const basisTotal = basis.reduce((s, v) => s + v, 0)
+  const targetPaise = Math.round(target * 100)
+  if (targetPaise < items.length) {
+    throw new Error('The items total must allow at least ₹0.01 for every item')
+  }
+  const remaining = targetPaise - items.length
+  const raw = basis.map((v) => remaining * v / basisTotal)
+  const paise = raw.map((v) => 1 + Math.floor(v))
+  let leftover = targetPaise - paise.reduce((s, v) => s + v, 0)
+  const order = raw.map((v, i) => ({ i, fraction: v - Math.floor(v) }))
+    .sort((a, b) => b.fraction - a.fraction || a.i - b.i)
+  for (let i = 0; i < leftover; i++) paise[order[i].i] += 1
+  return items.map((line, i) => ({ ...line, entered_amount: paise[i] / 100 }))
+}
+
 /** Compute one URD (old gold bought from customer) line. */
 function urdLine(line) {
   const net = line.net_wt != null && line.net_wt !== '' ? nn(line.net_wt) : netWeight(line)
@@ -489,8 +523,13 @@ function amountInWords(amount) {
  */
 function urdTotals(head, urds) {
   const lines = (urds || [])
-    .map(urdLine)
-    .filter((l) => num(l.final_wt) > 0 || num(l.amount) > 0)
+    .map((line) => {
+      const l = urdLine(line)
+      const entered_amount = line.entered_amount == null || line.entered_amount === ''
+        ? null : r2(nn(line.entered_amount))
+      return { ...l, entered_amount, amount: entered_amount ?? l.amount }
+    })
+    .filter((l) => num(l.gross_wt) > 0 || num(l.net_wt) > 0 || l.entered_amount != null || num(l.amount) > 0)
   const purchase_amount = r2(lines.reduce((s, l) => s + num(l.amount), 0))
   const discount = r2(nn(head?.discount))
   const other_amount = r2(num(head?.other_amount))
@@ -511,10 +550,82 @@ function urdTotals(head, urds) {
   }
 }
 
+function localISODate(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+const GST_STATES = {
+  '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh',
+  '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan',
+  '09': 'Uttar Pradesh', 10: 'Bihar', 11: 'Sikkim', 12: 'Arunachal Pradesh',
+  13: 'Nagaland', 14: 'Manipur', 15: 'Mizoram', 16: 'Tripura', 17: 'Meghalaya',
+  18: 'Assam', 19: 'West Bengal', 20: 'Jharkhand', 21: 'Odisha', 22: 'Chhattisgarh',
+  23: 'Madhya Pradesh', 24: 'Gujarat', 25: 'Daman and Diu',
+  26: 'Dadra and Nagar Haveli and Daman and Diu', 27: 'Maharashtra', 28: 'Andhra Pradesh (Old)',
+  29: 'Karnataka', 30: 'Goa', 31: 'Lakshadweep', 32: 'Kerala', 33: 'Tamil Nadu',
+  34: 'Puducherry', 35: 'Andaman and Nicobar Islands', 36: 'Telangana',
+  37: 'Andhra Pradesh', 38: 'Ladakh', 97: 'Other Territory',
+}
+const stateKey = (name) => String(name ?? '').trim().toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '')
+const gstStateCodes = new Map(Object.entries(GST_STATES).map(([code, name]) => [stateKey(name), code]))
+for (const [name, code] of Object.entries({
+  orissa: '21', uttaranchal: '05', pondicherry: '34', telengana: '36',
+  dadraandnagarhaveli: '26', newdelhi: '07', nctofdelhi: '07', tamilnadu: '33',
+})) gstStateCodes.set(name, code)
+function gstStateCode(value) {
+  const text = String(value ?? '').trim()
+  return (/^\d{1,2}$/.test(text) && GST_STATES[text.padStart(2, '0')])
+    ? text.padStart(2, '0') : gstStateCodes.get(stateKey(text))
+}
+function isIntraState(place, companyState) {
+  const code = gstStateCode(place)
+  const home = gstStateCode(companyState)
+  return code && home ? code === home : stateKey(place) === stateKey(companyState)
+}
+
+function invoiceGst(amount, place, companyState, savedIntra) {
+  if (savedIntra != null) return { intra: Boolean(savedIntra), ...gstSplit(amount, Boolean(savedIntra)) }
+  // Bills saved before the tax classification was stored must reprint as issued.
+  const intra = String(place || '').trim().toLowerCase() === String(companyState || '').trim().toLowerCase()
+  const half = intra ? num(amount) / 2 : 0
+  return { intra, cgst: half, sgst: half, igst: intra ? 0 : num(amount) }
+}
+
+function gstSplit(amount, intra) {
+  const n = num(amount)
+  const paise = Math.round(Math.abs(n) * 100)
+  if (!intra) return { cgst: 0, sgst: 0, igst: Math.sign(n) * paise / 100 }
+  // Give the odd paisa to CGST and use the same split when reversing a supply.
+  const sign = Math.sign(n)
+  return { cgst: sign * Math.ceil(paise / 2) / 100, sgst: sign * Math.floor(paise / 2) / 100, igst: 0 }
+}
+
+/** Payment modes that land in the cash drawer. */
+const CASH_MODES = new Set(['Cash', ''])
+
+/** An order advance already taken comes off a bill's payment legs, cash legs first
+ *  (posting, Day Book and the dashboard all use this one rule). */
+function advanceOffLegs(legs, advance) {
+  let left = r2(Math.max(0, num(advance)))
+  const cashFirst = legs
+    .map((l, i) => ({ ...l, i }))
+    .sort((a, b) => Number(!CASH_MODES.has(a.mode ?? '')) - Number(!CASH_MODES.has(b.mode ?? '')) || a.i - b.i)
+  for (const l of cashFirst) {
+    const take = Math.min(left, num(l.amount))
+    l.amount = r2(num(l.amount) - take)
+    left = r2(left - take)
+  }
+  return cashFirst.sort((a, b) => a.i - b.i)
+    .filter((l) => l.amount > 0.005)
+    .map(({ i, ...l }) => l)
+}
+
 module.exports = {
+  CASH_MODES, advanceOffLegs,
+  localISODate, GST_STATES, gstStateCode, isIntraState, gstSplit, invoiceGst,
   r2, r3, num, nn,
   netWeight, fineWeight, rateBasis, GOLD_RATE_PURITY,
-  saleLine, urdLine, urdTotals, saleTotals, metalSettlement,
+  saleLine, allocateDirectTotal, urdLine, urdTotals, saleTotals, metalSettlement,
   purchaseLine, purchaseTotals,
   refineryLine, refineryTotals,
   orderLine, orderTotals,

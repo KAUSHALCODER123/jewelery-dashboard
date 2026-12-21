@@ -95,6 +95,7 @@ npm run test:all
 | `npm run test:mobile` | Read-only phone view: login door, throttling, no write route, figures match desktop | 64 |
 | `npm run test:hunt` | Adversarial edge cases and abuse | 25 |
 | `npm run test:backup` | Backup inspection, restore, rollback and bad-file refusal | 22 |
+| `npm run test:purchase-print` | Purchase bill print/PDF — totals match the books, loose lines, exchanges, fine settlement, escaping, multipage | 107 |
 | `npm run test:weightwise` | Metal-basis billing, pending weight, making on top | 33 |
 | `npm run test:acstock` | Combined statement + metal-for-cash settlement | 46 |
 | `npm run test:purchasetally` | Purchase register weights, paid-in-fine, purchase ↔ label tally, loose sale before labelling | 43 |
@@ -204,6 +205,50 @@ nothing posted to it could ever appear in any of those. It is dropped on upgrade
 The database lives in `%APPDATA%/Parivar Jewellery ERP/data/parivar.db`.
 **Settings → Data & Backup** writes a portable copy anywhere you choose, and restores one.
 
+### Printing a purchase bill
+
+**Purchase** carries **Print** and **PDF** on every saved invoice and on every row of
+the Purchase Register. The document is built from the **saved** record
+(`purchase.forPrint`) and never from whatever is in the form, so an invoice with
+unsaved edits is refused rather than printed with figures that exist nowhere but the
+screen — the toolbar shows an *Unsaved changes* badge while that is true.
+
+Same A4 frame as the sales invoice and the old gold bill, and the same `print.html` /
+`print.pdf` channels, so the three look like they came off one counter. Printing is a
+pure read: cancelling the dialog changes no stock, no payment and no ledger entry.
+
+What is on the sheet:
+
+- shop head, supplier name / address / phone / **GSTIN**, the internal **Purchase Inv**
+  number, the supplier's own bill number (**Manual No**), the date, the **Metal**, and
+  cash or credit
+- **Material In** and **Material Out** as separate blocks — the second one, when it is
+  there, is a metal-for-metal exchange and the title says so
+- per line: particulars, quantity, gross and net weight, purity, wastage %, fine
+  weight, rate and amount, plus hallmark charges when a line carries any
+- the weight strip (In gross / net / fine, and Out / balance on an exchange), amount in
+  words, the remark, purchase value, discount, material returned, GST, sub tax, TCS,
+  bill amount, cash paid, fine-metal settlement and the balance payable
+
+Two details worth knowing:
+
+- **Loose-by-weight lines** (mani, fuli) carry no purity, no fine weight and no wastage —
+  that is what keeps beads off a metal basis — so those columns are dropped entirely
+  when no line has them, and the loose row itself prints blanks. A stored rate is
+  rupees **per gram** for both kinds of line (metal is quoted per ten grams at the
+  counter and divided on the way in), so a sheet carrying both prints two rate columns
+  rather than mislabelling one of them.
+- The weight strip and the fine settlement come from the same `calc.purchaseTotals` the
+  save used, so the paper cannot disagree with the books.
+
+`npm run test:purchase-print` covers it: printed money against the saved row for cash
+and credit, gold and silver, a beads line, a beads-only invoice, an exchange, a
+fine-metal settlement, discount + sub-tax + TCS, a 46-line bill that really does run to
+a second page with repeating headings and nothing clipped, injected markup in supplier
+text, and a table-by-table fingerprint proving that building and printing the document
+writes nothing. `npm run test:purchase-preview` writes a PNG of a sample bill for
+eyeballing the layout.
+
 Restore is owner-only and deliberately two-step. Choosing a file **reads** it first and
 shows what it holds — shop name, customer / stock / bill counts, last ledger date — beside
 the same figures for the live books, so it is clear what is about to be replaced. A file
@@ -232,7 +277,7 @@ src/
   lib/calc.ts    Renderer mirror of calc.cjs, for live preview only
   lib/ui.tsx     Toasts, fields, autocomplete, modals, async hooks
   pages/         One file per screen
-  print/         A4 tax-invoice HTML template
+  print/         A4 tax-invoice, old-gold and purchase-bill HTML templates
 test/e2e.cjs     Video-parity verification
 ```
 
@@ -667,7 +712,7 @@ Purchase with wastage and fine-weight tracking · Receipts and payments · Stock
 (tag-wise and grouped) · Day book · Two-column Dr/Cr khata · CSV export · Backup ·
 Refining in/out · Karagir order booking · **Gold saving schemes (amount, making and
 weight-based) with redemption onto a bill** ·
-**Physical stock verification** · **Invoice designer** · **WhatsApp / SMS / email** ·
+**Physical stock verification** · **Invoice designer** · **WhatsApp / SMS / email** (any bill sent with its PDF attached) ·
 **Accounting books (Trial Balance · P&L · Balance Sheet)** · **multi-metal (Gold / Silver /
 Platinum) khatas** · **Cash Book / Journal / registers** · **GST returns (GSTR-1/2/3B, HSN,
 TCS/TDS)** · **Outstanding by money & weight** · **loyalty points** ·
@@ -749,6 +794,35 @@ This replaces the original's drag-and-drop report builder. That canvas approach 
 powerful but fragile; a configurable template covers the same practical need — changing
 what appears on the bill — without a half-working editor.
 
+### Bill templates — a different design per kind of bill
+
+A shop does not bill every document the same way. So the Invoice Design tab opens with a
+**Bill Templates** section: a list of saved designs, and a table of which kind of bill prints
+with which one.
+
+| Bill type | Chosen by | What it is |
+|---|---|---|
+| Service Bill | the bill's series | the GST bill (`Service`) |
+| Estimate Bill | the bill's series | a quotation (`ESM`) |
+| Old Gold Bill | always | old gold bought on its own |
+| Purchase Bill | always | the shop's copy of a supplier's bill |
+
+A sales bill takes its template from the **series it was numbered from**, so an ESM estimate
+can look nothing like a Service GST bill even though both are sales. The old gold and purchase
+builders ask for their own kind. One template can serve any number of bill types, and any
+kind left pointing at the Service Bill follows it — which the table says on screen, so it is
+never a surprise at the counter.
+
+**Upgrading changes nothing.** A shop with no `invoice_templates` setting has its existing
+`invoice_config` adopted as one template assigned to all four kinds — exactly the layout those
+bills already printed. `normalizeTemplateStore` repairs a damaged value field by field: a
+deleted template cannot leave a bill type unassigned, a repeated id is dropped, a bad accent
+falls back to the default, and unreadable JSON falls through to the legacy design rather than
+emptying the library. The last template cannot be deleted, since every bill needs one.
+
+`npm run test:templates` covers the upgrade path, per-kind routing through all four builders,
+and the repair rules.
+
 ### Multi-metal
 
 Every piece has a metal — Gold, Silver or Platinum — read from its item type. The retail
@@ -818,6 +892,32 @@ current inventory, matching the Stock Report's *Value at Cost*.
 WhatsApp / SMS / email buttons hand a pre-filled URL to the OS default handler. The app
 holds no credentials and sends nothing by itself — you still press send in whichever app
 opens.
+
+### Sending a bill on WhatsApp, with the PDF attached
+
+Every bill type — sales, estimate, old gold and the supplier's purchase bill — can be sent
+straight from its screen or from the register row, and the bill's **own PDF** goes with it.
+The attachment is the same sheet the PDF button saves: same template, same saved header, same
+figures from the books, so the customer's copy matches the register.
+
+How it works, and why it works this way:
+
+- **The bill is saved as a PDF first**, into the app's own `bills` folder — not the temp
+  directory, because the file has to still be there a minute later when you reach the
+  paperclip. Files there are trimmed on start (a month old, or beyond the newest 300).
+- **That file is put on the Windows clipboard** as a real file drop list. Press **Ctrl+V** in
+  the WhatsApp message box and the bill attaches. If your WhatsApp build won't take a paste,
+  use the paperclip — the hint panel has an **Open folder** button for exactly that.
+- **Then WhatsApp opens** on the chat, with the summary typed in and the number dialled from
+  the bill, falling back from the customer's WhatsApp number to their mobile.
+- **You still press send.** Nothing is sent by the app, and it holds no WhatsApp account.
+
+Windows is the only platform where a file can be handed over this way; on macOS and Linux the
+bill is written and WhatsApp opens with the summary, and the file is attached by hand.
+
+`wa.me` links cannot carry an attachment, which is why the installed app is opened over
+`whatsapp://` instead. Sharing a bill is a pure read: no book moves, and the test
+`npm run test:wa-bill` fingerprints every table before and after.
 
 ## Before you trust it — Changeover Check
 

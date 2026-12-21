@@ -1,0 +1,55 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── One total can be safely split across item lines
+  PASS  light ring allocation = 40000
+  PASS  heavy ring allocation = 60000
+  PASS  allocations foot to exact total = 100000
+  PASS  paisa remainder stays exact = 100
+  PASS  very light line never rounds to zero = true
+  PASS  skewed allocations still foot = 1
+
+── GST bill, typed 2,00,000 including GST
+  PASS  taxable = 194174.76
+  PASS  GST = 5825.24
+  PASS  CGST = 2912.62
+  PASS  total is exactly what was typed = 200000
+  PASS  no making charged = 0
+  PASS  no hallmark charged = 0
+  PASS  bill marked direct = 1
+  PASS  typed amount kept on the line = 200000
+  PASS  rate still stored for printing = 7300
+  PASS  piece left stock = 0
+
+── Estimate, typed 2,00,000, no GST
+  PASS  bill amount = 200000
+  PASS  GST = 0
+  PASS  total = 200000
+
+── Optional final-total-only invoice keeps calculation data
+  PASS  hide option saved = 1
+  PASS  typed line amount still saved internally = 200000
+  PASS  hidden invoice total unchanged = 200000
+
+── A discount still comes off before tax
+  PASS  taxable after discount = 193174.76
+  PASS  GST on the discounted value = 5795.24
+
+── Printed bill hides making on a direct bill
+  PASS  no Mkg column = false
+  PASS  no Making Amt line = false
+  PASS  rate column still prints = true
+  PASS  CGST line prints = true
+  PASS  unticked invoice keeps Amount column = true
+  PASS  ticked invoice hides Amount column = false
+  PASS  ticked invoice still shows final total = true
+  PASS  thermal item row hides its amount = true
+  PASS  thermal receipt still shows final total = true
+
+── A line left without an amount is not billed at 0
+  PASS  blank amount refused = true
+  PASS  neither piece left stock = 2
+  PASS  with the amount typed, both lines are billed = 220700
+
+36 passed, 0 failed

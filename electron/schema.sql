@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS item (
   --            No tag, no piece identity: 100 g comes in, 10 g goes out, 90 g is
   --            left. The running balance lives in item_stock, and the weight is
   --            NOT metal - it never touches loose_stock or a fine-weight khata.
-  stock_mode    TEXT NOT NULL DEFAULT 'TAG'     CHECK (stock_mode IN ('TAG','LOOSE_WT')),
+  stock_mode    TEXT NOT NULL DEFAULT 'TAG'     CHECK (stock_mode IN ('TAG','LOOSE_WT','LOOSE_QTY_WT')),
   uom           TEXT NOT NULL DEFAULT 'GRAM',
   hsn           TEXT DEFAULT '7113',
   tag_prefix    TEXT DEFAULT '',   -- auto-derived from first 3 letters of name
@@ -712,6 +712,14 @@ CREATE TABLE IF NOT EXISTS purchase_item (
   huid             TEXT DEFAULT ''
 );
 
+-- A mixed metal invoice line can be split into non-metal loose items at entry.
+CREATE TABLE IF NOT EXISTS purchase_item_allocation (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  purchase_item_id INTEGER NOT NULL REFERENCES purchase_item(id) ON DELETE CASCADE,
+  item_id INTEGER NOT NULL REFERENCES item(id),
+  gross_wt REAL NOT NULL CHECK (gross_wt > 0)
+);
+
 -- ─────────────────────────── Refining ───────────────────────────
 CREATE TABLE IF NOT EXISTS refinery (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -794,6 +802,116 @@ CREATE TABLE IF NOT EXISTS ledger_entry (
 CREATE INDEX IF NOT EXISTS idx_ledger_party ON ledger_entry(party_id, entry_date);
 CREATE INDEX IF NOT EXISTS idx_ledger_acct  ON ledger_entry(account_id, entry_date);
 CREATE INDEX IF NOT EXISTS idx_ledger_date  ON ledger_entry(entry_date);
+
+-- ─────────────────────────── Gold loans ───────────────────────────
+-- Pledged articles are customer property held in custody, never shop stock.
+-- Money movements link to ordinary vouchers so cash and account books agree.
+CREATE TABLE IF NOT EXISTS gold_loan (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  prefix TEXT NOT NULL DEFAULT 'GL', loan_no TEXT NOT NULL, loan_date TEXT NOT NULL,
+  party_id INTEGER NOT NULL REFERENCES party(id), party_name TEXT NOT NULL,
+  mobile TEXT DEFAULT '', address TEXT DEFAULT '', kyc_type TEXT DEFAULT '', kyc_ref TEXT DEFAULT '',
+  packet_no TEXT NOT NULL, locker_location TEXT DEFAULT '', article_description TEXT NOT NULL,
+  appraiser TEXT DEFAULT '', gross_wt REAL NOT NULL DEFAULT 0, stone_wt REAL NOT NULL DEFAULT 0,
+  net_wt REAL NOT NULL DEFAULT 0, purity REAL NOT NULL DEFAULT 0, market_rate REAL NOT NULL DEFAULT 0,
+  assessed_value REAL NOT NULL DEFAULT 0, ltv_pct REAL NOT NULL DEFAULT 0,
+  principal REAL NOT NULL DEFAULT 0, principal_outstanding REAL NOT NULL DEFAULT 0,
+  interest_balance REAL NOT NULL DEFAULT 0, annual_rate REAL NOT NULL DEFAULT 0,
+  term_months INTEGER NOT NULL DEFAULT 12, maturity_date TEXT NOT NULL, last_interest_date TEXT NOT NULL,
+  payment_type TEXT DEFAULT 'Cash', bank_name TEXT DEFAULT '', ref_no TEXT DEFAULT '',
+  disbursement_voucher_id INTEGER REFERENCES voucher(id),
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','CLOSED')),
+  closed_date TEXT, released_to TEXT DEFAULT '', release_note TEXT DEFAULT '', notes TEXT DEFAULT '',
+  created_by TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  UNIQUE(prefix, loan_no)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_gold_loan_active_packet ON gold_loan(packet_no) WHERE status='ACTIVE';
+CREATE INDEX IF NOT EXISTS idx_gold_loan_party ON gold_loan(party_id, loan_date);
+CREATE INDEX IF NOT EXISTS idx_gold_loan_due ON gold_loan(status, maturity_date);
+
+CREATE TABLE IF NOT EXISTS gold_loan_payment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, loan_id INTEGER NOT NULL REFERENCES gold_loan(id) ON DELETE RESTRICT,
+  prefix TEXT NOT NULL DEFAULT 'GLR', payment_no TEXT NOT NULL, payment_date TEXT NOT NULL,
+  amount REAL NOT NULL DEFAULT 0, interest_amount REAL NOT NULL DEFAULT 0,
+  principal_amount REAL NOT NULL DEFAULT 0, principal_after REAL NOT NULL DEFAULT 0,
+  interest_after REAL NOT NULL DEFAULT 0, days_charged INTEGER NOT NULL DEFAULT 0,
+  payment_type TEXT DEFAULT 'Cash', bank_name TEXT DEFAULT '', ref_no TEXT DEFAULT '',
+  principal_voucher_id INTEGER REFERENCES voucher(id), interest_voucher_id INTEGER REFERENCES voucher(id),
+  notes TEXT DEFAULT '', created_by TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')), UNIQUE(prefix, payment_no)
+);
+CREATE INDEX IF NOT EXISTS idx_gold_loan_payment_loan ON gold_loan_payment(loan_id, payment_date, id);
+
+-- ─────────────────────────── Staff, attendance & payroll ───────────────────────────
+CREATE TABLE IF NOT EXISTS staff_employee (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  staff_code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  mobile TEXT DEFAULT '',
+  designation TEXT DEFAULT '',
+  joining_date TEXT NOT NULL,
+  leaving_date TEXT,
+  monthly_salary REAL NOT NULL DEFAULT 0,
+  payment_type TEXT DEFAULT 'Cash',
+  bank_name TEXT DEFAULT '',
+  account_ref TEXT DEFAULT '',
+  emergency_contact TEXT DEFAULT '',
+  address TEXT DEFAULT '',
+  notes TEXT DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_staff_active ON staff_employee(active, name);
+
+CREATE TABLE IF NOT EXISTS staff_attendance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employee_id INTEGER NOT NULL REFERENCES staff_employee(id) ON DELETE RESTRICT,
+  attendance_date TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('PRESENT','ABSENT','HALF_DAY','PAID_LEAVE','WEEKLY_OFF')),
+  check_in TEXT DEFAULT '',
+  check_out TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  marked_by TEXT DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  UNIQUE(employee_id, attendance_date)
+);
+CREATE INDEX IF NOT EXISTS idx_staff_attendance_date ON staff_attendance(attendance_date, employee_id);
+
+CREATE TABLE IF NOT EXISTS staff_payroll (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employee_id INTEGER NOT NULL REFERENCES staff_employee(id) ON DELETE RESTRICT,
+  payroll_month TEXT NOT NULL,
+  staff_code TEXT NOT NULL,
+  employee_name TEXT NOT NULL,
+  monthly_salary REAL NOT NULL DEFAULT 0,
+  eligible_days INTEGER NOT NULL DEFAULT 0,
+  present_days REAL NOT NULL DEFAULT 0,
+  paid_leave_days REAL NOT NULL DEFAULT 0,
+  weekly_off_days REAL NOT NULL DEFAULT 0,
+  absent_days REAL NOT NULL DEFAULT 0,
+  half_days REAL NOT NULL DEFAULT 0,
+  missing_days INTEGER NOT NULL DEFAULT 0,
+  earned_salary REAL NOT NULL DEFAULT 0,
+  overtime_amount REAL NOT NULL DEFAULT 0,
+  bonus_amount REAL NOT NULL DEFAULT 0,
+  deduction_amount REAL NOT NULL DEFAULT 0,
+  net_salary REAL NOT NULL DEFAULT 0,
+  payment_type TEXT DEFAULT 'Cash',
+  bank_name TEXT DEFAULT '',
+  ref_no TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','PAID')),
+  paid_date TEXT,
+  voucher_id INTEGER REFERENCES voucher(id),
+  created_by TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  UNIQUE(employee_id, payroll_month)
+);
+CREATE INDEX IF NOT EXISTS idx_staff_payroll_month ON staff_payroll(payroll_month, status);
 
 -- Metal ledger: fine-weight movement per party (gold khata).
 CREATE TABLE IF NOT EXISTS metal_entry (
@@ -1147,3 +1265,16 @@ CREATE TABLE IF NOT EXISTS migration_log (
   name TEXT NOT NULL UNIQUE, applied_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   detail TEXT DEFAULT ''
 );
+
+-- ─────────────────────────── Follow-ups (Stream D) ───────────────────────────
+CREATE TABLE IF NOT EXISTS followup_done (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL,
+  ref_id     INTEGER NOT NULL,
+  period_key TEXT NOT NULL,
+  actor      TEXT DEFAULT '',
+  done_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  UNIQUE (kind, ref_id, period_key)
+);
+CREATE INDEX IF NOT EXISTS idx_followup_done_lookup ON followup_done(kind, ref_id, period_key);
+

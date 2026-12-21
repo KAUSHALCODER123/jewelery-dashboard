@@ -1,0 +1,80 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Stock count: snapshot, scans, discrepancies, status ──
+  PASS  expected pieces in Shop = 3
+  PASS  nothing found yet = 0
+  PASS  first scan matches = MATCHED
+  PASS  same tag again is a duplicate = DUPLICATE
+  PASS  unknown tag = UNKNOWN
+  PASS  Locker piece is outside a Shop count = OUTSIDE_SCOPE
+  PASS  piece sold mid-count = ALREADY_SOLD
+  PASS  sheet rows = 3
+  PASS  sheet found = 1
+  PASS  sold piece flagged as moved = true
+  PASS  extras exclude duplicates = 3
+  PASS  missing pieces = 2
+  PASS  missing marks the sold one as moved = 1
+  PASS  scan log keeps every scan = 5
+  PASS  read counts found = 1
+  PASS  no scanning while paused → Count is paused — resume it to scan
+  PASS  resumed scan matches = MATCHED
+  PASS  no jumping SUBMITTED → CLOSED → Cannot move SUBMITTED → CLOSED
+  PASS  closed = CLOSED
+  PASS  no scanning a closed count → Count is CLOSED
+  PASS  list shows counts = 2
+  PASS  whole-shop count takes every piece in stock = 3
+  PASS  stock untouched by counting = 3
+
+── 2. Daily closing: expected cash is the cash book ──
+  PASS  expected = cash book closing = 77960
+  PASS  expected opening = cash book opening = 0
+  PASS  opening the same day again returns the same close = 1
+  PASS  bank receipt offered for settlement = true
+  PASS  submit needs a count → Count the cash before submitting
+  PASS  counted cash = 1350
+  PASS  variance vs cash book = -76610
+  PASS  count saved as lines = 3
+  PASS  recount replaces = 500
+  PASS  cannot match more than was received → VR2: only ₹7000.00 is left to match
+  PASS  settlement matched = 1
+  PASS  settlement net after fees = 6986
+  PASS  same UTR twice → This provider reference is already matched
+  PASS  close sees the day changed = true
+  PASS  submit refuses a stale close → Entries for this day changed since the close was opened — reopen and recount
+  PASS  recount takes in the new bill = false
+  PASS  expected now includes the cash bill = 78060
+  PASS  submits after recount = SUBMITTED
+  PASS  day 2 opening carries day 1 cash = 78060
+  PASS  day 2 expected = 80060
+  PASS  submitted = SUBMITTED
+  PASS  no recount once submitted → Closing is SUBMITTED — reopen it to recount
+  PASS  locked with no variance = LOCKED
+  PASS  variance zero = 0
+  PASS  reopen needs a reason → A reason is required to reopen a close
+  PASS  reopened to draft = DRAFT
+  PASS  revision bumped = 2
+  PASS  variance needs an explanation → Explain the variance in the approval note
+  PASS  approved with a note = LOCKED
+
+── 3. Parked bill: resume and bill once ──
+  PASS  parked = PARKED
+  PASS  parked list = 1
+  PASS  list summarises party = Walk-in
+  PASS  re-park bumps revision = 2
+  PASS  stale revision refused → This parked bill was changed on another counter — reopen it from the parked list
+  PASS  too-large draft refused, not truncated → This bill is too large to park — save it instead
+  PASS  piece not reserved by parking = true
+  PASS  second save returns the same bill = 3
+  PASS  second save flagged = true
+  PASS  exactly one sale made = 3
+  PASS  draft converted = CONVERTED
+  PASS  draft points at the sale = 3
+  PASS  converted drafts leave the parked list = 0
+  PASS  converted draft cannot be discarded → This parked bill was already converted
+  PASS  discarded draft cannot be billed → This parked bill was already discarded
+  PASS  sold piece cannot be billed again → Tag GOL00005 cannot be sold (SOLD)
+  PASS  failed bill leaves draft parked = PARKED
+
+69 passed, 0 failed

@@ -20,6 +20,12 @@ export default function DayBook() {
     const rows: any[][] = [
       ['Sales', money(d.sales.cash), money(d.sales.credit)],
       ['Purchases', money(d.purchases.cash), money(d.purchases.credit)],
+      ['Sales Returns / Credit Notes', money(d.sales_return?.refunded_cash ?? d.sales_return?.refunded ?? 0), money(d.sales_return?.amt || 0)],
+      ...(Number(d.sales_return?.refunded_bank || 0) > 0
+        ? [['Sales Returns — Bank / UPI Refund', '', money(d.sales_return.refunded_bank)]]
+        : []),
+      ['Purchase Returns / Debit Notes', money(d.purchase_return?.received || 0), money(d.purchase_return?.amt || 0)],
+      ['Metal Settlements', '', money(d.settlements?.amt || 0)],
       ['Old Gold Purchase (URD)', '', money(d.sales.urd)],
       ['Old Gold Bills', money(d.urd_bills?.paid || 0), money(d.urd_bills?.credit || 0)],
       ['Voucher Receipts', money(d.receipts.RECEIPT || 0), ''],
@@ -31,7 +37,7 @@ export default function DayBook() {
       for (const m of list || []) {
         rows.push([`${m.metal} — Gross Wt`, wt(m.opening.gross_wt), wt(m.closing.gross_wt)])
         rows.push([`${m.metal} — Net Wt`, wt(m.opening.net_wt), wt(m.closing.net_wt)])
-        rows.push([`${m.metal} — Final Wt`, wt(m.opening.fine_wt), wt(m.closing.fine_wt)])
+        rows.push([`${m.metal} — Fine Wt`, wt(m.opening.fine_wt), wt(m.closing.fine_wt)])
       }
       rows.push(['', '', ''])
     }
@@ -60,13 +66,13 @@ export default function DayBook() {
       <div className="toolbar">
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} />
         <span className="muted">to</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
+        <Input type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
         <button className="btn btn-sm" onClick={() => { setFrom(todayISO()); setTo(todayISO()) }}>Today</button>
         <span className="spacer" />
         {d && <ReportActions build={report} />}
       </div>
 
-      {rep.loading || !d ? <Loading rows={6} /> : (
+      {!d ? <Loading rows={6} /> : (
         <>
           <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0,1fr))' }}>
             <Tile label="Sales" value={`₹${money(d.sales.cash + d.sales.credit)}`} meta={`${d.sales.n} bills`} />
@@ -84,6 +90,18 @@ export default function DayBook() {
                   <tbody>
                     <tr><td>Total Sales</td><td className="r num">{money(d.sales.cash)}</td><td className="r num">{money(d.sales.credit)}</td></tr>
                     <tr><td>Total Purchase</td><td className="r num">{money(d.purchases.cash)}</td><td className="r num">{money(d.purchases.credit)}</td></tr>
+                    <tr>
+                      <td>
+                        Sales Returns / Credit Notes
+                        {Number(d.sales_return?.refunded_bank || 0) > 0 && (
+                          <div className="small muted">Bank / UPI refund: ₹{money(d.sales_return.refunded_bank)}</div>
+                        )}
+                      </td>
+                      <td className="r num">{money(d.sales_return?.refunded_cash ?? d.sales_return?.refunded ?? 0)}</td>
+                      <td className="r num">{money(d.sales_return?.amt || 0)}</td>
+                    </tr>
+                    <tr><td>Purchase Returns / Debit Notes</td><td className="r num">{money(d.purchase_return?.received || 0)}</td><td className="r num">{money(d.purchase_return?.amt || 0)}</td></tr>
+                    <tr><td>Metal Settlements</td><td className="r num">—</td><td className="r num">{money(d.settlements?.amt || 0)}</td></tr>
                     <tr><td>Old Gold Purchase (URD)</td><td className="r num">—</td><td className="r num">{money(d.sales.urd)}</td></tr>
                     <tr><td>Old Gold Bills</td><td className="r num">{money(d.urd_bills?.paid || 0)}</td><td className="r num">{money(d.urd_bills?.credit || 0)}</td></tr>
                     <tr><td>Voucher Receipt</td><td className="r num">{money(d.receipts.RECEIPT || 0)}</td><td className="r num">—</td></tr>
@@ -205,7 +223,7 @@ function MetalBlock({ title, rows }: { title: string; rows: any[] }) {
           {([
             ['Gross Wt', 'gross_wt'],
             ['Net Wt', 'net_wt'],
-            ['Final Wt', 'fine_wt'],
+            ['Fine Wt', 'fine_wt'],
           ] as const).map(([label, key]) => (
             <tr key={key}>
               <td className="muted" style={{ paddingLeft: 22 }}>{label}</td>

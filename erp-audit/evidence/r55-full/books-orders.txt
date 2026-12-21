@@ -1,0 +1,88 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Old gold at an open order: cost and stock agree 
+  PASS  the old gold is in closing stock = 50000
+  PASS  and its cost is in Old Gold Purchase = 50000
+  PASS  so an order with no sale makes no profit = 0
+  PASS  trial balance foots with the order open = 0
+  PASS  the customer is owed the old gold until it is billed = -50000
+  PASS  the money khata is untouched by the booking = 0
+  PASS  billed: old gold cost counted once, not twice = 50000
+  PASS  and the open-order line is gone = 0
+  PASS  trial balance foots after billing = 0
+  PASS  khata agrees with the bill = 53000
+  PASS  the P&L for the booking month alone carries the cost = 50000
+  PASS  and the billing day does not carry it again = 0
+
+── 2. An order advance, in the Day Book on the day it was paid 
+  PASS  Day Book: received on the booking day = 20000
+  PASS  Cash Book: in the till on the booking day = 20000
+  PASS  Day Book: still on the booking day after billing = 20000
+  PASS  Day Book: nothing received on the bill date = 0
+  PASS  Cash Book: nothing on the bill date = 0
+  PASS  Cash Book: booking day unchanged = 20000
+  PASS  Dashboard: advance counted on the booking day = 20000
+  PASS  Dashboard: not again on the bill date = 0
+  PASS  customer owes the bill less the advance = 36650
+  PASS  khata agrees with the bill = 36650
+  PASS  trial balance foots = 0
+
+── 3. The balance paid on a bill made from an order 
+  PASS  the bill cannot show less received than the advance — This bill was made from an order with an advance of ₹20000.00 already paid. The amount received cannot be less than the advance.
+  PASS  the new money reached the cash book = 36650
+  PASS  and the Day Book = 36650
+  PASS  the advance stays on the booking day = 20000
+  PASS  and is not received again = 20000
+  PASS  the customer is settled = 0
+  PASS  khata agrees with the bill = 0
+  PASS  trial balance foots = 0
+  PASS  re-saving again posts nothing more = 36650
+  PASS  customer still settled = 0
+  PASS  split: cash leg less the advance = 26650
+  PASS  split: bank leg in full = 10000
+  PASS  split: Day Book cash = 26650
+  PASS  split: Day Book bank = 10000
+  PASS  split: customer settled = 0
+  PASS  trial balance foots = 0
+
+── 4. A scheme bonus is the shop's cost ──────────
+  PASS  scheme holds the deposits = -2000
+  PASS  the bill took deposits and bonus = 2500
+  PASS  the scheme liability is back to zero = 0
+  PASS  the bonus is an expense = 500
+  PASS  the account has nothing left = 0
+  PASS  trial balance foots = 0
+  PASS  khata agrees with the bill = 54150
+  PASS  profit moved by the sale less the bonus = true
+  PASS  re-saving the bill books the bonus once = 500
+  PASS  liability still zero = 0
+  PASS  trial balance foots = 0
+
+── 5. Removing a return, then deleting its bill ──
+  PASS  sold: one fewer on the shelf = 0
+  PASS  returned: back on the shelf = 1
+  PASS  customer credited the return = -56650
+  PASS  return removed: piece is sold again = SOLD
+  PASS  and belongs to the bill that sold it = SALE:4
+  PASS  shelf count after removing the return = 0
+  PASS  customer credit gone = 0
+  PASS  reopened: the piece is linked back to its bill = SALE:4
+  PASS  bill deleted: piece is back in stock = IN_STOCK
+  PASS  shelf count after deleting the bill = 1
+  PASS  khata agrees with the documents = 0
+  PASS  trial balance foots = 0
+
+── 6. Deleting a bill that has a return against it 
+  PASS  deleting the bill is refused, naming the return — Sales return SR2 was made against this bill. Delete the return first.
+  PASS  the piece is on the shelf once = 2
+  PASS  resold: off the shelf = 1
+  PASS  removing the return under a resold piece is refused — Tag RIN00003 has been sold again on bill Service6 since this return — the return can no longer be removed.
+  PASS  the piece stays with its new bill = SALE:6
+  PASS  editing the original bill leaves the resold piece alone = SALE:6
+  PASS  shelf count unchanged = 1
+  PASS  khata agrees with the documents = 0
+  PASS  trial balance foots = 0
+
+71 passed, 0 failed

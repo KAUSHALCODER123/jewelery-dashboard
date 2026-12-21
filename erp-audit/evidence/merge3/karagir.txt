@@ -1,0 +1,62 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. An order for a customer, to be made by a karagir 
+  PASS  order number = NO1
+
+── 2. Issue 10 g of fine metal to the goldsmith ──
+  PASS  issue number = KI1
+  PASS  goldsmith holds 10 g = 10
+  PASS  order moved to ISSUED = ISSUED
+  PASS  fine issued = 10
+  PASS  nothing back yet = 0
+  PASS  all 10 g outstanding = 10
+
+── 3. Receive 9.900 g back, 0.100 g allowed as wastage 
+  PASS  receive number = KR1
+  PASS  fine received = 9.9
+  PASS  wastage allowed (1% of 9.900) = 0.099
+  PASS  labour (9.9 x 300) = 2970
+  PASS  order moved to RECEIVED = RECEIVED
+
+── 4. The shortfall is what he cannot account for 
+  PASS  issued = 10
+  PASS  received = 9.9
+  PASS  wastage = 0.099
+  PASS  unaccounted metal = 0.001
+  PASS  and it shows on his metal khata = 0.001
+
+── 5. Labour is money we owe him ─────────────────
+  PASS  we owe the goldsmith = -2970
+  PASS  pending on the receipt = 2970
+
+── 6. TDS is deducted from the labour bill ───────
+  PASS  labour (20 x 100) = 2000
+  PASS  TDS @ 5% = 100
+  PASS  final after TDS = 1900
+  PASS  paid now = 1000
+  PASS  still pending = 900
+
+── 7. Order tracking shows the promise date and how long is left 
+  PASS  one order tracked = 1
+  PASS  customer = Sachin Patil
+  PASS  karagir = Ramesh
+  PASS  delivery date = 2026-08-10
+  PASS  days remaining from 21 Jul = 20
+  PASS  not overdue yet = false
+  PASS  metal issued on this order = 10
+  PASS  metal received on this order = 9.9
+
+── 8. Past the promise date it flags as overdue ──
+  PASS  days remaining is negative = -10
+  PASS  flagged overdue = true
+
+── 9. Undoing an issue gives the metal back ──────
+  PASS  only the issue is left = 10
+  PASS  and no labour owed = 0
+  PASS  goldsmith holds nothing = 0
+
+══════════════════════════════════════════════════
+37 passed, 0 failed
+══════════════════════════════════════════════════

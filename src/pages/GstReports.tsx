@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { ReportActions } from '../lib/grid'
 import { Input, Loading, Segmented, useAsync } from '../lib/ui'
 import { dmy, money, todayISO } from '../lib/format'
+import { Gstr1ExportButton, TallyExportButton } from './TaxExport'
 
 function fyStart(iso: string) {
   const d = new Date(iso)
@@ -24,7 +25,7 @@ export default function GstReports() {
         <Segmented value={tab} onChange={(v) => setTab(v as Tab)}
           options={[
             { value: 'gstr1', label: 'GSTR-1 (Sales)' },
-            { value: 'gstr2', label: 'GSTR-2 (Purchases)' },
+            { value: 'gstr2', label: 'GSTR-2B (Purchases)' },
             { value: 'gstr3b', label: 'GSTR-3B' },
             { value: 'hsn', label: 'HSN Summary' },
             { value: 'tcstds', label: 'TCS / TDS' },
@@ -33,9 +34,11 @@ export default function GstReports() {
       <div className="toolbar">
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} />
         <span className="muted">to</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
+        <Input type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} />
         <button className="btn btn-sm" onClick={() => { setFrom(fyStart(today)); setTo(today) }}>This FY</button>
         <span className="spacer" />
+        <TallyExportButton from={from} to={to} />
+        {tab === 'gstr1' && <Gstr1ExportButton to={to} />}
       </div>
 
       {tab === 'gstr1' && <Return key="out" direction="OUT" from={from} to={to} />}
@@ -67,11 +70,11 @@ function Return({ direction, from, to }: { direction: 'OUT' | 'IN'; from: string
   const outward = direction === 'OUT'
   const report = () => ({
     baseName: `${outward ? 'gstr1' : 'gstr2'}-${to}`, title: 'GSTR — Return',
-    headers: ['Date', 'Document', 'Party', 'GSTIN', 'Place of supply', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'],
+    headers: ['Date', 'Document', 'Type', 'Party', 'GSTIN', 'Place of supply', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'],
     rows: [
-        ...d.rows.map((r: any) => [dmy(r.date), r.doc_no, r.party_name, r.gstin || '', r.place_of_supply,
+        ...d.rows.map((r: any) => [dmy(r.date), r.doc_no, r.doc_type, r.party_name, r.gstin || '', r.place_of_supply,
           r.taxable, r.cgst, r.sgst, r.igst, r.total]),
-        ['', '', 'Total', '', '', d.totals.taxable, d.totals.cgst, d.totals.sgst, d.totals.igst, d.totals.total],
+        ['', '', '', 'Total', '', '', d.totals.taxable, d.totals.cgst, d.totals.sgst, d.totals.igst, d.totals.total],
       ],
   })
 
@@ -84,14 +87,14 @@ function Return({ direction, from, to }: { direction: 'OUT' | 'IN'; from: string
       </div>
       <div className="card">
         <div className="card-head">
-          <span className="card-title">{outward ? 'GSTR-1 — Outward supplies' : 'GSTR-2 — Inward supplies'}</span>
+          <span className="card-title">{outward ? 'GSTR-1 — Outward supplies' : 'GSTR-2B — Inward supplies'}</span>
           <span className="spacer" />
           <ReportActions build={report} />
         </div>
         <div className="card-body flush">
           <table className="data">
             <thead>
-              <tr><th>Date</th><th>Document</th><th>Party</th><th>Place</th>
+              <tr><th>Date</th><th>Document</th><th>Type</th><th>Party</th><th>Place</th>
                 <th className="r">Taxable</th><th className="r">CGST</th><th className="r">SGST</th>
                 <th className="r">IGST</th><th className="r">Total</th></tr>
             </thead>
@@ -100,6 +103,7 @@ function Return({ direction, from, to }: { direction: 'OUT' | 'IN'; from: string
                 <tr key={i}>
                   <td>{dmy(r.date)}</td>
                   <td className="mono">{r.doc_no}</td>
+                  <td>{r.doc_type}</td>
                   <td>{r.party_name || <span className="muted">Counter</span>}
                     <span className="badge badge-mute" style={{ marginLeft: 6 }}>{r.segment}</span></td>
                   <td>{r.place_of_supply}</td>
@@ -111,12 +115,12 @@ function Return({ direction, from, to }: { direction: 'OUT' | 'IN'; from: string
                 </tr>
               ))}
               {d.rows.length === 0 && (
-                <tr><td colSpan={9} className="muted" style={{ textAlign: 'center', padding: 16 }}>No taxable supplies in this period</td></tr>
+                <tr><td colSpan={10} className="muted" style={{ textAlign: 'center', padding: 16 }}>No taxable supplies in this period</td></tr>
               )}
             </tbody>
             <tfoot>
               <tr className="strong" style={{ borderTop: '2px solid var(--border)' }}>
-                <td colSpan={4}>Total</td>
+                <td colSpan={5}>Total</td>
                 <td className="r num">{money(d.totals.taxable)}</td>
                 <td className="r num">{money(d.totals.cgst)}</td>
                 <td className="r num">{money(d.totals.sgst)}</td>

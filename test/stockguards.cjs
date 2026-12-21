@@ -182,11 +182,11 @@ app.whenReady().then(() => {
     // The order screen still offers Save on a delivered order.
     const o2 = api.order.read({ id: ord.id })
     const metalBilled = metal()
-    api.order.save({
+    throws('saving the delivered order', () => api.order.save({
       head: { ...o2, remark: 'Collected' },
       items: o2.items.map((l) => ({ ...l })),
       urds: o2.urds.map((u) => ({ item_name: u.item_name, gross_wt: u.gross_wt, net_wt: u.net_wt, purity: u.purity, rate: u.rate })),
-    })
+    }), /invoiced/i)
     check('re-saving the delivered order: still counted once', urdFine(), 10)
     check('customer\'s gold khata unchanged by the re-save', metal(), metalBilled)
 

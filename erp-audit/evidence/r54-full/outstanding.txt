@@ -1,0 +1,31 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. One customer owes, one supplier is owed ────
+
+── 2. Money list splits debtors from creditors ───
+  PASS  basis is money = money
+  PASS  one debtor = 1
+  PASS  debtor is the customer = Asha Debtor
+  PASS  customer owes 50,000 = 50000
+  PASS  one creditor = 1
+  PASS  creditor is the supplier = Ratan Creditor
+  PASS  we owe the supplier 20,000 = 20000
+  PASS  receivable total = 50000
+  PASS  payable total = 20000
+
+── 3. Metal list is in fine grams, kept separate ─
+  PASS  basis is metal = metal
+  PASS  metal is gold = Gold
+  PASS  one gold debtor = 1
+  PASS  customer owes 10 g gold = 10
+  PASS  gold receivable total = 10
+  PASS  no silver debtors = 0
+  PASS  no silver creditors = 0
+
+── 4. Paying the bill clears the debtor from the list 
+  PASS  no money debtors left = 0
+  PASS  but the gold is still outstanding = 1
+
+18 passed, 0 failed

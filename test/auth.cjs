@@ -146,6 +146,18 @@ app.whenReady().then(() => {
     auth.changePassword({ currentPassword: 'admin', newPassword: 'strongpass' })
     check('warning gone once changed', auth.status().defaultPassword, false)
 
+    head('12. Clearing a hand-typed stock figure is owner work')
+    // It rewrites the shop's stock figure with no document behind it, so it belongs
+    // with the permanent deletes rather than with the daily billing channels. Named
+    // here because an unknown channel string falls through to owner-only silently —
+    // and would then keep a manager out of a job they should be able to do.
+    const src = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.cjs'), 'utf8')
+    const perms = Object.fromEntries([...src.matchAll(/^\s*'([^']+)':\s*'(\w+)',/gm)]
+      .map((m) => [m[1], m[2]]))
+    check('looseItem:clearMovement is registered', 'looseItem:clearMovement' in perms, true)
+    check('and is an owner-only delete', perms['looseItem:clearMovement'], 'permanent_delete')
+    check('reading the blockers needs only a daily login', perms['item:blockers'], undefined)
+
   } catch (e) {
     fail++
     bugs.push('UNCAUGHT: ' + e.message)

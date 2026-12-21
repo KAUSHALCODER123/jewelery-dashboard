@@ -138,6 +138,12 @@ app.whenReady().then(() => {
     check('no longer offered for tagging', api.purchase.openForTagging().some((p) => p.id === puId), 'false')
     const full = api.purchase.tally({ id: puId })
     check('tally lists the tags', full.tags.length, 5)
+    check('purchase says when it was last labelled', full.last_tagged_date, DAY)
+    const ringRow = api.item.list().find((i) => i.id === ringId)
+    check('item says when it was last labelled', ringRow.last_tagged_date, DAY)
+    check('and how many pieces went in that day', ringRow.last_tagged_pieces, 5)
+    check('and their net weight', ringRow.last_tagged_net, 50)
+    check('an item never labelled has no date', api.item.list().find((i) => i.id === payalId).last_tagged_date, null)
     check('read() carries the tally', api.purchase.read({ id: puId }).tally.status, 'TALLIED')
 
     head('4. Over-labelling is flagged, not hidden')
@@ -147,6 +153,18 @@ app.whenReady().then(() => {
     })
     check('over by 3 g', api.purchase.tally({ id: puId }).status, 'OVER')
     check('over amount', api.purchase.tally({ id: puId }).pending_net, -3)
+    check('over purchase is not offered as metal still to label',
+      api.purchase.openForTagging().some((p) => p.id === puId), 'false')
+    check('tag screen still sees it, to show "Over by" and tally it',
+      api.purchase.openForTagging({ includeOver: true }).find((p) => p.id === puId)?.pending_net, -3)
+    const accepted = api.purchase.markTallied({ id: puId, tallied: true })
+    check('owner can accept the final difference', accepted.status, 'TALLIED')
+    check('accepted purchase has no pending weight', accepted.pending_net, 0)
+    check('original overage remains visible for audit', accepted.raw_pending_net, -3)
+    check('audit adjustment records rather than rewrites it', accepted.tally_adjustment_net, 3)
+    const reopened = api.purchase.markTallied({ id: puId, tallied: false })
+    check('tally adjustment can be undone', reopened.status, 'OVER')
+    check('undo restores the original overage', reopened.pending_net, -3)
 
     head('5. A purchase paid in fine metal')
     const supplierGoldBefore = api.party.metalBalance({ id: supplier, metal: 'Gold' }).balance

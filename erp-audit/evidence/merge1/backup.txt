@@ -1,0 +1,67 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. A shop with some books in it ───────────────
+  PASS  tags before backup = 1
+  PASS  parties before backup = 1
+
+── 2. Take a backup ──────────────────────────────
+  PASS  backup file written
+
+── 3. Inspect reports what is inside, without opening the live db 
+  PASS  company name read = Demo
+  PASS  tag count read = 1
+  PASS  party count read = 1
+  PASS  file size reported
+
+── 4. Bad files are refused ──────────────────────
+  PASS  plain text refused — "That file is not a database. Choose a .db backup created by this app."
+  PASS  a different app's database refused — "That file is not a Parivar backup — it is missing the shop's tables."
+  PASS  missing file refused — "That backup file could not be found."
+
+── 5. Work done after the backup ─────────────────
+  PASS  tags now = 2
+  PASS  parties now = 2
+
+── 6. Restore rolls the shop back ────────────────
+  PASS  safety copy written
+  PASS  restored database reopened
+  PASS  tags after restore = 1
+  PASS  parties after restore = 1
+  PASS  cost price survived restore = 5800
+
+── 7. The restore itself can be undone ───────────
+  PASS  safety copy holds the newer books = 2
+  PASS  back to the newer books = 2
+  PASS  and the newer stock = 2
+
+── 8. A damaged backup never replaces good books ─
+  PASS  damaged file refused = true
+  PASS  live books untouched = 2
+
+── 9. Every table is either kept or cleared ──────
+  PASS  tables on neither list (add each to KEEP or CLEAR) = none
+
+── 10. Clear all entries keeps the setup and starts the books fresh 
+  PASS  a bill was made = COM1
+  PASS  customers cleared = 0
+  PASS  tags cleared = 0
+  PASS  bills cleared = 0
+  PASS  khata cleared = 0
+  PASS  company kept = Demo
+  PASS  items kept = 1
+  PASS  item groups kept = 12
+  PASS  logins kept = 0
+  PASS  bill numbers restart = 1
+  PASS  tag numbers restart = RIN00001
+  PASS  nothing left pointing at a deleted row = 0
+  PASS  first real bill is number 1 = COM1
+
+── 11. The clear can be undone from its safety copy 
+  PASS  safety copy holds the old bills = 1
+  PASS  old customers back = 2
+
+══════════════════════════════════════════════════
+38 passed, 0 failed
+══════════════════════════════════════════════════

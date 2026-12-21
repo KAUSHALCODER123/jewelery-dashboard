@@ -1,0 +1,33 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. A few transactions to fill the books ───────
+
+── 2. Cash Book runs a balance ───────────────────
+  PASS  opening is zero = 0
+  PASS  cash received total = 50000
+  PASS  cash paid total = 5000
+  PASS  closing balance = 45000
+  PASS  last row balance matches closing = 45000
+
+── 3. Journal lists every posting, and foots ─────
+  PASS  journal has rows = true
+  PASS  cash receipt leg present = true
+  PASS  cash payment leg present = true
+
+── 4. Sales & Purchase registers total their columns 
+  PASS  one sale in the register = 1
+  PASS  sales taxable total = 50000
+  PASS  sales grand total = 50000
+  PASS  one purchase in the register = 1
+  PASS  purchase taxable total = 100502.51
+  PASS  purchase GST total = 3015.08
+  PASS  purchase grand total = 103517.59
+
+── 5. Empty registers are valid and zeroed ───────
+  PASS  no sales returns = 0
+  PASS  empty register totals to zero = 0
+  PASS  titled correctly = Sales Return Register
+
+18 passed, 0 failed

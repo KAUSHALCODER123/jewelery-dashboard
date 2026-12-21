@@ -1,3 +1,4 @@
+import { PhotoStrip } from '../lib/photo'
 import React, { useState } from 'react'
 import { Pagination, SavedViews } from '../lib/inventory'
 import { Icon } from '../lib/icons'
@@ -9,6 +10,7 @@ import {
 const BLANK = {
   id: null as number | null,
   name: '',
+  print_name_local: '',
   tag_prefix: '',
   item_type_id: '',
   item_group_id: '',
@@ -36,6 +38,12 @@ export default function Items() {
   const types = useAsync(() => window.api.itemType.list(), [])
   const groups = useAsync(() => window.api.itemGroup.list(), [])
   const designs = useAsync(() => window.api.design.list(), [])
+  // Asked only while a delete is pending, so the dialog can name the blockers
+  // instead of promising a delete the API is always going to refuse.
+  const blockers = useAsync(
+    () => (confirming ? window.api.item.blockers({ id: confirming.id }) : Promise.resolve(null)),
+    [confirming?.id]
+  )
 
   const reloadAll = () => { items.reload(); types.reload(); groups.reload(); designs.reload() }
 
@@ -81,7 +89,7 @@ export default function Items() {
       <SavedViews scope="items" value={{search,filters}} onApply={v=>{setSearch(v.search||'');setFilters(v.filters||{});setPage(1)}} />
       <div className="toolbar">
         {([['item_type_id','Metal / type',types.data],['item_group_id','Group',groups.data],['design_id','Design',designs.data]] as const).map(([k,label,options])=><Select key={k} aria-label={label} value={filters[k]||''} onChange={v=>{setFilters({...filters,[k]:v});setPage(1)}} options={[{value:'',label:'All '+label.toLowerCase()},...(options||[]).map((o:any)=>({value:o.id,label:o.name}))]} />)}
-        <Select aria-label="Stock mode" value={filters.stock_mode||''} onChange={v=>{setFilters({...filters,stock_mode:v});setPage(1)}} options={[{value:'',label:'All stock modes'},{value:'TAG',label:'Tagged pieces'},{value:'LOOSE_WT',label:'Loose by weight'}]} />
+        <Select aria-label="Stock mode" value={filters.stock_mode||''} onChange={v=>{setFilters({...filters,stock_mode:v});setPage(1)}} options={[{value:'',label:'All stock modes'},{value:'TAG',label:'Tagged pieces'},{value:'LOOSE_WT',label:'Loose by weight'},{value:'LOOSE_QTY_WT',label:'Loose — quantity + weight'}]} />
         <button className="btn btn-sm" onClick={()=>{setFilters({});setSearch('');setPage(1)}}>Clear filters</button>
       </div>
       {items.error && <div className="note" role="alert">{items.error} <button className="btn" onClick={items.reload}>Retry</button></div>}
@@ -119,19 +127,19 @@ export default function Items() {
                       </td>
                       <td>
                         <span className="badge badge-mute">
-                          {it.stock_mode === 'LOOSE_WT' ? 'Loose (by weight)' : 'Tagged pieces'}
+                          {it.stock_mode === 'LOOSE_QTY_WT' ? 'Loose (quantity + weight)' : it.stock_mode === 'LOOSE_WT' ? 'Loose (by weight)' : 'Tagged pieces'}
                         </span>
                       </td>
                       <td>{it.uom}</td>
                       {/* A tagged item is counted in pieces; a loose one only ever has
                           a weight, so a piece count there would always read 0. */}
                       <td className="r num">
-                        {it.stock_mode === 'LOOSE_WT'
+                        {it.stock_mode === 'LOOSE_WT' || it.stock_mode === 'LOOSE_QTY_WT'
                           ? (
                             <button className="btn btn-ghost btn-sm" onClick={() => setStockFor(it)}
                               title="Weight ledger — opening, purchases, sales">
-                              {Number(it.loose_wt) > 0
-                                ? <span className="badge badge-ok">{Number(it.loose_wt).toFixed(3)} g</span>
+                              {Number(it.loose_wt) > 0 || Number(it.loose_qty) > 0
+                                ? <span className="badge badge-ok">{Number(it.loose_wt).toFixed(3)} g{it.stock_mode === 'LOOSE_QTY_WT' ? ` · ${Number(it.loose_qty || 0)} pcs` : ''}</span>
                                 : <span className="muted">0.000 g</span>}
                             </button>
                           )
@@ -182,6 +190,10 @@ export default function Items() {
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
             </Field>
 
+            <Field label="Item name in local script" hint="Optional. Uses the group’s print name when blank.">
+              <Input value={editing.print_name_local || ''} onChange={e => setEditing({ ...editing, print_name_local: e.target.value })} />
+            </Field>
+
             <Field label="Item Type" required>
               <Select value={editing.item_type_id} placeholder="Select…"
                 onChange={(v) => setEditing({ ...editing, item_type_id: v })}
@@ -218,6 +230,7 @@ export default function Items() {
                 options={[
                   { value: 'TAG', label: 'Tagged pieces (barcode each)' },
                   { value: 'LOOSE_WT', label: 'Loose — by weight (mani, fuli)' },
+                  { value: 'LOOSE_QTY_WT', label: 'Loose — quantity + weight (nathni, coins)' },
                 ]} />
             </Field>
 
@@ -236,11 +249,10 @@ export default function Items() {
                 onChange={(e) => setEditing({ ...editing, reorder_level: e.target.value })} />
             </Field>
 
-            {editing.stock_mode === 'LOOSE_WT' ? (
+            {editing.stock_mode === 'LOOSE_WT' || editing.stock_mode === 'LOOSE_QTY_WT' ? (
               <div className="span-2 hint">
                 This item is not tagged. Weight comes in on a purchase and goes out on a
-                bill, and the balance is kept in grams — it does not count towards gold
-                or silver stock.
+                bill. {editing.stock_mode === 'LOOSE_QTY_WT' ? 'Quantity and weight are both tracked.' : 'The balance is kept in grams.'}
               </div>
             ) : (
               <Field label="Tag prefix" className="span-2" hint="Up to 12 letters, digits or hyphens. Starts with a letter and must not end in a digit. Applies to new tags only; existing tags keep their number. Leave blank to use the item name.">
@@ -251,6 +263,7 @@ export default function Items() {
               </Field>
             )}
           </div>
+          {editing.id && <PhotoStrip ownerType="item" ownerId={editing.id} />}
         </Modal>
       )}
 
@@ -261,13 +274,30 @@ export default function Items() {
       {confirming && (
         <Confirm
           title="Delete item?"
-          message={`"${confirming.name}" will be removed. Items that already have stock tags cannot be deleted.`}
+          message={deleteMessage(confirming, blockers.data)}
+          confirmLabel={isBlocked(confirming, blockers.data) ? 'Try anyway' : 'Delete'}
           onConfirm={remove}
           onCancel={() => setConfirming(null)}
         />
       )}
     </div>
   )
+}
+
+/**
+ * What the delete dialog says. It used to name only stock tags, so a loose item
+ * with weight against it looked safe to delete and then refused — now the API is
+ * asked what is actually in the way, and the button says so before it is clicked.
+ * The id is compared because the answer arrives a tick after the row is picked,
+ * and until it does the dialog says nothing it cannot yet be sure of.
+ */
+function isBlocked(row: any, blockers: any) {
+  return !!(blockers && blockers.id === row.id && blockers.blocked)
+}
+
+function deleteMessage(row: any, blockers: any) {
+  if (isBlocked(row, blockers)) return blockers.message
+  return `"${row.name}" will be removed. This cannot be undone.`
 }
 
 /* Inline master editor for item types / groups / designs. */
@@ -277,22 +307,24 @@ function MasterModal({ kind, onClose }: { kind: 'item_type' | 'item_group' | 'de
   const run = useAction()
   const list = useAsync(() => api.list(), [])
   const types = useAsync(() => window.api.itemType.list(), [])
-  const [draft, setDraft] = useState<any>({ name: '', purity: 91.6, item_type_id: '' })
+  const blank = { name: '', purity: 91.6, item_type_id: '', print_name_local: '' }
+  const [draft, setDraft] = useState<any>(blank)
 
   const add = async () => {
     if (!draft.name.trim()) return
     const payload =
       kind === 'item_group'
-        ? { name: draft.name, purity: Number(draft.purity) || 0, item_type_id: Number(draft.item_type_id) || null }
+        ? { id: draft.id, name: draft.name, purity: Number(draft.purity) || 0,
+          item_type_id: Number(draft.item_type_id) || null, print_name_local: draft.print_name_local }
         : { name: draft.name }
-    const ok = await run(() => api.save(payload), `${title.slice(0, -1)} added`)
-    if (ok !== undefined) { setDraft({ name: '', purity: 91.6, item_type_id: '' }); list.reload() }
+    const ok = await run(() => api.save(payload), `${title.slice(0, -1)} ${draft.id ? 'saved' : 'added'}`)
+    if (ok !== undefined) { setDraft(blank); list.reload() }
   }
 
   return (
     <Modal title={title} onClose={onClose}
       footer={<><span className="spacer" /><button className="btn btn-primary" onClick={onClose}>Done</button></>}>
-      <div className="row" style={{ alignItems: 'flex-end', marginBottom: 14 }}>
+      <div className="row wrap" style={{ alignItems: 'flex-end', marginBottom: 14 }}>
         <Field label="Name" className="grow">
           <Input value={draft.name} placeholder={kind === 'item_group' ? 'e.g. 22K Gold' : 'e.g. Gold'}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -309,9 +341,13 @@ function MasterModal({ kind, onClose }: { kind: 'item_type' | 'item_group' | 'de
                 onChange={(v) => setDraft({ ...draft, item_type_id: v })}
                 options={(types.data || []).map((t: any) => ({ value: t.id, label: t.name }))} />
             </Field>
+            <Field label="Print name in local script" hint="Used on regional bills for this item group">
+              <Input value={draft.print_name_local || ''} onChange={e => setDraft({ ...draft, print_name_local: e.target.value })} />
+            </Field>
           </>
         )}
-        <button className="btn btn-primary" onClick={add}><Icon.plus /> Add</button>
+        {draft.id && <button className="btn" onClick={() => setDraft(blank)}>Cancel edit</button>}
+        <button className="btn btn-primary" onClick={add}>{draft.id ? 'Save' : <><Icon.plus /> Add</>}</button>
       </div>
 
       <div className="table-wrap" style={{ border: '1px solid var(--line)', maxHeight: 320 }}>
@@ -325,6 +361,7 @@ function MasterModal({ kind, onClose }: { kind: 'item_type' | 'item_group' | 'de
                 <td>{r.name}</td>
                 {kind === 'item_group' && <><td className="r num">{r.purity}%</td><td>{r.type_name || '—'}</td></>}
                 <td className="r">
+                  {kind === 'item_group' && <button className="btn btn-ghost btn-sm" onClick={() => setDraft(r)}>Edit</button>}
                   <button className="btn btn-ghost btn-icon btn-sm"
                     onClick={async () => {
                       await run(() => api.remove({ id: r.id }), 'Deleted')
@@ -352,18 +389,29 @@ function LooseStockModal({ item, onClose, onChanged }: {
   const run = useAction()
   const rows = useAsync(() => window.api.looseItem.ledger({ item_id: item.id }), [item.id])
   const [opening, setOpening] = useState('')
+  const [openingQty, setOpeningQty] = useState('')
   const [rate, setRate] = useState('')
   const [adjust, setAdjust] = useState('')
+  const [adjustQty, setAdjustQty] = useState('')
   const [remark, setRemark] = useState('')
+  const [clearing, setClearing] = useState<any>(null)
 
   const balance = rows.data?.length ? Number(rows.data[rows.data.length - 1].balance_wt) : 0
   const g = (v: any) => Number(v || 0).toFixed(3)
 
   const after = (ok: any) => { if (ok !== undefined) { rows.reload(); onChanged() } }
+  const afterClear = (r: any) =>
+    Math.round((balance - (r.direction === 'IN' ? Number(r.gross_wt) : -Number(r.gross_wt))) * 1000) / 1000
+
+  const clearEntry = async () => {
+    const ok = await run(() => window.api.looseItem.clearMovement({ id: clearing.id }), 'Entry cleared')
+    setClearing(null)
+    after(ok)
+  }
 
   const saveOpening = async () => after(await run(
     () => window.api.looseItem.opening({
-      item_id: item.id, gross_wt: Number(opening) || 0, rate: Number(rate) || 0,
+      item_id: item.id, gross_wt: Number(opening) || 0, qty: Number(openingQty) || 0, rate: Number(rate) || 0,
     }),
     'Opening weight saved'
   ))
@@ -373,27 +421,29 @@ function LooseStockModal({ item, onClose, onChanged }: {
   const saveAdjust = async () => {
     const ok = await run(
       () => window.api.looseItem.adjust({
-        item_id: item.id, gross_wt: Number(adjust) || 0, remark,
+        item_id: item.id, gross_wt: Number(adjust) || 0, qty: Number(adjustQty) || 0, remark,
       }),
       'Adjustment booked'
     )
-    if (ok !== undefined) { setAdjust(''); setRemark('') }
+    if (ok !== undefined) { setAdjust(''); setAdjustQty(''); setRemark('') }
     after(ok)
   }
 
   return (
+    <>
     <Modal title={`${item.name} — weight ledger`} onClose={onClose}
       footer={<><span className="spacer" /><button className="btn" onClick={onClose}>Close</button></>}>
       <div className="form-grid cols-2">
         <div className="span-2">
           <span className="muted">On hand </span>
-          <span className="strong num">{g(balance)} g</span>
+          <span className="strong num">{g(balance)} g{item.stock_mode === 'LOOSE_QTY_WT' ? ` · ${rows.data?.length ? rows.data[rows.data.length - 1].balance_qty : 0} pcs` : ''}</span>
         </div>
 
         <Field label="Opening Weight" hint="Weight already in the shop before billing started. Re-entering replaces it.">
           <Input className="right" inputMode="decimal" value={opening}
             onChange={(e) => setOpening(e.target.value)} />
         </Field>
+        {item.stock_mode === 'LOOSE_QTY_WT' && <Field label="Opening Quantity"><Input className="right" inputMode="numeric" value={openingQty} onChange={(e) => setOpeningQty(e.target.value)} /></Field>}
         <Field label="Opening Rate / g">
           <Input className="right" inputMode="decimal" value={rate}
             onChange={(e) => setRate(e.target.value)} />
@@ -406,6 +456,7 @@ function LooseStockModal({ item, onClose, onChanged }: {
           <Input className="right" inputMode="decimal" value={adjust}
             onChange={(e) => setAdjust(e.target.value)} />
         </Field>
+        {item.stock_mode === 'LOOSE_QTY_WT' && <Field label="Quantity correction (+/-)"><Input className="right" inputMode="numeric" value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} /></Field>}
         <Field label="Reason">
           <Input value={remark} placeholder="counted short"
             onChange={(e) => setRemark(e.target.value)} />
@@ -425,7 +476,7 @@ function LooseStockModal({ item, onClose, onChanged }: {
             <thead>
               <tr>
                 <th>Date</th><th>Document</th><th className="r">In</th>
-                <th className="r">Out</th><th className="r">Balance</th><th>Remark</th>
+                <th className="r">Out</th>{item.stock_mode === 'LOOSE_QTY_WT' && <th className="r">Qty balance</th>}<th className="r">Balance</th><th>Remark</th><th />
               </tr>
             </thead>
             <tbody>
@@ -435,8 +486,22 @@ function LooseStockModal({ item, onClose, onChanged }: {
                   <td className="mono">{r.doc_no || r.doc_type}</td>
                   <td className="r num">{r.direction === 'IN' ? g(r.gross_wt) : ''}</td>
                   <td className="r num">{r.direction === 'OUT' ? g(r.gross_wt) : ''}</td>
+                  {item.stock_mode === 'LOOSE_QTY_WT' && <td className="r num">{r.balance_qty}</td>}
                   <td className="r num strong">{g(r.balance_wt)}</td>
                   <td className="muted">{r.remark}</td>
+                  {/* Only a hand-typed entry can go on its own. A document's row is
+                      the bill's, and striking it out here would leave the bill and
+                      the lot disagreeing — so that row offers nothing. */}
+                  <td className="r">
+                    {r.removable
+                      ? <button className="btn btn-ghost btn-icon btn-sm"
+                          aria-label={`Clear this ${r.doc_type === 'OPENING' ? 'opening weight' : 'correction'}`}
+                          title={`Clear this ${r.doc_type === 'OPENING' ? 'opening weight' : 'correction'}`}
+                          onClick={() => setClearing(r)}>
+                          <Icon.trash />
+                        </button>
+                      : <span className="muted" title="Delete the document to remove this movement">—</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -444,5 +509,18 @@ function LooseStockModal({ item, onClose, onChanged }: {
         )}
       </div>
     </Modal>
+
+    {/* A sibling of the modal, not a child: an overlay nested inside one is
+        clipped by it, so the confirm would render half off the ledger. */}
+    {clearing && (
+      <Confirm
+        title="Clear this entry?"
+        message={`${clearing.direction === 'IN' ? 'Adds' : 'Takes off'} ${g(clearing.gross_wt)} g from ${item.name}. The lot will then show ${g(afterClear(clearing))} g.`}
+        confirmLabel="Clear entry"
+        onConfirm={clearEntry}
+        onCancel={() => setClearing(null)}
+      />
+    )}
+    </>
   )
 }

@@ -112,9 +112,9 @@ app.whenReady().then(async () => {
 
     head('8. Only the owner may touch Drive')
     auth.login({ username: 'admin', password: 'admin' })
-    const staff = auth.addUser({ username: 'ramesh', name: 'R', role: 'staff', password: 'abcd' })
+    const staff = auth.addUser({ username: 'ramesh', name: 'R', role: 'staff', password: 'abcdef' })
     auth.logout()
-    auth.login({ username: 'ramesh', password: 'abcd' })
+    auth.login({ username: 'ramesh', password: 'abcdef' })
     // The IPC layer maps every gdrive channel to 'restore_backup', which is owner-only.
     rejects('staff blocked from Drive actions', () => session.require('restore_backup'))
     auth.logout()

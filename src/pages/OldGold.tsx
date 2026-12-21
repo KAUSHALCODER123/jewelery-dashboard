@@ -6,8 +6,10 @@ import {
 } from '../lib/ui'
 import { dmy, money, monthStartISO, toCsv, todayISO, wt } from '../lib/format'
 import { num, urdTotals } from '../lib/calc'
-import { printUrdBill, pdfUrdBill } from '../lib/printing'
+import { printUrdBill, pdfUrdBill, shareUrdBill } from '../lib/printing'
+import { ShareHint, useBillShare } from '../lib/share'
 import { QuickCustomer } from './SalesInvoice'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
 const PAY_MODES = ['Cash', 'UPI', 'Card', 'NEFT', 'Cheque', 'Bank']
 
@@ -25,6 +27,14 @@ export default function OldGold({ billId, go }: { billId?: number; go?: (n: stri
   const [editing, setEditing] = useState<any>(null)
   const [confirmDel, setConfirmDel] = useState<any>(null)
   const run = useAction()
+  const { share, busy: sharing, ask: shareAsk, setAsk: setShareAsk } = useBillShare()
+
+  /**
+   * Send this old gold bill to the customer on WhatsApp, with the bill's own PDF
+   * attached. The customer is the one who needs the paper: it is the receipt for
+   * the metal they handed over and the figure they are owed.
+   */
+  const whatsapp = (id: number) => share(() => shareUrdBill(id))
 
   const list = useAsync(() => window.api.urd.list({ from, to, search: q }), [from, to, q])
   // Old gold exchanged on a sale bill lives on that bill, not on an old gold
@@ -47,7 +57,7 @@ export default function OldGold({ billId, go }: { billId?: number; go?: (n: stri
   useEffect(() => { if (billId) setEditing({ id: billId }) }, [billId])
   const rows = list.data || []
   const sum = (k: string) => rows.reduce((s: number, r: any) => s + num(r[k]), 0)
-  // Fine weight still prices the bill; the shop reads net weight, so that is shown.
+  // Show physical net weight for both agreed and calculated prices.
   const netWt = sum('net_wt')
   const value = sum('total_amount')
   const paid = sum('amount_given')
@@ -72,6 +82,7 @@ export default function OldGold({ billId, go }: { billId?: number; go?: (n: stri
 
   return (
     <div>
+      <ShareHint ask={shareAsk} onClose={() => setShareAsk(null)} />
       <div className="toolbar">
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} />
         <span className="muted">to</span>
@@ -136,6 +147,9 @@ export default function OldGold({ billId, go }: { billId?: number; go?: (n: stri
                       <td className="r" onClick={(e) => e.stopPropagation()}>
                         <button className="btn btn-ghost btn-icon btn-sm" title="Print"
                           onClick={() => printUrdBill(r.id)}><Icon.print /></button>
+                        <button className="btn btn-ghost btn-icon btn-sm" disabled={sharing}
+                          title="Send this old gold bill on WhatsApp, with its PDF attached"
+                          onClick={() => whatsapp(r.id)}><Icon.whatsapp /></button>
                         <button className="btn btn-ghost btn-icon btn-sm" title="Delete"
                           onClick={() => setConfirmDel(r)}><Icon.trash /></button>
                       </td>
@@ -222,7 +236,7 @@ export default function OldGold({ billId, go }: { billId?: number; go?: (n: stri
 }
 
 const blankLine = () => ({
-  name: 'Old Gold', description: '', gross_wt: '', net_wt: '', purity: '', rate: '',
+  name: 'Old Gold', description: '', gross_wt: '', net_wt: '', purity: '', rate: '', entered_amount: '',
 })
 
 const blankHead = () => ({
@@ -232,16 +246,21 @@ const blankHead = () => ({
   payment_mode: 'Cash', discount: '', other_amount: '', amount_given: '', narration: '',
 })
 
-function UrdBillModal({ id, onClose, onSaved }: {
+function UrdBillModal({ id: idIn, onClose, onSaved }: {
   id?: number; onClose: () => void; onSaved: () => void
 }) {
   const run = useAction()
+  const { share, busy: sharing, ask: shareAsk, setAsk: setShareAsk } = useBillShare()
+  // A bill that has just been saved has an id the parent does not know about, so
+  // it is tracked here — the WhatsApp button can only send a saved record.
+  const [id, setId] = useState<number | undefined>(idIn)
   const [head, setHead] = useState<any>(blankHead())
   const [lines, setLines] = useState<any[]>([blankLine()])
   const [custQuery, setCustQuery] = useState('')
   const [custBalance, setCustBalance] = useState<number | null>(null)
   const [newCust, setNewCust] = useState<any>(null)
   const [busy, setBusy] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
 
   const nextNo = useAsync(
     () => (id ? Promise.resolve('') : window.api.series.peek({ docType: 'URD', prefix: 'O' })), [id]
@@ -259,8 +278,9 @@ function UrdBillModal({ id, onClose, onSaved }: {
     })
     setLines([...(b.urds || []).map((u: any) => ({
       name: u.name, description: u.description, gross_wt: u.gross_wt, net_wt: u.net_wt,
-      purity: u.purity, rate: u.rate,
+      purity: u.purity, rate: u.rate, entered_amount: u.entered_amount ?? '',
     })), blankLine()])
+    setShowDetails((b.urds || []).some((u: any) => u.entered_amount == null || u.description || num(u.purity) > 0 || num(u.gross_wt) !== num(u.net_wt)))
     setCustQuery(b.party_name || '')
     if (b.party_id) {
       window.api.party.balance({ id: b.party_id }).then((r) => setCustBalance(r.balance))
@@ -310,19 +330,64 @@ function UrdBillModal({ id, onClose, onSaved }: {
     }
   }
 
+  /**
+   * Save the bill, then send it. An old gold bill the shopkeeper has just typed
+   * still exists nowhere else, so sharing always saves first and sends the
+   * saved record — never the figures currently on screen.
+   */
+  const saveAndShare = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const payload = {
+        head: { ...head, party_name: head.party_id ? head.party_name : custQuery },
+        urds: lines,
+      }
+      const res = await run(() => window.api.urd.save(payload))
+      if (!res?.id) {
+        // run() has already shown why — most often the weights or the payable
+        // did not agree, which is not something to send a bill around.
+        return
+      }
+      // Remembered so the button turns into the plain "WhatsApp" one, rather
+      // than saving a second bill if the shopkeeper presses it again.
+      setId(res.id)
+      await share(() => shareUrdBill(res.id))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const title = id
     ? `Old Gold Bill ${head.bill_no || ''}`
     : `New Old Gold Bill${nextNo.data ? ` · ${nextNo.data}` : ''}`
+
+  /** The customer gets the same bill the shop printed, as a PDF on WhatsApp. */
+  const whatsapp = () => share(() => shareUrdBill(id))
 
   return (
     <Modal wide title={title} onClose={onClose}
       footer={<>
         {id && <button className="btn" onClick={() => pdfUrdBill(id)}><Icon.download /> PDF</button>}
+        {id ? (
+          <button className="btn" onClick={whatsapp} disabled={busy || sharing}
+            title="Open WhatsApp on this bill's chat, with the bill PDF ready to attach">
+            {sharing ? <span className="spinner" /> : <Icon.whatsapp />} WhatsApp
+          </button>
+        ) : (
+          // A bill that has never been saved is saved first, so the customer is
+          // sent a real bill number rather than a draft.
+          <button className="btn" onClick={saveAndShare} disabled={busy || sharing}
+            title="Save this bill, then open WhatsApp with its PDF ready to attach">
+            {sharing ? <span className="spinner" /> : <Icon.whatsapp />} Save &amp; WhatsApp
+          </button>
+        )}
         <span className="spacer" />
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn" disabled={busy} onClick={() => save(true)}><Icon.print /> Save &amp; Print</button>
         <button className="btn btn-primary" disabled={busy} onClick={() => save(false)}><Icon.save /> Save</button>
       </>}>
+      <ShareHint ask={shareAsk} onClose={() => setShareAsk(null)} />
       {id && loaded.loading ? <Loading rows={6} /> : (
         <>
           <div className="form-grid cols-4">
@@ -377,17 +442,26 @@ function UrdBillModal({ id, onClose, onSaved }: {
             </Field>
           </div>
 
+          <div className="row wrap" style={{ marginTop: 12, gap: 12 }}>
+            <span className="strong">Items received from customer</span>
+            <label className="row" style={{ gap: 6, marginLeft: 'auto' }}>
+              <input type="checkbox" checked={showDetails} onChange={(e) => setShowDetails(e.target.checked)} />
+              More item details
+            </label>
+          </div>
+          <p className="muted">Enter the item name, weight in grams and agreed amount. Add each item on a separate row.</p>
+          {showDetails && <p className="muted">Purity and rate are optional. Leave Amount blank to calculate it from net weight × purity % × rate/g. An entered amount overrides that calculation. Without purity, fine weight remains unrecorded.</p>}
           <div className="table-wrap" style={{ marginTop: 12 }}>
             <table className="grid-edit">
               <thead>
                 <tr>
                   <th style={{ width: 28 }}></th>
-                  <th style={{ width: 130 }}>Name</th>
-                  <th style={{ minWidth: 150 }}>Description</th>
-                  <th style={{ width: 84, textAlign: 'right' }}>Gross Wt</th>
-                  <th style={{ width: 84, textAlign: 'right' }}>Net Wt</th>
-                  <th style={{ width: 76, textAlign: 'right' }}>Purity %</th>
-                  <th style={{ width: 88, textAlign: 'right' }}>Rate/g</th>
+                  <th style={{ minWidth: 130 }}>Item name</th>
+                  {showDetails && <th style={{ minWidth: 150 }}>Description</th>}
+                  <th style={{ width: 100, textAlign: 'right' }}>{showDetails ? 'Gross wt (g)' : 'Weight (g)'}</th>
+                  {showDetails && <th style={{ width: 84, textAlign: 'right' }}>Net wt (g)</th>}
+                  {showDetails && <th style={{ width: 76, textAlign: 'right' }}>Purity %</th>}
+                  {showDetails && <th style={{ width: 88, textAlign: 'right' }}>Rate (₹/g)</th>}
                   <th style={{ width: 104, textAlign: 'right' }}>Amount</th>
                 </tr>
               </thead>
@@ -398,15 +472,17 @@ function UrdBillModal({ id, onClose, onSaved }: {
                       onClick={() => setLines((rs) => rs.length > 1 ? rs.filter((_, ix) => ix !== i) : rs)}>
                       <Icon.close width={13} height={13} />
                     </td>
-                    <td><input value={l.name} onChange={(e) => setLine(i, { name: e.target.value })} /></td>
-                    <td><input value={l.description}
-                      onChange={(e) => setLine(i, { description: e.target.value })} /></td>
-                    <NumCell v={l.gross_wt} on={(v) => setLine(i, { gross_wt: v, net_wt: v })} />
-                    <NumCell v={l.net_wt} on={(v) => setLine(i, { net_wt: v })} />
-                    <NumCell v={l.purity} on={(v) => setLine(i, { purity: v })} />
-                    <NumCell v={l.rate} on={(v) => setLine(i, { rate: v })} />
-                    <td><input className="right" readOnly style={{ fontWeight: 600 }}
-                      value={preview[i]?.amount ? money(preview[i].amount) : ''} /></td>
+                    <td><input aria-label={`Item ${i + 1} name`} placeholder="Chain, ring, bangle…" value={l.name} onChange={(e) => setLine(i, { name: e.target.value })} /></td>
+                    {showDetails && <td><input value={l.description}
+                      onChange={(e) => setLine(i, { description: e.target.value })} /></td>}
+                    <NumCell v={l.gross_wt} on={(v) => setLine(i, { gross_wt: v, net_wt: v })}
+                      onScale={(g) => setLine(i, { gross_wt: String(g), net_wt: String(g) })} />
+                    {showDetails && <NumCell v={l.net_wt} on={(v) => setLine(i, { net_wt: v })} />}
+                    {showDetails && <NumCell v={l.purity} on={(v) => setLine(i, { purity: v })} />}
+                    {showDetails && <NumCell v={l.rate} on={(v) => setLine(i, { rate: v })} />}
+                    <NumCell label={`Item ${i + 1} amount`} v={l.entered_amount}
+                      placeholder={preview[i]?.amount ? money(preview[i].amount) : 'Enter amount'}
+                      on={(v) => setLine(i, { entered_amount: v })} />
                   </tr>
                 ))}
               </tbody>
@@ -456,10 +532,27 @@ function UrdBillModal({ id, onClose, onSaved }: {
   )
 }
 
-function NumCell({ v, on }: { v: any; on: (v: string) => void }) {
+function NumCell({ v, on, label, placeholder, onScale }: { v: any; on: (v: string) => void; label?: string; placeholder?: string; onScale?: (g: number) => void }) {
+  if (onScale) {
+    return (
+      <td>
+        <div className="row" style={{ gap: 2 }}>
+          <input className="right" inputMode="decimal" value={v ?? ''} aria-label={label} placeholder={placeholder}
+            style={{ minWidth: 0, flex: 1 }}
+            onChange={(e) => {
+              const t = e.target.value
+              if (t !== '' && !/^\d*\.?\d*$/.test(t)) return
+              on(t)
+            }}
+            {...scaleWeightProps(onScale, (e) => e.target.select())} />
+          <ScaleButton compact onWeight={onScale} />
+        </div>
+      </td>
+    )
+  }
   return (
     <td>
-      <input className="right" inputMode="decimal" value={v ?? ''}
+      <input className="right" inputMode="decimal" value={v ?? ''} aria-label={label} placeholder={placeholder}
         onChange={(e) => {
           const t = e.target.value
           if (t !== '' && !/^\d*\.?\d*$/.test(t)) return

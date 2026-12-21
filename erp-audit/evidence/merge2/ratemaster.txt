@@ -1,0 +1,57 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Nothing set means no default ───────────────
+  PASS  no making = 0
+  PASS  no wastage = 0
+  PASS  and nothing to explain = 
+  PASS  an unknown item is safe = 0
+  PASS  so is no item at all = 0
+
+── 2. A group rule covers every item in it ───────
+  PASS  ring picks up the group rate = 300
+  PASS  so does the chain = 300
+  PASS  and it says where it came from = 22K Gold
+  PASS  an item in another group is untouched = 0
+
+── 3. An item rule beats its group ───────────────
+  PASS  chain takes its own rate = 450
+  PASS  and says so = this item
+  PASS  the ring still follows the group = 300
+
+── 4. Making can be a flat charge per piece ──────
+  PASS  flat charge resolved = 750
+  PASS  and the per-gram rate is nil = 0
+
+── 5. Saving the same target twice replaces the rule 
+  PASS  the rate is the new one = 500
+  PASS  and there is still only one rule for it = 1
+
+── 6. Wastage is kept apart from making ──────────
+  PASS  ring wastage from its own rule = 12
+  PASS  chain wastage from the group = 8
+  PASS  and making is unaffected = 750
+  PASS  wastage never carries a flat charge = true
+
+── 7. Nonsense is refused ────────────────────────
+  PASS  unknown kind — Unknown rate type
+  PASS  unknown scope — Choose an item or a group
+  PASS  no target — Select an item
+  PASS  a negative rate — A rate cannot be negative
+  PASS  wastage over 100% — Wastage cannot exceed 100%
+
+── 8. Deleting a rule falls back to the group ────
+  PASS  chain drops back to the group rate = 300
+  PASS  and says so = 22K Gold
+
+── 9. The list names what each rule applies to ───
+  PASS  ring rule names the item = Ring
+  PASS  group rule names the group = 22K Gold
+  PASS  and a kind filter really filters = true
+
+── 10. A master never overrides what was actually typed 
+  PASS  a tag saved with no making keeps none = 0
+  PASS  and a bill billed at no making stays there = 0
+
+32 passed, 0 failed

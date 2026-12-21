@@ -13,8 +13,8 @@ function fyStart(iso: string) {
 
 type Tab = 'cash' | 'journal' | 'register'
 
-export default function Registers() {
-  const [tab, setTab] = useState<Tab>('cash')
+export default function Registers({ salesOnly = false }: { salesOnly?: boolean }) {
+  const [tab, setTab] = useState<Tab>(salesOnly ? 'register' : 'cash')
   const [account, setAccount] = useState('Cash Account')
   const [book, setBook] = useState('SALES')
   const today = todayISO()
@@ -23,20 +23,20 @@ export default function Registers() {
 
   return (
     <div className="content-narrow">
-      <div className="toolbar" style={{ paddingBottom: 0, border: 0 }}>
+      {!salesOnly && <div className="toolbar" style={{ paddingBottom: 0, border: 0 }}>
         <Segmented value={tab} onChange={(v) => setTab(v as Tab)}
           options={[
             { value: 'cash', label: 'Cash / Bank Book' },
             { value: 'journal', label: 'Journal' },
             { value: 'register', label: 'Sales & Purchase Books' },
           ]} />
-      </div>
+      </div>}
       <div className="toolbar">
         {tab === 'cash' && (
           <Select value={account} onChange={setAccount} style={{ width: 150 }}
             options={[{ value: 'Cash Account', label: 'Cash Book' }, { value: 'Bank Account', label: 'Bank Book' }]} />
         )}
-        {tab === 'register' && (
+        {tab === 'register' && !salesOnly && (
           <Select value={book} onChange={setBook} style={{ width: 190 }}
             options={[
               { value: 'SALES', label: 'Sales Register' },
@@ -193,10 +193,10 @@ function Register({ book, from, to }: { book: string; from: string; to: string }
   const report = () => {
     return {
       baseName: `${book.toLowerCase()}-register-${to}`, title: 'Register',
-      headers: ['Date', 'Document', 'Party', 'Taxable', 'GST', 'Total'],
+      headers: ['Date', 'Document', 'Party', 'Taxable', 'GST', 'Other / Sub-tax', 'TCS', 'Total'],
       rows: [
-        ...d.rows.map((r: any) => [dmy(r.date), r.doc_no, r.party_name, r.taxable, r.gst_amount, r.total]),
-        ['', '', 'Total', d.totals.taxable, d.totals.gst_amount, d.totals.total],
+        ...d.rows.map((r: any) => [dmy(r.date), r.doc_no, r.party_name, r.taxable, r.gst_amount, r.other_charges, r.tcs_amount, r.total]),
+        ['', '', 'Total', d.totals.taxable, d.totals.gst_amount, d.totals.other_charges, d.totals.tcs_amount, d.totals.total],
       ],
     }
   }
@@ -212,7 +212,8 @@ function Register({ book, from, to }: { book: string; from: string; to: string }
         <table className="data">
           <thead>
             <tr><th>Date</th><th>Document</th><th>Party</th>
-              <th className="r">Taxable</th><th className="r">GST</th><th className="r">Total</th></tr>
+              <th className="r">Taxable</th><th className="r">GST</th><th className="r">Other / Sub-tax</th>
+              <th className="r">TCS</th><th className="r">Total</th></tr>
           </thead>
           <tbody>
             {d.rows.map((r: any, i: number) => (
@@ -222,11 +223,13 @@ function Register({ book, from, to }: { book: string; from: string; to: string }
                 <td>{r.party_name || <span className="muted">Counter</span>}</td>
                 <td className="r num">{money(r.taxable)}</td>
                 <td className="r num">{money(r.gst_amount)}</td>
+                <td className="r num">{r.other_charges ? money(r.other_charges) : ''}</td>
+                <td className="r num">{r.tcs_amount ? money(r.tcs_amount) : ''}</td>
                 <td className="r num strong">{money(r.total)}</td>
               </tr>
             ))}
             {d.rows.length === 0 && (
-              <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 16 }}>No documents in this period</td></tr>
+              <tr><td colSpan={8} className="muted" style={{ textAlign: 'center', padding: 16 }}>No documents in this period</td></tr>
             )}
           </tbody>
           <tfoot>
@@ -234,6 +237,8 @@ function Register({ book, from, to }: { book: string; from: string; to: string }
               <td colSpan={3}>Total ({d.rows.length})</td>
               <td className="r num">{money(d.totals.taxable)}</td>
               <td className="r num">{money(d.totals.gst_amount)}</td>
+              <td className="r num">{money(d.totals.other_charges)}</td>
+              <td className="r num">{money(d.totals.tcs_amount)}</td>
               <td className="r num">{money(d.totals.total)}</td>
             </tr>
           </tfoot>

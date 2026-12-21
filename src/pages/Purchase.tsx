@@ -5,14 +5,19 @@ import {
   useAction, useAsync,
 } from '../lib/ui'
 import { Rate10Cell } from '../lib/grid'
+import { pdfPurchaseBill, printPurchaseBill, sharePurchaseBill } from '../lib/printing'
+import { ShareHint, useBillShare } from '../lib/share'
 import { num, purchaseTotals } from '../lib/calc'
 import { dmy, money, monthStartISO, todayISO, wt } from '../lib/format'
+import { ScaleButton, scaleWeightProps } from '../lib/scale'
+import { PrintLabels } from './TagStock'
 
 const blankLine = () => ({
   // A loose item (mani, fuli) is priced by the gram at a flat rate and carries no
   // fine weight, so the line has to say which kind it is before the totals are
   // taken — see purchaseLine in lib/calc.
-  direction: 'IN', item_id: null as number | null, is_loose: 0, item_name: '',
+  direction: 'IN', item_id: null as number | null, is_loose: 0, is_counted_metal: 0,
+  item_name: '',
   qty: '', gross_wt: '', black_beads: '', stone_wt: '', net_wt: '',
   purity: '', rate: '', wastage_pct: '', hallmark_charges: '', huid: '',
 })
@@ -28,10 +33,14 @@ const blankHead = () => ({
 })
 
 const METALS = ['Gold', 'Silver', 'Platinum']
+const MIXED_ITEM_NAME = 'Mixed / Miscellaneous Metal'
 
 export default function Purchase({ go }: { go?: (name: string, params?: any) => void } = {}) {
   const [mode, setMode] = useState<'list' | 'edit'>('list')
   const [editId, setEditId] = useState<number | null>(null)
+  const permissions = useAsync(() => window.api.auth.permissions(), [])
+  if (permissions.loading) return <Loading />
+  if (!permissions.data?.view_financials) return <ReceivingList go={go} />
 
   if (mode === 'edit') {
     return <PurchaseForm id={editId} go={go} onDone={() => { setMode('list'); setEditId(null) }}
@@ -43,18 +52,94 @@ export default function Purchase({ go }: { go?: (name: string, params?: any) => 
     onOpen={(id) => { setEditId(id); setMode('edit') }} go={go} />
 }
 
+function ReceivingList({ go }: { go?: (name: string, params?: any) => void }) {
+  const [selected, setSelected] = useState<number | null>(null)
+  const list = useAsync(() => window.api.purchase.list({}), [])
+  const detail = useAsync(() => selected ? window.api.purchase.read({ id: selected }) : Promise.resolve(null), [selected])
+  const tally = useAsync(() => selected ? window.api.purchase.tally({ id: selected }) : Promise.resolve(null), [selected])
+  return <div className="card"><div className="card-head"><span className="card-title">Goods received</span></div>
+    <div className="card-body">
+      {selected && <button className="btn" onClick={() => setSelected(null)}>Back to purchases</button>}
+      {selected ? <><h3>{detail.data?.invoice_no}</h3><table className="data"><thead><tr><th>Item</th><th>Direction</th><th>Pieces</th><th>Gross</th><th>Net</th><th>Fine</th></tr></thead><tbody>
+        {(detail.data?.items || []).map((item: any) => <tr key={item.id}><td>{item.item_name}</td><td>{item.direction}</td><td>{item.qty}</td><td>{wt(item.gross_wt)}</td><td>{wt(item.net_wt)}</td><td>{wt(item.fine_plus_wastage)}</td></tr>)}
+      </tbody></table>
+        {go && <button className="btn" onClick={() => go('tags', { purchaseId: selected })}>Make labels</button>}
+        {!tally.loading && <PrintPurchaseLabels tags={tally.data?.tags} />}
+      </> :
+      <table className="data"><thead><tr><th>Invoice</th><th>Date</th><th>Supplier</th><th>Gross</th><th>Net</th><th>Fine</th></tr></thead><tbody>
+        {(list.data || []).map((row: any) => <tr key={row.id} className="clickable" onClick={() => setSelected(row.id)}><td>{row.invoice_no}</td><td>{dmy(row.invoice_date)}</td><td>{row.party_name}</td><td>{wt(row.in_gross_wt)}</td><td>{wt(row.in_net_wt)}</td><td>{wt(row.in_fine_wt)}</td></tr>)}
+      </tbody></table>}
+    </div></div>
+}
+
+function PrintPurchaseLabels({ tags }: { tags?: any[] }) {
+  const [labelling, setLabelling] = useState<any[] | null>(null)
+  const run = useAction()
+  const ids = (tags || []).filter(t => t.status === 'IN_STOCK').map(t => t.id)
+  if (!ids.length && !labelling) return null
+  const open = async () => {
+    const rows = await run(() => window.api.tagStock.list({ ids, status: 'IN_STOCK' }))
+    if (rows?.length) setLabelling(rows)
+  }
+  return <>
+    <button className="btn" onClick={open}><Icon.print /> Print labels</button>
+    {labelling && <PrintLabels tags={labelling} onClose={() => setLabelling(null)} onPrinted={() => {}} />}
+  </>
+}
+
 function PurchaseList({ onNew, onOpen, go }: {
   onNew: () => void; onOpen: (id: number) => void; go?: (name: string, params?: any) => void
 }) {
+  const run = useAction()
+  const { share, busy: sharing, ask: shareAsk, setAsk: setShareAsk } = useBillShare()
   const [from, setFrom] = useState(monthStartISO())
   const [to, setTo] = useState(todayISO())
+  const [printing, setPrinting] = useState<number | null>(null)
+  const [tallyAsk, setTallyAsk] = useState<any>(null)
   const list = useAsync(() => window.api.purchase.list({ from, to }), [from, to])
   const rows = list.data || []
   const total = rows.reduce((s: number, r: any) => s + num(r.bill_amount), 0)
   const sumW = (k: string) => rows.reduce((s: number, r: any) => s + num(r[k]), 0)
 
+  /**
+   * Print or PDF straight off a register row. These read the saved invoice and
+   * open an OS dialog; nothing is written, so cancelling changes nothing.
+   */
+  const print = async (id: number, asPdf = false) => {
+    setPrinting(id)
+    await run(async () => {
+      if (asPdf) await pdfPurchaseBill(id)
+      else await printPurchaseBill(id)
+    })
+    setPrinting(null)
+  }
+
+  /**
+   * Send this purchase bill to the supplier on WhatsApp. The bill's own PDF goes
+   * with it, so the supplier gets the same sheet the shop printed — useful when
+   * a supplier wants their copy by message instead of on paper.
+   */
+  const whatsapp = (id: number) => share(() => sharePurchaseBill(id))
+
+  const markTallied = async () => {
+    const row = tallyAsk
+    setTallyAsk(null)
+    if (!row) return
+    const ok = await run(
+      () => window.api.purchase.markTallied({ id: row.id, tallied: true }),
+      `${row.invoice_no} marked tallied`
+    )
+    if (ok !== undefined) list.reload()
+  }
+
   return (
     <div>
+      <ShareHint ask={shareAsk} onClose={() => setShareAsk(null)} />
+      {tallyAsk && (
+        <Confirm title={`Mark ${tallyAsk.invoice_no} tallied?`}
+          message={`The recorded ${tallyAsk.tally.status === 'OVER' ? 'overage' : 'shortage'} of ${wt(Math.abs(tallyAsk.tally.pending_net))} g will be accepted. Bought and labelled weights remain unchanged for audit.`}
+          onConfirm={markTallied} onCancel={() => setTallyAsk(null)} />
+      )}
       <div className="toolbar">
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} />
         <span className="muted">to</span>
@@ -94,13 +179,32 @@ function PurchaseList({ onNew, onOpen, go }: {
                       <td className="r num">{wt(r.in_gross_wt)}</td>
                       <td className="r num">{wt(r.in_net_wt)}</td>
                       <td className="r num gold">{wt(r.in_fine_wt)}</td>
-                      <td><TallyBadge t={r.tally} /></td>
+                      <td>
+                        <div className="row wrap" style={{ gap: 6 }}>
+                          <TallyBadge t={r.tally} />
+                          {(r.tally?.status === 'PENDING' || r.tally?.status === 'OVER') && (
+                            <button className="btn btn-ghost btn-sm" title="Accept this final label difference"
+                              onClick={(e) => { e.stopPropagation(); setTallyAsk(r) }}>
+                              <Icon.check /> Mark tallied
+                            </button>
+                          )}
+                        </div>
+                      </td>
                       <td className="r num strong">₹{money(r.bill_amount)}</td>
                       <td className="r num">{num(r.net_balance) > 0
                         ? <span className="danger">{money(r.net_balance)}</span>
                         : <span className="ok">Settled</span>}</td>
                       <td className="r" onClick={(e) => e.stopPropagation()}>
-                        {go && (r.tally?.status === 'PENDING' || r.tally?.status === 'OVER') && (
+                        <button className="btn btn-ghost btn-icon btn-sm" disabled={printing === r.id}
+                          title="Print this purchase bill"
+                          onClick={() => print(r.id)}><Icon.print /></button>
+                        <button className="btn btn-ghost btn-icon btn-sm" disabled={printing === r.id}
+                          title="Save this purchase bill as PDF"
+                          onClick={() => print(r.id, true)}><Icon.download /></button>
+                        <button className="btn btn-ghost btn-icon btn-sm" disabled={printing === r.id}
+                          title="Send this purchase bill to the supplier on WhatsApp, with its PDF attached"
+                          onClick={() => whatsapp(r.id)}><Icon.whatsapp /></button>
+                        {go && r.tally?.status === 'PENDING' && (
                           <button className="btn btn-ghost btn-icon btn-sm" title="Make labels from this purchase"
                             onClick={() => go('tags', { purchaseId: r.id })}><Icon.tag /></button>
                         )}
@@ -147,12 +251,16 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
   go?: (name: string, params?: any) => void
 }) {
   const run = useAction()
+  const { share, busy: sharing, ask: shareAsk, setAsk: setShareAsk } = useBillShare()
   const [head, setHead] = useState<any>(blankHead())
   const [lines, setLines] = useState<any[]>([blankLine()])
   const [supplierQuery, setSupplierQuery] = useState('')
   const [busy, setBusy] = useState(false)
+  const [printing, setPrinting] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
+  const [tallyAsk, setTallyAsk] = useState(false)
   const [dir, setDir] = useState<'IN' | 'OUT'>('IN')
+  const [commonRate10, setCommonRate10] = useState('')
   const [newSupp, setNewSupp] = useState<any>(null)
   const items = useAsync(() => window.api.item.list(), [])
   // The tally only exists once the invoice is saved: what came in against the
@@ -164,20 +272,52 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
     setHead((h: any) => ({ ...h, party_id: p.id, party_name: p.name, state: p.state || h.state }))
   }
 
+  /**
+   * What the screen held the moment the invoice was last read or saved.
+   *
+   * Print and PDF are built from the SAVED record, so a bill must never be able
+   * to carry figures that are still only in the form. Rather than a flag that
+   * every keystroke has to remember to set, this compares the fields that decide
+   * the document against that snapshot — a cleared numeric box reads as 0, the
+   * same as the 0 that was saved, and the trailing blank grid row is ignored.
+   */
+  const fingerprint = (h: any, ls: any[]) => JSON.stringify({
+    h: [h.invoice_no, h.manual_no, h.invoice_date, h.party_id, h.party_name, h.remark, h.state,
+      h.metal, !!h.is_credit, !!h.gst_not_required, num(h.gst_pct), num(h.discount), num(h.sub_tax),
+      num(h.tcs_pct), num(h.paid_amount), num(h.paid_fine_wt), num(h.paid_fine_rate)],
+    l: ls
+      .filter((r) => r.item_name || num(r.gross_wt) > 0 || num(r.qty) > 0)
+      .map((r) => [r.direction || 'IN', r.item_id ?? null, r.allocations || [], num(r.is_loose),
+        num(r.is_counted_metal), r.item_name, num(r.qty),
+        num(r.gross_wt), num(r.black_beads), num(r.stone_wt), num(r.net_wt), num(r.purity),
+        num(r.rate), num(r.wastage_pct), num(r.hallmark_charges), r.huid || '']),
+  })
+  const [saved, setSaved] = useState('')
+  const dirty = !!head.id && !!saved && saved !== fingerprint(head, lines)
+
   useEffect(() => {
     let alive = true
     if (id) {
       window.api.purchase.read({ id }).then((p: any) => {
         if (!alive || !p) return
-        setHead({ ...blankHead(), ...p })
-        setLines(p.items?.length ? p.items : [blankLine()])
+        const h = { ...blankHead(), ...p }
+        const ls = p.items?.length ? p.items : [blankLine()]
+        setHead(h)
+        setLines(ls)
+        const rates = [...new Set(ls
+          .filter((r: any) => r.item_name && num(r.rate) > 0)
+          .map((r: any) => num(r.rate)))]
+        setCommonRate10(rates.length === 1 ? String(num(rates[0]) * 10) : '')
+        setSaved(fingerprint(h, ls))
         setSupplierQuery(p.party_name || '')
       })
     } else {
+      setCommonRate10('')
       window.api.series.peek({ docType: 'PURCHASE', prefix: 'MI' })
         .then((n) => alive && setHead((h: any) => ({ ...h, invoice_no: n })))
     }
     return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
   const computed = useMemo(() => purchaseTotals(head, lines), [head, lines])
@@ -190,7 +330,14 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
 
   const setLine = (i: number, patch: any) => {
     setLines((rs) => {
-      const next = rs.map((r, ix) => (ix === i ? { ...r, ...patch } : r))
+      const next = rs.map((r, ix) => {
+        if (ix !== i) return r
+        const changed = { ...r, ...patch }
+        if (patch.item_name && !num(changed.rate) && num(commonRate10) > 0) {
+          changed.rate = num(commonRate10) / 10
+        }
+        return changed
+      })
       // Keep exactly one trailing blank row on the direction being edited.
       const tail = next.filter((r) => (r.direction || 'IN') === dir)
       const last = tail[tail.length - 1]
@@ -199,6 +346,63 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
       }
       return next
     })
+  }
+
+  const applyCommonRate = () => {
+    const rate10 = num(commonRate10)
+    if (!(rate10 > 0)) return run(async () => { throw new Error('Enter the common Rate/10gm') })
+    setLines((rs) => rs.map((r) =>
+      (r.direction || 'IN') === dir && (r.item_name || num(r.gross_wt) > 0 || num(r.qty) > 0)
+        ? { ...r, rate: rate10 / 10 }
+        : r
+    ))
+    run(async () => true, `Rate applied to all ${dir === 'IN' ? 'Material In' : 'Material Out'} lines`)
+  }
+
+  const looseItems = (items.data || []).filter((it: any) => it.stock_mode === 'LOOSE_WT')
+  const mixedLines = lines.map((line, index) => ({ line, index }))
+    .filter(({ line }) => line.item_name === MIXED_ITEM_NAME && (line.direction || 'IN') === 'IN')
+  const patchAllocation = (lineIndex: number, allocIndex: number, patch: any) => {
+    setLines((rows) => rows.map((row, i) => i !== lineIndex ? row : ({
+      ...row,
+      allocations: (row.allocations || []).map((a: any, j: number) =>
+        j === allocIndex ? { ...a, ...patch } : a),
+    })))
+  }
+  const addAllocation = (lineIndex: number) => setLines((rows) => rows.map((row, i) =>
+    i !== lineIndex ? row : { ...row, allocations: [...(row.allocations || []), { item_id: '', item_name: '', gross_wt: '' }] }))
+
+  const markCurrentTallied = async (tallied: boolean) => {
+    setTallyAsk(false)
+    const ok = await run(
+      () => window.api.purchase.markTallied({ id: head.id, tallied }),
+      tallied ? 'Purchase marked tallied' : 'Tally adjustment removed'
+    )
+    if (ok !== undefined) tally.reload()
+  }
+
+  /**
+   * A supplier often sends one assorted lot before the shop knows which rings,
+   * fuli or other designs it will become. Book that lot against the purchase
+   * without inventing an item master: its metal enters the normal loose pool,
+   * and Tag & Barcode can later split it into any real tagged items.
+   */
+  const addMixedLine = () => {
+    const blank = lines.findIndex((r) =>
+      (r.direction || 'IN') === 'IN' && !r.item_name && !num(r.gross_wt) && !num(r.qty)
+    )
+    const i = blank >= 0 ? blank : lines.length
+    if (blank < 0) {
+      setLines((rs) => [...rs, {
+        ...blankLine(), direction: 'IN', item_name: MIXED_ITEM_NAME,
+      }])
+    } else {
+      setLine(i, {
+        item_name: MIXED_ITEM_NAME, item_id: null,
+        is_loose: 0, is_counted_metal: 0,
+      })
+    }
+    setDir('IN')
   }
 
   // Make sure the tab being viewed always has a row to type into.
@@ -237,11 +441,79 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
     if (ok !== undefined) onDone()
   }
 
+  /**
+   * Print or Save PDF from the invoice on screen.
+   *
+   * Both go to the SAVED record, so an invoice that has never been saved, or one
+   * carrying edits the books have not seen, is refused here rather than printed
+   * with figures that exist nowhere but this form. Nothing is written either way:
+   * the print and PDF channels only open a dialog.
+   */
+  const print = async (asPdf = false) => {
+    if (!head.id) {
+      return run(async () => {
+        throw new Error('Save this purchase first — a bill is printed from the saved record.')
+      })
+    }
+    if (dirty) {
+      return run(async () => {
+        throw new Error('This purchase has unsaved changes. Save it before printing — the bill comes from the books.')
+      })
+    }
+    setPrinting(true)
+    await run(async () => {
+      if (asPdf) await pdfPurchaseBill(head.id)
+      else await printPurchaseBill(head.id)
+    })
+    setPrinting(false)
+  }
+
+  const shareHint = (
+    <ShareHint ask={shareAsk} onClose={() => setShareAsk(null)} />
+  )
+
+  const printTitle = !head.id
+    ? 'Save this purchase first — a bill is printed from the saved record'
+    : dirty
+      ? 'This purchase has unsaved changes. Save it before printing.'
+      : 'Print this purchase bill'
+
+  /**
+   * Share the same saved bill over WhatsApp, under the same rule as print: the
+   * supplier must never be sent a PDF that exists nowhere but this form.
+   */
+  const whatsapp = async () => {
+    if (!head.id) {
+      return run(async () => {
+        throw new Error('Save this purchase first — the bill sent to the supplier comes from the saved record.')
+      })
+    }
+    if (dirty) {
+      return run(async () => {
+        throw new Error('This purchase has unsaved changes. Save it before sending — the bill comes from the books.')
+      })
+    }
+    await share(() => sharePurchaseBill(head.id))
+  }
+
+  const shareTitle = !head.id
+    ? 'Save this purchase first — the bill sent to the supplier comes from the saved record'
+    : dirty
+      ? 'This purchase has unsaved changes. Save it before sending.'
+      : 'Send this purchase bill to the supplier on WhatsApp, with its PDF attached'
+
   return (
     <div>
+      {shareHint}
+      {tallyAsk && tally.data && (
+        <Confirm title={`Mark ${head.invoice_no} tallied?`}
+          message={`The recorded ${tally.data.status === 'OVER' ? 'overage' : 'shortage'} of ${wt(Math.abs(tally.data.pending_net))} g will be accepted. Original purchase and label weights stay unchanged.`}
+          onConfirm={() => markCurrentTallied(true)} onCancel={() => setTallyAsk(false)} />
+      )}
       <div className="toolbar">
         <button className="btn btn-ghost" onClick={onDone}><Icon.back /> Back</button>
         <span className="page-title">{head.id ? `Edit ${head.invoice_no}` : 'New Purchase'}</span>
+        {dirty && <span className="badge badge-warn">Unsaved changes</span>}
       </div>
 
       <div className="card" style={{ marginBottom: 14 }}>
@@ -295,6 +567,25 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
               { value: 'OUT', label: 'Material Out' },
             ]} />
           {t.is_exchange && <span className="badge badge-gold">Metal exchange</span>}
+          {dir === 'IN' && (
+            <button className="btn btn-sm" onClick={addMixedLine}
+              title="Buy one assorted metal lot now and divide it into actual items later">
+              <Icon.plus /> Mixed / Misc. Metal
+            </button>
+          )}
+          <div className="row" style={{ gap: 6, marginLeft: 8 }}>
+            <Input value={commonRate10} inputMode="decimal" placeholder="Common Rate/10gm"
+              title="Enter one rate and apply it to every visible purchase line"
+              style={{ width: 150 }}
+              onChange={(e) => {
+                const v = e.target.value
+                if (v === '' || /^\d*\.?\d*$/.test(v)) setCommonRate10(v)
+              }}
+              onKeyDown={(e) => { if (e.key === 'Enter') applyCommonRate() }} />
+            <button className="btn btn-sm" onClick={applyCommonRate} disabled={!(num(commonRate10) > 0)}>
+              Apply rate to all
+            </button>
+          </div>
           <span className="hint" style={{ marginLeft: 'auto' }}>
             {dir === 'IN'
               ? 'Goods received from the supplier'
@@ -307,9 +598,9 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
               <thead>
                 <tr>
                   <th style={{ width: 28 }}></th>
-                  <th style={{ minWidth: 170 }}>Item</th>
+                  <th style={{ minWidth: 210 }}>Item</th>
                   <th style={{ width: 54, textAlign: 'right' }}>Qty</th>
-                  <th style={{ width: 80, textAlign: 'right' }}>Gross Wt</th>
+                  <th style={{ width: 98, textAlign: 'right' }}>Gross Wt</th>
                   <th style={{ width: 74, textAlign: 'right' }}>Black B.</th>
                   <th style={{ width: 74, textAlign: 'right' }}>Stone Wt</th>
                   <th style={{ width: 80, textAlign: 'right' }}>Net Wt</th>
@@ -335,19 +626,24 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                       <Icon.close width={13} height={13} />
                     </td>
                     <td>
+                      <div className="row" style={{ gap: 6 }}>
                       <input list="purchase-items" value={r.item_name} placeholder="Item name…"
+                        style={{ minWidth: 0, flex: 1 }}
                         onChange={(e) => {
                           const name = e.target.value
                           const match = (items.data || []).find((x: any) => x.name === name)
+                          const mixed = name === MIXED_ITEM_NAME
                           const loose = match?.stock_mode === 'LOOSE_WT'
+                          const counted = match?.stock_mode === 'LOOSE_QTY_WT'
                           setLine(i, {
                             item_name: name,
                             item_id: match?.id ?? null,
                             is_loose: loose ? 1 : 0,
+                            is_counted_metal: counted ? 1 : 0,
                             // Beads have no touch. Seeding the group's purity
                             // onto one would price it off a metal basis and put
                             // its grams on the supplier's gold khata.
-                            purity: loose ? 0 : (match?.group_purity ?? r.purity),
+                            purity: loose ? 0 : (mixed ? r.purity : (match?.group_purity ?? r.purity)),
                           })
                           // Seed the wastage from the Wastage Master, but never
                           // over a figure already agreed with the supplier.
@@ -357,9 +653,26 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                             })
                           }
                         }} />
+                      {r.is_loose ? (
+                        <span className="badge badge-ok" title="Added to this item's loose weight balance">
+                          Loose wt
+                        </span>
+                      ) : r.is_counted_metal ? (
+                        <span className="badge badge-gold"
+                          title="Added to loose metal and tracked by both quantity and weight">
+                          Loose qty+wt
+                        </span>
+                      ) : !r.item_id && r.item_name === MIXED_ITEM_NAME ? (
+                        <span className="badge badge-warn"
+                          title="Added to the metal pool; divide it into actual items later in Tag & Barcode">
+                          Mixed · tag later
+                        </span>
+                      ) : null}
+                      </div>
                     </td>
                     <N v={r.qty} on={(v) => setLine(i, { qty: v })} />
-                    <N v={r.gross_wt} on={(v) => setLine(i, { gross_wt: v, net_wt: '' })} />
+                    <N v={r.gross_wt} on={(v) => setLine(i, { gross_wt: v, net_wt: '' })}
+                      onScale={(g) => setLine(i, { gross_wt: String(g), net_wt: '' })} />
                     <N v={r.black_beads} on={(v) => setLine(i, { black_beads: v, net_wt: '' })} />
                     <N v={r.stone_wt} on={(v) => setLine(i, { stone_wt: v, net_wt: '' })} />
                     <N v={r.net_wt} on={(v) => setLine(i, { net_wt: v })} />
@@ -391,8 +704,48 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
             </>}
           </div>
           <datalist id="purchase-items">
+            <option value={MIXED_ITEM_NAME} />
             {(items.data || []).map((i: any) => <option key={i.id} value={i.name} />)}
           </datalist>
+          <div className="hint" style={{ padding: '0 16px 12px' }}>
+            For an assorted jewellery lot, choose “Mixed / Misc. Metal”, enter its total
+            weight, purity and rate, then divide it into actual items later under Tag &amp;
+            Barcode → From loose metal. Mani, fuli and other items sold loose should still
+            use their own item master and loose-stock badge.
+          </div>
+          {mixedLines.length > 0 && (
+            <div style={{ padding: '12px 16px', borderTop: '1px solid var(--line-soft)' }}>
+              <div className="strong" style={{ marginBottom: 8 }}>Split mixed metal into loose items</div>
+              {mixedLines.map(({ line, index }) => {
+                const allocations = line.allocations || []
+                const used = allocations.reduce((s: number, a: any) => s + num(a.gross_wt), 0)
+                const available = Math.max(0, num(line.net_wt || line.gross_wt) - used)
+                return <div key={index} style={{ marginBottom: 12, padding: 12, background: 'var(--surface-2)', borderRadius: 'var(--radius)' }}>
+                  <div className="row wrap" style={{ gap: 12, marginBottom: 8 }}>
+                    <span>{line.item_name} · {wt(line.net_wt || line.gross_wt)} g total</span>
+                    <span className="badge badge-gold">{wt(used)} g allocated</span>
+                    <span className="badge badge-ok">{wt(available)} g remains for tagging</span>
+                    <button className="btn btn-sm" onClick={() => addAllocation(index)}
+                      disabled={!looseItems.length}><Icon.plus /> Add loose item</button>
+                  </div>
+                  {allocations.map((a: any, j: number) => <div key={j} className="row wrap" style={{ gap: 8, marginBottom: 6 }}>
+                    <Select value={String(a.item_id || '')} onChange={(v) => {
+                      const item = looseItems.find((it: any) => String(it.id) === String(v))
+                      patchAllocation(index, j, { item_id: v ? Number(v) : '', item_name: item?.name || '' })
+                    }} options={[{ value: '', label: 'Choose loose item…' }, ...looseItems.map((it: any) => ({ value: String(it.id), label: it.name }))]} />
+                    <Input className="right" inputMode="decimal" placeholder="Weight (g)" value={a.gross_wt}
+                      onChange={(e) => patchAllocation(index, j, { gross_wt: e.target.value })} style={{ width: 140 }} />
+                    <span className="muted">g</span>
+                    <button className="btn btn-ghost btn-sm" title="Remove allocation" onClick={() =>
+                      setLines((rows) => rows.map((row, i) => i !== index ? row : ({
+                        ...row, allocations: (row.allocations || []).filter((_: any, k: number) => k !== j),
+                      })))}><Icon.close /></button>
+                  </div>)}
+                  {!looseItems.length && <div className="hint">Create the items first and set Stock mode to “Loose — by weight”.</div>}
+                </div>
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -500,11 +853,26 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                   <span style={{ width: 1, alignSelf: 'stretch', background: 'var(--line)' }} />
                   <W label={tally.data.pending_net >= 0 ? 'Still to label (net)' : 'Over the purchase (net)'}
                     v={Math.abs(tally.data.pending_net)} bold />
+                  {Math.abs(num(tally.data.tally_adjustment_net)) > 0.0005 && (
+                    <W label="Accepted difference (audit)" v={Math.abs(tally.data.tally_adjustment_net)} />
+                  )}
                   <span className="spacer" />
-                  {tally.data.status !== 'NONE' && go && (
+                  <PrintPurchaseLabels tags={tally.data.tags} />
+                  {tally.data.status === 'PENDING' && go && (
                     <button className="btn btn-primary" style={{ alignSelf: 'center' }}
                       onClick={() => go('tags', { purchaseId: head.id })}>
                       <Icon.tag /> Make labels from this purchase
+                    </button>
+                  )}
+                  {(tally.data.status === 'PENDING' || tally.data.status === 'OVER') && (
+                    <button className="btn" style={{ alignSelf: 'center' }} onClick={() => setTallyAsk(true)}>
+                      <Icon.check /> Mark tallied
+                    </button>
+                  )}
+                  {Math.abs(num(tally.data.tally_adjustment_net)) > 0.0005 && (
+                    <button className="btn btn-ghost" style={{ alignSelf: 'center' }}
+                      onClick={() => markCurrentTallied(false)}>
+                      Undo tally adjustment
                     </button>
                   )}
                 </div>
@@ -571,6 +939,16 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
 
       <div className="sticky-actions">
         <span className="spacer" />
+        {head.id && <>
+          <button className="btn" onClick={() => print(false)} disabled={busy || printing}
+            title={printTitle}><Icon.print /> Print</button>
+          <button className="btn" onClick={() => print(true)} disabled={busy || printing}
+            title={printTitle}><Icon.download /> PDF</button>
+          <button className="btn" onClick={whatsapp} disabled={busy || printing || sharing}
+            title={shareTitle}>
+            {sharing ? <span className="spinner" /> : <Icon.whatsapp />} WhatsApp
+          </button>
+        </>}
         {head.id && <button className="btn btn-danger" onClick={() => setConfirmDel(true)}><Icon.trash /> Delete</button>}
         <button className="btn" onClick={onDone}>Cancel</button>
         {go && (
@@ -648,7 +1026,20 @@ function W({ label, v, gold, bold }: { label: string; v: any; gold?: boolean; bo
   )
 }
 
-function N({ v, on }: { v: any; on: (v: string) => void }) {
+function N({ v, on, onScale }: { v: any; on: (v: string) => void; onScale?: (g: number) => void }) {
+  if (onScale) {
+    return (
+      <td>
+        <div className="row" style={{ gap: 2 }}>
+          <input className="right" inputMode="decimal" value={v ?? ''}
+            style={{ minWidth: 0, flex: 1 }}
+            onChange={(e) => { const t = e.target.value; if (t === '' || /^\d*\.?\d*$/.test(t)) on(t) }}
+            {...scaleWeightProps(onScale, (e) => e.target.select())} />
+          <ScaleButton compact onWeight={onScale} />
+        </div>
+      </td>
+    )
+  }
   return (
     <td>
       <input className="right" inputMode="decimal" value={v ?? ''}

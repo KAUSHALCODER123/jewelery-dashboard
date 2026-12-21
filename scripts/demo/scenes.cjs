@@ -28,6 +28,7 @@ module.exports = ({ ids }) => [
       'Aaj main aapko poora software dikhaunga — bilkul aaram se, ek ek karke. ' +
       'Item banana, tag aur barcode lagana, grahak aur supplier ka hisaab, ' +
       'purchase, sales billing, receipt, order booking, aur refining. Sab kuch. ' +
+      'Aur aakhir mein kuch naye features bhi — UPI QR, Hindi bill, Tally, kaanta aur photo. ' +
       'Yeh jo aap screen par dekh rahe hain, yeh Dashboard hai. ' +
       'Dukaan kholte hi aapko sab kuch ek nazar mein dikh jaata hai — ' +
       'aaj ki sale kitni hui, stock mein kitna sona pada hai, ' +
@@ -62,7 +63,7 @@ module.exports = ({ ids }) => [
       beat(18, `__t.type('.modal input.input', 'Pendant')`),
       beat(24, `__t.pickSelect('.modal select.select', 0, '${ids.goldTypeId}')`),
       beat(28, `__t.pickSelect('.modal select.select', 1, '${ids.g22Id}')`),
-      beat(33, `__t.clickIn('.modal-wrap', 'Save')`),
+      beat(33, `__t.clickIn('.overlay', 'Save')`),
       beat(38, `__t.search('Pendant')`),
     ],
   },
@@ -86,7 +87,7 @@ module.exports = ({ ids }) => [
       beat(0, `__t.nav('Tag & Barcode')`),
       // The Pendant does not exist until the previous scene creates it, so its id
       // is a token the recorder fills in at the moment the beat fires.
-      beat(12, `__t.pickSelect('select.select', 0, '%PENDANT%')`),
+      beat(12, `if (document.querySelector('select.select option[value="%PENDANT%"]')) __t.pickSelect('select.select', 0, '%PENDANT%'); else await __t.pickCombo('Choose an item', 'Pendant')`),
       beat(18, `__t.typeCell(0, 0, '8.500')`),
       beat(23, `__t.typeCell(0, 7, '91.6')`),
       beat(30, `__t.highlight('.grid-edit tbody tr:first-child input[readonly]')`),
@@ -114,7 +115,7 @@ module.exports = ({ ids }) => [
       beat(10, `__t.scrollTo(0.4)`),
       beat(15, `__t.scrollTo(0); __t.click('New Customer')`),
       beat(20, `__t.typeInputs('.modal', [['Sunita Deshmukh'], ['9822011223']])`),
-      beat(28, `__t.clickIn('.modal-wrap', 'Save')`),
+      beat(28, `__t.clickIn('.overlay', 'Save')`),
       beat(34, `__t.search('Sunita')`),
       beat(36, `__t.search('')`),
     ],
@@ -318,13 +319,152 @@ module.exports = ({ ids }) => [
     ],
   },
 
-  /* ───────────────────── 13. Closing ──────────────────────────────── */
+  /* ═══════════════════ Naye features (what's new) ═══════════════════ */
+
+  /* ─────────────── 13. Follow-ups: dues, birthdays, ready orders ───── */
+  {
+    id: 'followups',
+    text:
+      'Ab dekhte hain kuch naye features, jo humne haal hi mein jode hain. ' +
+      'Pehla — Follow-ups. ' +
+      'Dashboard par dekhiye, aaj kitne grahakon ko yaad dilana hai, woh seedha yahan likha hai. ' +
+      'Click kiya, aur poori list saamne. ' +
+      'Kiska paisa baaki hai, kiska aaj janamdin hai, kiski shaadi ki saalgirah hai, ' +
+      'kiska order ya repair tayyar hai — sab ek jagah. ' +
+      'WhatsApp button dabaiye. Message pehle se likha hua milta hai, Hindi ya English mein. ' +
+      'Aap chahein to badal lijiye, phir WhatsApp khulega aur aap khud Send dabayenge. ' +
+      'Software apne aap kuch nahin bhejta. ' +
+      'Aur staff ko grahak ki rakam nahin dikhti — woh sirf malik aur manager dekh sakte hain.',
+    beats: [
+      beat(0, `__t.nav('Dashboard')`),
+      beat(6, `__t.click('Follow-ups today')`),
+      beat(13, `__t.glow('.data tbody tr')`),
+      beat(17, `__t.tab('This week')`),
+      beat(31, `(() => { const b = document.querySelector('button[title^="Preview"]'); if (b) { __t.cursorAt(b); b.click() } })()`),
+      beat(47, `__t.closeModal()`),
+    ],
+  },
+
+  /* ─────────────── 14. UPI QR + Hindi bill ─────────────────────────── */
+  {
+    id: 'upi',
+    text:
+      'Doosra naya feature — bill par UPI QR code. ' +
+      'Settings mein Print and Pay kholiye, aur apna UPI ID daal dijiye. ' +
+      'Saath mein bill ki bhaasha bhi chun sakte hain — Hindi, Gujarati ya Marathi. ' +
+      'Neeche English bhi chhapti hai, taaki GST wale ko bhi samajh aaye. ' +
+      'Ab koi bhi bill print kijiye. ' +
+      'Dekhiye — bill par Hindi mein likha hai, aur neeche QR code hai. ' +
+      'Is QR mein baaki rakam pehle se bhari hoti hai. ' +
+      'Grahak ne phone se scan kiya, aur payment ho gaya. Galat rakam ka sawaal hi nahin.',
+    beats: [
+      beat(0, `__t.nav('Settings')`),
+      beat(3, `__t.tab('Print & Pay')`),
+      beat(5, `__t.fill('UPI ID', 'parivarjewellers@hdfcbank')`),
+      beat(10, `__t.fill('Show payment QR on', 'invoice')`),
+      beat(12, `__t.fill('Print language', 'hi')`),
+      beat(17, `__t.click('Save print settings')`),
+      beat(19, `__t.nav('Sales Register')`),
+      beat(21, `for (let i = 0; i < 25; i++) { const b = document.querySelector('button[title="Print"]'); if (b) { __t.cursorAt(b); await __t.wait(600); b.click(); return } await __t.wait(200) } throw new Error('print button not found')`),
+      beat(28, `document.querySelector('#__demo_print iframe')?.contentWindow?.scrollTo({ top: 99999, behavior: 'smooth' })`),
+      beat(38, `__t.closePrint()`),
+    ],
+  },
+
+  /* ─────────────── 15. Tag printer + weighing scale ────────────────── */
+  {
+    id: 'hardware',
+    text:
+      'Teesra — tag printing aur kaanta. ' +
+      'Agar aapke paas TSC jaisa tag printer hai, to Direct TSPL chuniye. ' +
+      'Dumbbell tag ka size ek click mein set ho jaata hai. ' +
+      'Isse tag seedha printer par jaata hai — saaf, tez, aur barcode ekdum sahi jagah par. ' +
+      'Aur ab digital kaanta bhi software se jud jaata hai. ' +
+      'Weight ke khaane mein F nine dabaiye, aur kaante ka weight khud aa jaata hai. ' +
+      'Software sirf tab weight leta hai jab kaanta ruk jaaye, hilta hua weight nahin leta. ' +
+      'Haath se weight likhne ki galti khatam.',
+    beats: [
+      beat(0, `__t.nav('Settings')`),
+      beat(2, `__t.tab('Print & Pay')`),
+      beat(5, `__t.fill('Tag print mode', 'tspl')`),
+      beat(9, `__t.fill('Installed tag printer', 'TSC TE244')`),
+      beat(12, `__t.click('Dumbbell 95')`),
+      beat(22, `__t.tab('Weighing Scale')`),
+      beat(30, `__t.scrollTo(0.5)`),
+      beat(36, `__t.scrollTo(0)`),
+    ],
+  },
+
+  /* ─────────────── 16. Photos on items and repairs ─────────────────── */
+  {
+    id: 'photos',
+    text:
+      'Chautha — photo. ' +
+      'Har item, har tag, order, repair aur girvi ke saath ab photo rakh sakte hain. ' +
+      'Catalogue mein dekhiye, har design ki photo saath mein dikh rahi hai. ' +
+      'Grahak ko dikhana ho, to bas screen ghuma dijiye. ' +
+      'Aur repair mein — grahak ka saamaan aate hi uski photo kheench lijiye, webcam se ya file se. ' +
+      'Baad mein koi bole ki pehle aisa nahin tha, to photo saboot hai. ' +
+      'Saari photos backup mein bhi chali jaati hain.',
+    beats: [
+      beat(0, `__t.nav('Catalogue')`),
+      beat(8, `__t.glow('button[aria-label="View photo"], .content img[alt="Photo"]')`),
+      beat(15, `__t.nav('Repairs')`),
+      beat(17, `(() => { const b = document.querySelector('button[title="Open"]'); if (b) { __t.cursorAt(b); b.click() } })()`),
+      beat(20, `(() => { const p = [...document.querySelectorAll('.modal .card-title')].find(x => x.textContent.trim() === 'Photos'); p?.scrollIntoView({ block: 'center', behavior: 'smooth' }) })()`),
+      beat(31, `__t.closeModal()`),
+    ],
+  },
+
+  /* ─────────────── 17. Tally + GSTR-1 file ─────────────────────────── */
+  {
+    id: 'tally',
+    text:
+      'Paanchva — CA ke liye. ' +
+      'GST Reports mein ab do naye button hain. ' +
+      'Export for Tally — isse saare bill, kharidi, receipt aur payment Tally ki file mein nikal aate hain. ' +
+      'CA ko bas file import karni hai, dobara entry nahin karni. ' +
+      'Aur GSTR one file — yeh seedha GST portal par upload hone wali file banata hai. ' +
+      'Banane se pehle software khud check karta hai — kisi bill mein GSTIN galat hai, ' +
+      'ya HSN code chhoot gaya hai, to pehle hi bata deta hai.',
+    beats: [
+      beat(0, `__t.nav('GST Reports')`),
+      beat(4, `__t.click('Export for Tally')`),
+      beat(15, `__t.closeModal()`),
+      beat(19, `__t.click('GSTR-1 file')`),
+      beat(25, `__t.clickIn('.overlay', 'Check for problems')`),
+      beat(35, `__t.closeModal()`),
+    ],
+  },
+
+  /* ─────────────── 18. Activity history + backup health ────────────── */
+  {
+    id: 'activity',
+    text:
+      'Aur aakhri — Activity History. ' +
+      'Kisne kaunsa bill banaya, kisne badla, kisne delete kiya — ' +
+      'sab time ke saath yahan likha rehta hai. ' +
+      'Malik ko pata rehta hai dukaan mein kya ho raha hai. ' +
+      'Saath mein, Settings mein backup ka haal bhi dikhta hai. ' +
+      'Hara matlab aaj ka backup ho chuka hai. ' +
+      'Agar backup purana ho jaaye, to software khud yaad dilata hai — aur ek click mein backup ho jaata hai.',
+    beats: [
+      beat(0, `__t.nav('Activity History')`),
+      beat(8, `__t.scrollTo(0.4)`),
+      beat(16, `__t.nav('Settings')`),
+      beat(18, `__t.tab('Data & Backup')`),
+      beat(22, `__t.glow('.badge-ok')`),
+    ],
+  },
+
+  /* ───────────────────── 19. Closing ──────────────────────────────── */
   {
     id: 'closing',
     text:
       'To yeh tha Parivar Jewellery ERP. ' +
       'Item se lekar barcode tak, purchase se lekar bill tak, ' +
       'grahak ke udhaar se lekar karagir ke sone tak — poori dukaan, ek software mein. ' +
+      'Ab UPI QR wale bill, Hindi bill, Tally file, kaanta aur photo ke saath. ' +
       'Yeh internet ke bina bhi chalta hai, aapke apne computer par. ' +
       'Aapka data aapke paas rehta hai, kisi aur ke server par nahin. ' +
       'Aur roz apne aap backup bhi ho jaata hai. ' +

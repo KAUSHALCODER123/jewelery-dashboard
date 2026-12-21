@@ -162,6 +162,43 @@ app.whenReady().then(() => {
     check('its metal left the safe', api.looseStock.summary({ metal: 'Gold' }).urd_fine, 15.034)
     check('its cash came back', api.reports.cashBook({ from: DAY, to: DAY, account: 'Cash Account' }).totalCredit, 0)
     check('no orphan lines', api.reports.oldGold({ from: DAY, to: NEXT }).rows.length, 3)
+    head('7. Agreed amounts without purity or rate')
+    const direct = api.urd.save({
+      head: { bill_date: NEXT, party_id: partyId, party_name: 'Meena Shah', amount_given: 10000 },
+      urds: [
+        { name: 'Broken chain', gross_wt: 10, net_wt: 10, entered_amount: 42000.25 },
+        { name: 'Ring', gross_wt: 2, net_wt: 2, purity: 75, rate: 5000, entered_amount: 8000 },
+        { name: 'Old Gold', gross_wt: '', entered_amount: '' },
+      ],
+    })
+    const saved = api.urd.read({ id: direct.id })
+    check('agreed total overrides calculated ring price', saved.purchase_amount, 50000.25)
+    check('blank row excluded', saved.urds.length, 2)
+    check('item name retained', saved.urds[0].name, 'Broken chain')
+    check('entered price retained', saved.urds[0].entered_amount, 42000.25)
+    check('unknown purity does not invent fine gold', saved.urds[0].final_wt, 0)
+    check('known purity still tracks fine gold', saved.urds[1].final_wt, 1.5)
+    check('partial payment leaves agreed balance', saved.net_balance, 40000.25)
+    check('print carries agreed price', api.urd.forPrint({ id: direct.id }).bill.urds[0].amount, 42000.25)
+    const directRows = api.reports.oldGold({ from: NEXT, to: NEXT }).rows.filter(r => r.doc_no === direct.bill_no && r.source === 'URD')
+    check('report includes both agreed items', directRows.length, 2)
+    check('report records physical weight', directRows.reduce((s, r) => s + r.net_wt, 0), 12)
+    api.urd.save({ head: saved, urds: saved.urds })
+    check('reopening and saving preserves total', api.urd.read({ id: direct.id }).purchase_amount, 50000.25)
+    api.urd.save({ head: { ...saved, amount_given: '' }, urds: saved.urds.map(u => ({ ...u, entered_amount: 1000 })) })
+    check('editing replaces agreed amounts', api.urd.read({ id: direct.id }).purchase_amount, 2000)
+    for (const line of [
+      { gross_wt: 2, entered_amount: '' },
+      { gross_wt: 0, entered_amount: 100 },
+      { gross_wt: 2, entered_amount: -1 },
+      { gross_wt: 2, net_wt: 3, entered_amount: 100 },
+    ]) {
+      let rejected = false
+      try { api.urd.save({ head: { bill_date: NEXT }, urds: [line] }) } catch { rejected = true }
+      check('incomplete or invalid agreed item rejected', rejected, true)
+    }
+    api.urd.remove({ id: direct.id })
+    check('direct bill deletion reverses stock', api.looseStock.summary({ metal: 'Gold' }).urd_fine, 15.034)
   } catch (e) {
     fail++
     console.error('\n  ERROR', e.stack || e.message)

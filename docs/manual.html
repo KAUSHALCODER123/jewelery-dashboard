@@ -421,9 +421,16 @@
   <div class="tip">
     <b>Try before you commit</b>
     Press <strong>Test Print</strong> to print one sample bill on your actual printer and
-    check the alignment. When you are happy, press <strong>Save Design</strong>. Press
-    <strong>Reset to default</strong> to undo everything and start again.
+    check the alignment. When you are happy, press <strong>Save Templates</strong>. Press
+    <strong>Reset this template</strong> to undo everything on the template you have open.
   </div>
+  <p>
+    <strong>You are editing a template.</strong> Everything on this tab — the settings
+    above, the shop header and the custom layout below — changes the template that is open
+    at the top of the screen, and the preview beside it shows that template. See
+    <strong>Bill templates</strong> in section 15 for how to give each kind of bill its own
+    design.
+  </p>
 
   <h4>Shop header — a banner across the top of the bill</h4>
   <p>
@@ -2085,6 +2092,55 @@
 <div class="sheet">
   <h2>15. Printing, WhatsApp and PDF</h2>
 
+  <h3>Bill templates — a different design for each kind of bill</h3>
+  <p>
+    Go to <strong>Settings → Invoice Design</strong>. At the top is the
+    <strong>Bill Templates</strong> section. It has two halves:
+  </p>
+  <ul>
+    <li>
+      <strong>Your templates.</strong> Each button along the top is one saved
+      design. Press one to open it and change it, use <strong>New template</strong>
+      to start a blank one, or <strong>Duplicate</strong> to copy the one you are
+      looking at and change the copy. Give it a name you will recognise later.
+    </li>
+    <li>
+      <strong>Which bill uses which.</strong> The table below lists every kind of
+      bill and the template it prints with. Change any of them at any time.
+    </li>
+  </ul>
+  <table class="field-tbl">
+    <tr><td>Service Bill</td><td>The GST bill (Service series)</td></tr>
+    <tr><td>Estimate Bill</td><td>A quotation (ESM series)</td></tr>
+    <tr><td>Old Gold Bill</td><td>Old gold bought on its own</td></tr>
+    <tr><td>Purchase Bill</td><td>The shop's copy of a supplier's bill</td></tr>
+  </table>
+  <p>
+    A sales bill takes its design from the series it was numbered from, so a
+    Service bill and an ESM estimate can look completely different even though
+    both are sales. The old gold and purchase bills have their own templates.
+  </p>
+  <div class="note">
+    <b>Your existing design is kept</b>
+    If you have not used templates before, your current Invoice Design is adopted
+    as a template assigned to all four bill types, so <strong>nothing about your
+    bills changes</strong> the day you open this. Build a second template and
+    assign it to just the bill types that need it.
+  </div>
+  <p>
+    One template can serve several bill types — leave them all on
+    <strong>Default</strong> and every bill prints as it does today. Any bill type
+    still pointing at the Service Bill follows it, which is shown on screen so it
+    is never a surprise. Deleting a template that bills are using tells you how
+    many will move, and the last template cannot be deleted — every bill needs one.
+  </p>
+  <p>
+    Everything else on the tab — paper, title, accent colour, columns, the header
+    design, the custom layout — is edited <strong>inside the template you have
+    open</strong>, and the live preview beside it shows that template. The save
+    button is now <strong>Save Templates</strong>.
+  </p>
+
   <h3>Printing a bill</h3>
   <p>
     Press <strong>Save &amp; Print</strong> on the sales bill, or the printer icon on any row
@@ -2102,19 +2158,45 @@
     emailing a bill or keeping a copy.
   </p>
 
-  <h3>Sending on WhatsApp</h3>
+  <h3>Sending a bill on WhatsApp, with the bill attached</h3>
   <p>
-    Press the <strong>WhatsApp</strong> button. WhatsApp opens with the bill details already
-    written out — items, weights, amounts and balance.
+    Press the <strong>WhatsApp</strong> button on a bill. It works on every kind of bill —
+    sales, estimate, old gold and the supplier's purchase bill — from the bill screen and from
+    the register row.
+  </p>
+  <p>
+    <strong>The bill is sent as a PDF, not just as text.</strong> You get the same sheet the
+    PDF button saves: the same header, the same figures, straight from the books. The customer
+    keeps a copy that matches your register.
+  </p>
+  <h4>How to send it — two steps</h4>
+  <ol>
+    <li>
+      <strong>Press Ctrl+V in the WhatsApp message box.</strong> The bill is already on the
+      clipboard, so this attaches it straight away. (If your WhatsApp will not take a paste,
+      click the <strong>paperclip</strong> and pick the file — the green panel has an
+      <strong>Open folder</strong> button that shows you where it is.)
+    </li>
+    <li><strong>Press send.</strong></li>
+  </ol>
+  <p>
+    A green panel stays on screen while you do this, so you can switch to WhatsApp, come back,
+    and still remember what to do. Press <strong>Got it</strong> to dismiss it.
   </p>
   <div class="note">
     <b>Nothing is sent automatically</b>
-    The software only opens WhatsApp with the message prepared. <strong>You</strong> read it
-    and press send. The same applies to reminders and statements.
+    The software prepares the PDF and opens WhatsApp on the right chat. <strong>You</strong>
+    attach the file and press send. The same applies to reminders and statements.
   </div>
   <p>
     For this to work, the customer must have a WhatsApp number saved. If not, you will see
-    "No mobile number on this record" — add it under Customers.
+    "No mobile number on this record" — add it under Customers. A purchase bill is sent to the
+    supplier's number.
+  </p>
+  <p>
+    The PDFs sent this way are kept in the software's own <code>bills</code> folder and tidied up
+    on its own — a month old, or beyond the most recent 300, is removed. A bill you saved
+    yourself with the <strong>PDF</strong> button goes wherever you chose and is never touched.
   </p>
 
   <h3>Exporting to Excel</h3>

@@ -1,0 +1,386 @@
+{
+  "tmp": "C:\\Users\\KAUSHA~1\\AppData\\Local\\Temp\\perf-audit-r17KYy",
+  "results": [
+    {
+      "tags": 5000,
+      "bills": 1000,
+      "measurements": [
+        {
+          "name": "db.open",
+          "ms": 45.48,
+          "rows": null
+        },
+        {
+          "name": "dashboard",
+          "ms": 1.45,
+          "rows": null
+        },
+        {
+          "name": "dashboardV2",
+          "ms": 2.65,
+          "rows": null
+        },
+        {
+          "name": "sale.list",
+          "ms": 5.47,
+          "rows": 500
+        },
+        {
+          "name": "stock.page",
+          "ms": 7.72,
+          "rows": 50
+        },
+        {
+          "name": "stock.all",
+          "ms": 60.37,
+          "rows": 5000
+        },
+        {
+          "name": "tag.list",
+          "ms": 42,
+          "rows": 5000
+        },
+        {
+          "name": "ledger",
+          "ms": 2.54,
+          "rows": null
+        },
+        {
+          "name": "outstanding",
+          "ms": 0.36,
+          "rows": 1
+        },
+        {
+          "name": "outstandingList",
+          "ms": 0.3,
+          "rows": null
+        },
+        {
+          "name": "gstRegister",
+          "ms": 1.61,
+          "rows": 1000
+        },
+        {
+          "name": "gstReturn",
+          "ms": 3.52,
+          "rows": 1000
+        },
+        {
+          "name": "gstSummary",
+          "ms": 2.61,
+          "rows": null
+        },
+        {
+          "name": "dayBook",
+          "ms": 1.41,
+          "rows": null
+        },
+        {
+          "name": "tag.search",
+          "ms": 0.82,
+          "rows": 1
+        },
+        {
+          "name": "tag.exact",
+          "ms": 0.23,
+          "rows": 1
+        },
+        {
+          "name": "party.search",
+          "ms": 0.2,
+          "rows": 1
+        },
+        {
+          "name": "sale.save",
+          "ms": 5.2,
+          "rows": null
+        }
+      ],
+      "plan": [
+        {
+          "id": 6,
+          "parent": 0,
+          "notused": 61,
+          "detail": "SEARCH ts USING INDEX idx_stock_discovery (status=?)"
+        },
+        {
+          "id": 11,
+          "parent": 0,
+          "notused": 45,
+          "detail": "SEARCH i USING INTEGER PRIMARY KEY (rowid=?)"
+        },
+        {
+          "id": 31,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR ORDER BY"
+        }
+      ],
+      "backup": {
+        "name": "checkpoint+copy",
+        "ms": 7.5,
+        "rows": null,
+        "bytes": 2228224
+      },
+      "reopen": {
+        "name": "db.reopen",
+        "ms": 12.74,
+        "rows": null
+      }
+    },
+    {
+      "tags": 50000,
+      "bills": 20000,
+      "measurements": [
+        {
+          "name": "db.open",
+          "ms": 34.49,
+          "rows": null
+        },
+        {
+          "name": "dashboard",
+          "ms": 12.89,
+          "rows": null
+        },
+        {
+          "name": "dashboardV2",
+          "ms": 24.65,
+          "rows": null
+        },
+        {
+          "name": "sale.list",
+          "ms": 6.71,
+          "rows": 500
+        },
+        {
+          "name": "stock.page",
+          "ms": 57.93,
+          "rows": 50
+        },
+        {
+          "name": "stock.all",
+          "ms": 777.48,
+          "rows": 50000
+        },
+        {
+          "name": "tag.list",
+          "ms": 467.52,
+          "rows": 50000
+        },
+        {
+          "name": "ledger",
+          "ms": 38.85,
+          "rows": null
+        },
+        {
+          "name": "outstanding",
+          "ms": 2.53,
+          "rows": 1
+        },
+        {
+          "name": "outstandingList",
+          "ms": 1.61,
+          "rows": null
+        },
+        {
+          "name": "gstRegister",
+          "ms": 30.73,
+          "rows": 20000
+        },
+        {
+          "name": "gstReturn",
+          "ms": 39.37,
+          "rows": 20000
+        },
+        {
+          "name": "gstSummary",
+          "ms": 22.55,
+          "rows": null
+        },
+        {
+          "name": "dayBook",
+          "ms": 7.81,
+          "rows": null
+        },
+        {
+          "name": "tag.search",
+          "ms": 6.97,
+          "rows": 1
+        },
+        {
+          "name": "tag.exact",
+          "ms": 0.27,
+          "rows": 1
+        },
+        {
+          "name": "party.search",
+          "ms": 1.51,
+          "rows": 1
+        },
+        {
+          "name": "sale.save",
+          "ms": 5.45,
+          "rows": null
+        }
+      ],
+      "plan": [
+        {
+          "id": 6,
+          "parent": 0,
+          "notused": 61,
+          "detail": "SEARCH ts USING INDEX idx_stock_discovery (status=?)"
+        },
+        {
+          "id": 11,
+          "parent": 0,
+          "notused": 45,
+          "detail": "SEARCH i USING INTEGER PRIMARY KEY (rowid=?)"
+        },
+        {
+          "id": 31,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR ORDER BY"
+        }
+      ],
+      "backup": {
+        "name": "checkpoint+copy",
+        "ms": 16.72,
+        "rows": null,
+        "bytes": 18948096
+      },
+      "reopen": {
+        "name": "db.reopen",
+        "ms": 21.99,
+        "rows": null
+      }
+    },
+    {
+      "tags": 200000,
+      "bills": 100000,
+      "measurements": [
+        {
+          "name": "db.open",
+          "ms": 46.04,
+          "rows": null
+        },
+        {
+          "name": "dashboard",
+          "ms": 81.15,
+          "rows": null
+        },
+        {
+          "name": "dashboardV2",
+          "ms": 124.23,
+          "rows": null
+        },
+        {
+          "name": "sale.list",
+          "ms": 4,
+          "rows": 500
+        },
+        {
+          "name": "stock.page",
+          "ms": 278.28,
+          "rows": 50
+        },
+        {
+          "name": "stock.all",
+          "ms": 3969.01,
+          "rows": 200000
+        },
+        {
+          "name": "tag.list",
+          "ms": 3154.34,
+          "rows": 200000
+        },
+        {
+          "name": "ledger",
+          "ms": 197.41,
+          "rows": null
+        },
+        {
+          "name": "outstanding",
+          "ms": 6.65,
+          "rows": 1
+        },
+        {
+          "name": "outstandingList",
+          "ms": 6.83,
+          "rows": null
+        },
+        {
+          "name": "gstRegister",
+          "ms": 217.5,
+          "rows": 100000
+        },
+        {
+          "name": "gstReturn",
+          "ms": 274.09,
+          "rows": 100000
+        },
+        {
+          "name": "gstSummary",
+          "ms": 166.65,
+          "rows": null
+        },
+        {
+          "name": "dayBook",
+          "ms": 69.18,
+          "rows": null
+        },
+        {
+          "name": "tag.search",
+          "ms": 55.28,
+          "rows": 1
+        },
+        {
+          "name": "tag.exact",
+          "ms": 0.21,
+          "rows": 1
+        },
+        {
+          "name": "party.search",
+          "ms": 13.13,
+          "rows": 1
+        },
+        {
+          "name": "sale.save",
+          "ms": 10.26,
+          "rows": null
+        }
+      ],
+      "plan": [
+        {
+          "id": 6,
+          "parent": 0,
+          "notused": 61,
+          "detail": "SEARCH ts USING INDEX idx_stock_discovery (status=?)"
+        },
+        {
+          "id": 11,
+          "parent": 0,
+          "notused": 45,
+          "detail": "SEARCH i USING INTEGER PRIMARY KEY (rowid=?)"
+        },
+        {
+          "id": 31,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR ORDER BY"
+        }
+      ],
+      "backup": {
+        "name": "checkpoint+copy",
+        "ms": 39.18,
+        "rows": null,
+        "bytes": 81199104
+      },
+      "reopen": {
+        "name": "db.reopen",
+        "ms": 35.51,
+        "rows": null
+      }
+    }
+  ]
+}

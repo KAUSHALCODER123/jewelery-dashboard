@@ -22,13 +22,18 @@ contextBridge.exposeInMainWorld('api', {
     'changePassword', 'resetPassword', 'removeUser', 'permissions',
   ]),
 
+  waBroadcast: group('waBroadcast', ['ready', 'settings', 'saveSettings', 'test', 'preview', 'setConsent', 'start', 'status', 'retryFailed', 'resendUnknown', 'resume', 'list', 'pickImage']),
+  photo: group('photo', ['add', 'list', 'firstThumbs', 'get', 'remove']),
+  dashboard: group('dashboard', ['summary', 'attention', 'leakage', 'ageing']),
   company: group('company', ['read', 'save']),
-  settings: group('settings', ['all', 'set']),
+  settings: group('settings', ['all', 'set', 'savePrint']),
+  taxExport: group('taxExport', ['tallyConfig', 'tally', 'tallyCompanies', 'tallySend', 'gstr1Preview', 'gstr1']),
 
   itemType: group('itemType', ['list', 'save', 'remove']),
   itemGroup: group('itemGroup', ['list', 'save', 'remove']),
   design: group('design', ['list', 'save', 'remove']),
-  item: group('item', ['page', 'list', 'save', 'remove']),
+  item: group('item', ['page', 'list', 'save', 'remove', 'blockers']),
+  metalRate: group('metalRate', ['today', 'save', 'history']),
   rateMaster: group('rateMaster', ['list', 'save', 'remove', 'resolve']),
   gridPref: group('gridPref', ['read', 'save', 'reset', 'all']),
   branch: group('branch', ['list', 'save', 'remove', 'stock']),
@@ -39,7 +44,7 @@ contextBridge.exposeInMainWorld('api', {
     'searchPaged', 'exact', 'markPrinted', 'clearPrinted',
   ]),
   looseStock: group('looseStock', ['summary', 'ledger', 'convert', 'opening', 'openingBalances']),
-  looseItem: group('looseItem', ['balances', 'ledger', 'opening', 'adjust']),
+  looseItem: group('looseItem', ['balances', 'ledger', 'opening', 'adjust', 'clearMovement']),
   party: group('party', ['list', 'read', 'balance', 'metalBalance', 'loyaltyBalance', 'save', 'remove']),
   account: group('account', ['list', 'save', 'nextCode']),
   series: group('series', ['list', 'peek', 'save']),
@@ -47,19 +52,22 @@ contextBridge.exposeInMainWorld('api', {
 
   sale: group('sale', ['list', 'page', 'read', 'save', 'remove', 'forPrint']),
   urd: group('urd', ['list', 'page', 'read', 'save', 'remove', 'forPrint']),
-  purchase: group('purchase', ['list', 'page', 'read', 'save', 'remove', 'tally', 'openForTagging']),
+  purchase: group('purchase', ['list', 'page', 'read', 'save', 'remove', 'tally', 'openForTagging', 'markTallied', 'forPrint']),
   refinery: group('refinery', ['list', 'page', 'read', 'save', 'remove']),
   order: group('order', ['list', 'page', 'read', 'save', 'setStatus', 'remove', 'toInvoice']),
-  voucher: group('voucher', ['list', 'page', 'save', 'remove']),
+  voucher: group('voucher', ['list', 'page', 'save', 'remove', 'forPrint']),
+  rawPrint: group('rawPrint', ['printers', 'tags', 'testTag']),
   karagir: group('karagir', ['ledger', 'issue', 'receive', 'removeIssue', 'removeReceive']),
-  saleReturn: group('saleReturn', ['list', 'page', 'read', 'save', 'remove']),
-  purchaseReturn: group('purchaseReturn', ['list', 'page', 'read', 'save', 'remove']),
+  saleReturn: group('saleReturn', ['list', 'page', 'read', 'quote', 'save', 'remove']),
+  purchaseReturn: group('purchaseReturn', ['list', 'page', 'read', 'quote', 'save', 'reconcilePlan', 'reconcile', 'remove']),
   stockSettlement: group('stockSettlement', ['list', 'page', 'read', 'save', 'remove']),
   gss: group('gss', [
     'schemes', 'saveScheme', 'removeScheme', 'types', 'merge',
     'accounts', 'readAccount', 'assign', 'balance',
     'receive', 'unreceive', 'closeAccount', 'removeAccount',
   ]),
+  goldLoans: group('goldLoans', ['list', 'read', 'create', 'quote', 'receive', 'close']),
+  staff: group('staff', ['list', 'save', 'attendanceDay', 'markAttendance', 'payrollPreview', 'savePayroll', 'payPayroll']),
 
   reports: group('reports', [
     'stock', 'ledger', 'metalLedger', 'accountCumStock', 'metalOutstanding', 'orderTracking',
@@ -69,7 +77,8 @@ contextBridge.exposeInMainWorld('api', {
     'cashBook', 'journal', 'register',
     'gstReturn', 'gstSummary', 'hsnSummary', 'tcsTds', 'schemeReport', 'mis', 'reconcile',
   ]),
-  audit: group('audit', ['list']),
+  audit: group('audit', ['list', 'facets']),
+  followups: group('followups', ['list', 'summary', 'markDone', 'templates', 'buildMessage']),
   approvals: group('approvals', ['request', 'decide', 'cancel', 'list']),
   holds: group('holds', ['place', 'release', 'sweep']),
   parked: group('parked', ['list', 'read', 'park', 'discard', 'finalize']),
@@ -86,11 +95,16 @@ contextBridge.exposeInMainWorld('api', {
   print: {
     html: (payload) => ipcRenderer.invoke('print:html', payload),
     pdf: (payload) => ipcRenderer.invoke('print:pdf', payload),
+    /** The same PDF, written into the app's bills folder with no dialog. */
+    pdfFile: (payload) => ipcRenderer.invoke('print:pdfFile', payload),
   },
   file: {
     saveText: (payload) => ipcRenderer.invoke('file:saveText', payload),
+    /** Show a file the app wrote in Explorer. Refuses any other path. */
+    reveal: (payload) => ipcRenderer.invoke('file:reveal', payload),
   },
   backup: {
+    status: () => ipcRenderer.invoke('backup:status'),
     create: () => ipcRenderer.invoke('backup:create'),
     /** Read a chosen backup and report what it holds. Changes nothing. */
     inspect: () => ipcRenderer.invoke('backup:inspect'),
@@ -110,10 +124,16 @@ contextBridge.exposeInMainWorld('api', {
   /** Hands a URL to the OS — used for WhatsApp / SMS / email. Nothing is sent by the app. */
   send: {
     whatsapp: (p) => ipcRenderer.invoke('send:whatsapp', p),
+    /**
+     * WhatsApp with the bill PDF attached: the file goes on the clipboard and
+     * WhatsApp opens on the chat, so the user pastes or picks the paperclip.
+     */
+    whatsappFile: (p) => ipcRenderer.invoke('send:whatsappFile', p),
     sms: (p) => ipcRenderer.invoke('send:sms', p),
     email: (p) => ipcRenderer.invoke('send:email', p),
   },
   app: {
     info: () => ipcRenderer.invoke('app:info'),
+    edition: () => ipcRenderer.invoke('app:edition'),
   },
 })

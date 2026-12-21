@@ -1,0 +1,208 @@
+{
+  "registeredChannelCount": 282,
+  "signedOut": [
+    {
+      "ch": "sale:list",
+      "res": {
+        "ok": false,
+        "error": "Please sign in to continue"
+      }
+    },
+    {
+      "ch": "auth:list",
+      "res": {
+        "ok": false,
+        "error": "Please sign in to continue"
+      }
+    },
+    {
+      "ch": "settings:set",
+      "res": {
+        "ok": false,
+        "error": "Please sign in to continue"
+      }
+    },
+    {
+      "ch": "print:pdfFile",
+      "res": {
+        "thrown": true,
+        "error": "Please sign in to continue"
+      }
+    },
+    {
+      "ch": "send:whatsapp",
+      "res": {
+        "ok": true
+      }
+    },
+    {
+      "ch": "send:whatsappFile",
+      "res": {
+        "ok": true,
+        "filePath": "C:\\Users\\Kaushal Rajput\\Downloads\\jewelery-dashboard-main (1)\\jewelery-dashboard-main\\erp-audit\\evidence\\edge-ipc.cjs",
+        "inApp": true,
+        "attached": true,
+        "pasted": false
+      }
+    },
+    {
+      "ch": "file:reveal",
+      "res": {
+        "thrown": true,
+        "error": "Please sign in to continue"
+      }
+    },
+    {
+      "ch": "backup:current",
+      "res": {
+        "thrown": true,
+        "error": "Please sign in to continue"
+      }
+    }
+  ],
+  "staffDeniedResults": [
+    {
+      "ch": "sale:remove",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "urd:remove",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "purchase:remove",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "voucher:remove",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "party:remove",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "item:remove",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "tagStock:remove",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "looseItem:clearMovement",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "company:save",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "settings:set",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "settings:set",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "auth:addUser",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "backup:current",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "backup:restore",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "backup:clearEntries",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "mobile:setEnabled",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "gdrive:status",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "approvals:decide",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "closing:approve",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "goldLoans:create",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "staff:save",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    },
+    {
+      "ch": "holds:place",
+      "ok": false,
+      "error": "This action is restricted to an authorised role"
+    }
+  ],
+  "staffAllowedUnexpectedly": {
+    "themeRes": {
+      "ok": true,
+      "data": true
+    },
+    "staffEditBill": {
+      "ok": true,
+      "data": {
+        "id": 2
+      }
+    },
+    "staffUpdateTag": {
+      "ok": true,
+      "data": {
+        "updated": 1,
+        "relabel": [
+          2
+        ]
+      }
+    },
+    "approvalsRequestStamped": {
+      "ok": false,
+      "error": "Approval needs an action and entity"
+    },
+    "staffItemEdit": {
+      "ok": true,
+      "data": 1
+    },
+    "staffRateSave": {
+      "ok": true,
+      "data": 1
+    }
+  }
+}

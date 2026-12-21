@@ -1,0 +1,23 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── The owner's case: 64.640 g bought, 9 g sold from Loose pool
+  PASS  the purchase dropped by 9 g = 55.64
+  PASS  All purchases dropped by 9 g = 55.64
+
+── Oldest purchase first, never one dated after the bill
+  PASS  oldest open purchase takes it = 1
+  PASS  later-dated purchase untouched = 20
+  PASS  does not fit the old one -> next oldest with room = 52.64
+  PASS  old one unchanged = 1
+
+── Picking a purchase on the bill still wins
+  PASS  picked purchase took it = 18
+
+── A bill saved before the fix is booked when the app opens
+  PASS  before reopening: not on any purchase = 52.64
+  PASS  after reopening: off the purchase = 46.64
+  PASS  runs only once = 46.64
+
+10 passed, 0 failed

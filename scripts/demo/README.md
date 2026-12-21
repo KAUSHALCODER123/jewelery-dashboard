@@ -24,7 +24,8 @@ node scripts/demo/tts.mjs
 DEMO_PART=1 DEMO_SCENES="intro,items,barcode"                  npx electron scripts/demo/record.cjs
 DEMO_PART=2 DEMO_SCENES="customers,suppliers,purchase,sales"   npx electron scripts/demo/record.cjs
 DEMO_PART=3 DEMO_SCENES="receipts,orders,refining,karagir"     npx electron scripts/demo/record.cjs
-DEMO_PART=4 DEMO_SCENES="reports,closing"                      npx electron scripts/demo/record.cjs
+DEMO_PART=4 DEMO_SCENES="reports,followups,upi"              npx electron scripts/demo/record.cjs
+DEMO_PART=5 DEMO_SCENES="hardware,photos,tally,activity,closing" npx electron scripts/demo/record.cjs
 node scripts/demo/build.mjs demo/parivar-demo-hinglish.mp4
 ```
 

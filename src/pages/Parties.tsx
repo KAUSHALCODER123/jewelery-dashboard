@@ -15,7 +15,7 @@ const blank = (party_type: string) => ({
   whatsapp: '', mobile: '', birth_date: '', anniversary: '', email: '',
   ref_name: '', aadhaar: '', pan: '', gstin: '', state: 'Maharashtra', regi_number: '',
   opening_balance: 0, opening_dr_cr: 'Dr',
-  loyalty_enabled: 0, show_in_purchase: 0, photo: '',
+  loyalty_enabled: 0, show_in_purchase: 0, whatsapp_offers: 0, photo: '',
   metals: METALS.map((m) => ({ metal: m, weight: 0, dr_cr: 'Dr' })),
 })
 
@@ -235,6 +235,9 @@ export default function Parties({ type, go, openNew }: {
                 options={[{ value: 'Dr', label: 'Debit (they owe)' }, { value: 'Cr', label: 'Credit (you owe)' }]} />
             </Field>
             <div className="span-2 col" style={{ justifyContent: 'flex-end', paddingBottom: 4 }}>
+              {type === 'CUSTOMER' && <Check label="OK to send offers on WhatsApp" checked={!!editing.whatsapp_offers}
+                onChange={(b) => setEditing({ ...editing, whatsapp_offers: b ? 1 : 0 })} />}
+              {type === 'CUSTOMER' && <div className="small muted">Changing the WhatsApp or mobile number removes this permission. Tick it again (and save) only if the customer agreed for the new number.</div>}
               <Check label="Enable loyalty points" checked={!!editing.loyalty_enabled}
                 onChange={(b) => setEditing({ ...editing, loyalty_enabled: b ? 1 : 0 })} />
               <Check label="Show in purchase screen" checked={!!editing.show_in_purchase}

@@ -1,0 +1,58 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. A tag can be corrected in place ────────────
+  PASS  as tagged = 9
+  PASS  one row updated = 1
+  PASS  net recomputed by the engine = 10
+  PASS  fine recomputed too = 9.16
+  PASS  and the plain field saved = Locker
+
+── 2. The grid cannot lie about net or fine weight 
+  PASS  net still derived = 10
+  PASS  fine still derived = 9.16
+
+── 3. The correction moves the stock position ────
+  PASS  fine in stock follows the correction = 9.16
+
+── 4. A sold piece is refused ────────────────────
+  PASS  a sold tag cannot be edited here — RIN00002 has been sold — edit the bill it is on, not the stock report.
+  PASS  and it was left alone = 5
+  PASS  a tag that no longer exists is refused — Tag 9999 no longer exists
+
+── 5. Nothing is written when one row in the batch is bad 
+  PASS  the batch is refused — RIN00002 has been sold — edit the bill it is on, not the stock report.
+  PASS  the good row rolled back too = Locker
+
+── 6. Item Name Total — weighted purity, not an average 
+  PASS  two pieces collapse to one row = 2
+  PASS  net weight totalled = 41
+  PASS  fine weight totalled = 40.5
+  PASS  weighted purity = 98.78
+  PASS  and it is not the average of the percentages = true
+
+── 7. Stone and diamond value on the report ──────
+  PASS  stone value on the row = 600
+  PASS  diamond value on the row = 20000
+  PASS  stone value totalled = 600
+  PASS  diamond value totalled = 20000
+  PASS  and grouped = 20000
+
+── 8. A group with no net weight does not divide by zero 
+  PASS  purity reads zero, not NaN = 0
+
+── 9. A piece is shown in the group of its own purity 
+  PASS  an 18K piece reads 18K Gold = 18K Gold
+  PASS  corrected to 91.6 it reads 22K Gold = 22K Gold
+  PASS  and the scan on the bill says so too = 22K Gold
+  PASS  the group total counts it under 22K = 1
+  PASS  a purity no group has keeps the item group = 18K Gold
+
+── 10. A changed weight or purity sends the label back for reprint 
+  PASS  moving a piece leaves its label alone = 0
+  PASS  still marked printed = yes
+  PASS  re-weighing it asks for a new label = 7
+  PASS  and it is back under Not printed = 
+
+33 passed, 0 failed

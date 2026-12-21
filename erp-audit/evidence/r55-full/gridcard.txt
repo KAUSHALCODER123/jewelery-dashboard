@@ -1,0 +1,60 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Grid Settings remembers a column layout ────
+  PASS  nothing saved to begin with = 0
+  PASS  two columns stored = 2
+  PASS  the heading was renamed = Barcode
+  PASS  the width kept = 120
+  PASS  and one hidden = false
+  PASS  a different grid is untouched = 0
+
+── 2. Saving again replaces rather than appends ──
+  PASS  one column now = 1
+  PASS  a grid key is required — Grid key is required
+
+── 3. Reset forgets the layout entirely ──────────
+  PASS  back to nothing = 0
+  PASS  reset is idempotent = true
+
+── 4. Barcode — Not Printed Only ─────────────────
+  PASS  both start unprinted = 2
+  PASS  and none are printed = 0
+  PASS  one is printed now = 1
+  PASS  and drops out of the unprinted list = false
+  PASS  the copy count is kept = 2
+  PASS  a reprint adds to the count = 3
+
+── 5. A jammed print can be un-marked ────────────
+  PASS  back to unprinted = 0
+  PASS  and the count is cleared = 0
+
+── 6. Making discount as a percentage ────────────
+  PASS  making charged = 4000
+  PASS  25% of it discounted = 1000
+  PASS  GST on 53,000 = 1590
+  PASS  total = 54590
+  PASS  capped at the making charged = 4000
+
+── 7. Card-swipe charges ─────────────────────────
+  PASS  the bank is the card-swap account = 1
+  PASS  cash bills carry no card charge = 0
+  PASS  customer pays 1% = 515
+  PASS  shop bears 0.5% = 257.5
+  PASS  the fee is on top of the bill = 52015
+
+── 8. The shop’s share reaches the P&L ───────────
+  PASS  card charges are an expense head = 257.5
+
+── 9. Card settings are refused where they make no sense 
+  PASS  a negative rate — A card charge cannot be negative
+  PASS  over 100% in total — Card charges cannot exceed 100%
+  PASS  a non-bank account cannot be a card account = 0
+  PASS  and its rate is dropped = 0
+
+── 10. Only one account can be the card account ──
+  PASS  exactly one card account = 1
+  PASS  and it is the new one = HDFC Bank
+
+35 passed, 0 failed

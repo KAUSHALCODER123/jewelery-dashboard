@@ -107,6 +107,11 @@ app.whenReady().then(async () => {
     try { await mob.mobile.setPort({ port: 80 }) } catch (e) { bad = e.message }
     check('low port refused', !!bad, true)
 
+    check('default password blocks mobile login', (await req(PORT, 'POST', '/api/login', { body: { username: 'admin', password: 'admin' } })).status, 403)
+    check('default password blocks mobile reads', (await req(PORT, 'GET', '/api/dashboard')).status, 403)
+    auth.login({ username: 'admin', password: 'admin' })
+    auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
+
     head('3. The page and the door')
     const pg = await req(PORT, 'GET', '/')
     check('page served', pg.status, 200)
@@ -122,7 +127,7 @@ app.whenReady().then(async () => {
     check('no cookie on failure', wrong.cookie, null)
 
     head('4. Signing in')
-    const ok = await req(PORT, 'POST', '/api/login', { body: { username: 'admin', password: 'admin' } })
+    const ok = await req(PORT, 'POST', '/api/login', { body: { username: 'admin', password: 'admin123' } })
     check('login ok', ok.status, 200)
     check('user returned', ok.json.data.username, 'admin')
     check('cookie is HttpOnly', /HttpOnly/.test(ok.headers['set-cookie'][0]), true)
@@ -176,6 +181,14 @@ app.whenReady().then(async () => {
     const staff = await req(PORT, 'POST', '/api/login', { body: { username: 'ramesh', password: 'ramesh1' } })
     check('staff can sign in', staff.status, 200)
     check('staff sees the dashboard', (await req(PORT, 'GET', '/api/dashboard', { cookie: staff.cookie })).status, 200)
+    check('staff ledger denied', (await req(PORT, 'GET', `/api/ledger?partyId=${custId}`, { cookie: staff.cookie })).status, 403)
+    const supplierId = api.party.save({name:'Mobile supplier', party_type:'SUPPLIER', opening_balance:43210})
+    const supplier = (await req(PORT, 'GET', '/api/parties?type=SUPPLIER', {cookie:staff.cookie})).json.data.find(p => p.id === supplierId)
+    check('staff supplier balance hidden', !('balance' in supplier), true)
+    const staffDay = (await req(PORT, 'GET', '/api/daybook', {cookie:staff.cookie})).json.data
+    check('staff daybook purchase amounts hidden', !('purchases' in staffDay) && !('purchase_return' in staffDay) && !('accounts' in staffDay), true)
+    const staffStock = (await req(PORT, 'GET', '/api/stock?groupBy=item', { cookie: staff.cookie })).json.data
+    check('staff stock has weights but no cost', 'net_wt' in staffStock.groups[0] && !('cost_value' in staffStock.totals) && !('cost_value' in staffStock.groups[0]), true)
     auth.setActive({ id: ramesh.id, active: false })
     check('disabled mid-session loses access', (await req(PORT, 'GET', '/api/dashboard', { cookie: staff.cookie })).status, 401)
     check('disabled cannot sign in again',
@@ -183,7 +196,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 5; i++)
       await req(PORT, 'POST', '/api/login', { body: { username: 'admin', password: 'guess' + i } })
     check('sixth guess throttled',
-      (await req(PORT, 'POST', '/api/login', { body: { username: 'admin', password: 'admin' } })).status, 429)
+      (await req(PORT, 'POST', '/api/login', { body: { username: 'admin', password: 'admin123' } })).status, 429)
     check('forged cookie rejected', (await req(PORT, 'GET', '/api/dashboard', { cookie: 'pj_session=' + 'a'.repeat(64) })).status, 401)
     const out = await req(PORT, 'POST', '/api/logout', { cookie: c })
     check('sign out', out.status, 200)

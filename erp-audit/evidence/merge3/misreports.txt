@@ -1,0 +1,98 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Two cards merge into one ───────────────────
+  PASS  first card holds 2,000 = 2000
+  PASS  two receipts moved = 2
+  PASS  into the surviving card = GS1
+  PASS  which now holds 4,000 = 4000
+  PASS  the merged card is closed = true
+  PASS  and empty = 0
+  PASS  the note says where it went = true
+
+── 2. The receipts move, they are not summed away 
+  PASS  four received rows on the survivor = 4
+  PASS  the money is still in the ledger = 4000
+
+── 3. Merges that would lose information are refused 
+  PASS  a different customer — Both accounts must belong to the same customer
+  PASS  an account into itself — Choose two different accounts
+  PASS  a weight scheme into an amount one — Cannot merge a On Weight account into a On Amount one — they accrue different things.
+
+── 4. An account already spent on a bill cannot be merged 
+  PASS  the bill spent from the scheme = 1000
+  PASS  a redeemed account cannot be moved — That account has already been redeemed on a bill
+
+── 5. Scheme reports ─────────────────────────────
+  PASS  every scheme listed = 2
+  PASS  with its member count = true
+  PASS  one line per member = true
+  PASS  carrying the derived balance = 3500
+  PASS  and how many instalments are still due = true
+  PASS  pending rows are unpaid = true
+  PASS  received rows are paid = true
+  PASS  and name the member = true
+  PASS  the redemption shows as a scheme sale = 1
+  PASS  with what it took = 1000
+
+── 6. MIS — non-moving stock ─────────────────────
+  PASS  the old piece is flagged = true
+  PASS  with its age in days = true
+  PASS  and its value at cost = 32000
+  PASS  totalled = true
+
+── 7. MIS — dormant customers and top sellers ────
+  PASS  the buyer has gone quiet = true
+  PASS  with their last bill shown = 2026-03-01
+  PASS  and their lifetime value = true
+  PASS  a longer window clears them = 0
+  PASS  top items led by the ring = Ring
+  PASS  with the amount billed = 60000
+  PASS  top areas names the area = Camp
+
+── 8. MIS — purity profit is at cost, and says what it excluded 
+  PASS  revenue = 60000
+  PASS  cost = 40000
+  PASS  profit = 20000
+  PASS  margin = 33.33
+  PASS  the uncosted sale is excluded from margin = 60000
+  PASS  and counted separately instead = 1
+
+── 8b. MIS — profit answers for a financial year, not for all time 
+  PASS  the year that holds the bills shows the profit = 20000
+  PASS  and still says what it left out = 1
+  PASS  one costed piece, one row = 1
+  PASS  the row carries its bill = COM1
+  PASS  a year with no sales shows no profit rows = 0
+  PASS  and no item rows either = 0
+  PASS  and excludes nothing, because nothing sold = 0
+  PASS  a one-day window sees only that day = 1
+  PASS  and no costed sale, which was the day before = 0
+
+── 9. Branches and stock transfer ────────────────
+  PASS  the shop is seeded as the main branch = Shop
+  PASS  one piece moved = 1
+  PASS  and it is now at the branch = Locker Branch
+  PASS  the branch position shows it = 1
+
+── 10. A transfer cannot invent stock ────────────
+  PASS  a piece that is not there — RIN00004 is at Locker Branch, not Shop
+  PASS  an unknown tag — NOPE999 is not a known tag
+  PASS  the same branch twice — The two branches are the same
+  PASS  no tags at all — Scan at least one tag to transfer
+  PASS  a sold piece — RIN00001 is not in stock — it cannot be moved
+
+── 11. A branch holding stock cannot be deleted ──
+  PASS  while it holds pieces — Locker Branch still holds 1 piece(s) — move them first.
+
+── 12. Renaming a branch carries its stock along ─
+  PASS  the piece followed the rename = Camp Branch
+  PASS  and so did the document = Camp Branch
+
+── 13. Undoing a transfer puts everything back ───
+  PASS  the piece is home again = Shop
+  PASS  and the document is gone = 0
+  PASS  so the empty branch can be deleted now = true
+
+65 passed, 0 failed

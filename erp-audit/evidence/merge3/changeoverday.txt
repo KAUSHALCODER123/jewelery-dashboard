@@ -1,0 +1,67 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+══ Entering the position as at 1 April ═══════════════════
+  PASS  the bullion in the safe is on the books = 320
+  PASS  correcting it replaces rather than doubles = 1
+
+══ Does the software agree with the old books on day one? 
+  PASS  cash agrees = agrees
+  PASS  bank agrees = agrees
+  PASS  customers owing agrees = agrees
+  PASS  and it is the hand-added total = 399400
+  PASS  suppliers owed agrees = agrees
+  PASS  the customer in credit is on the creditor side = true
+  PASS  gold on hand agrees = agrees
+  PASS  and it is trays plus safe = 759.68
+  PASS  every checked figure agreed on day one = 0
+  PASS  five figures were actually checked = 5
+
+══ The parts the old system tracked separately ═══════════
+  PASS  the goldsmith holds what he held = 180
+  PASS  Chetna owes metal as well as money = 22.5
+  PASS  and her money balance is untouched by it = 87200
+  PASS  a customer with no metal has none = 0
+
+══ And the books themselves hold on day one ══════════════
+  PASS  trial balance foots before any trading = 2489400
+  PASS  balance sheet balances = 5303352
+  PASS  stock is on the balance sheet at cost = 2813952
+
+══ A month of trading in both systems ════════════════════
+  PASS  four pieces left the trays = 4
+
+══ 30 April — do the two systems still agree? ════════════
+  PASS  cash still agrees = agrees
+  PASS  and it is opening plus the month = 675576
+  PASS  bank still agrees = agrees
+  PASS  customers owing still agrees = agrees
+  PASS  suppliers owed still agrees = agrees
+  PASS  gold on hand still agrees = agrees
+  PASS  nothing drifted over the month = 0
+
+══ And it really would have caught a difference ══════════
+  PASS  a 5,000 discrepancy is caught = differs
+  PASS  and reported to the rupee = -5000
+
+══ Month end — the books still hold after a real migration 
+  PASS  trial balance foots = 2379976
+  PASS  balance sheet balances = 4912532.8
+  PASS  Anita Rao: statement matches balance = 0
+  PASS  Bharat Shah: statement matches balance = 12500
+  PASS  Chetna Iyer: statement matches balance = 87200
+  PASS  Dinesh More: statement matches balance = 3400
+  PASS  Eknath Kale: statement matches balance = 156000
+  PASS  Farida Sheikh: statement matches balance = 9800
+  PASS  Ganesh Pawar: statement matches balance = 61500
+  PASS  Hema Nair: statement matches balance = 24000
+  PASS  Irfan Qureshi: statement matches balance = -18000
+  PASS  Sangam Bullion: statement matches balance = -480000
+  PASS  Nakoda Refiners: statement matches balance = -245000
+  PASS  Om Findings: statement matches balance = -31000
+  PASS  the cash book carries the opening balance through = 675576
+
+════════════════════════════════════════════════════════════
+44 passed, 0 failed
+════════════════════════════════════════════════════════════

@@ -1,0 +1,36 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+-- 1. Buy 50 g, label 20 g of it -----------------
+  PASS  30 g still to label = 30
+  PASS  offered to the bill line = true
+
+-- 2. Sell 12 g untagged, naming the purchase ----
+  PASS  sold untagged counted = 12
+  PASS  pending falls to 18 g = 18
+  PASS  still PENDING = PENDING
+  PASS  the bill line remembers its purchase = 1
+  PASS  listed on the invoice = 1
+  PASS  with its bill number = COM1
+
+-- 3. Guard rails --------------------------------
+  PASS  cannot take more than is unlabelled refused — Line 1: only 18.000 g of MI1 is still unlabelled — this line takes 20.000 g.
+  PASS  a silver line cannot come off a gold purchase refused — Line 1: MI1 is a Gold purchase — this line is Silver.
+  PASS  a purchase that does not exist refused — Line 1: that purchase no longer exists.
+  PASS  nothing slipped through = 18
+
+-- 4. A tagged piece ignores the field; a Loose gold line books to the oldest purchase 
+  PASS  tagged piece is not double-counted as sold-loose = 15
+  PASS  Loose gold line comes off the purchase too = 15
+
+-- 5. Editing and deleting the bill moves the tally with it 
+  PASS  edited down to 8 g = 19
+  PASS  deleted → back to 27 g (the 3 g Loose gold line stays) = 27
+  PASS  only the Loose gold line left on the invoice = 1
+
+-- 6. Selling the rest untagged tallies the invoice 
+  PASS  tallied = TALLIED
+  PASS  no longer offered to the bill line = false
+
+19 passed, 0 failed

@@ -62,7 +62,10 @@ function detailCell(key: string, r: any) {
 export default function StockReport() {
   const run = useAction()
   const grid = useGridCols('stock.detail', COLS)
-  const cols = grid.cols
+  const [permissions, setPermissions] = useState<any>({})
+  React.useEffect(() => { window.api.auth.permissions().then(setPermissions).catch(() => {}) }, [])
+  const financials = !!permissions.view_financials
+  const cols = grid.cols.filter(c => financials || !['purchase_rate', 'cost_value', 'stone_amount', 'diamond_amount'].includes(c.key))
   const [groupBy, setGroupBy] = useState('none')
   const [status, setStatus] = useState('IN_STOCK')
   const [search, setSearch] = useState('')
@@ -133,6 +136,11 @@ export default function StockReport() {
   // a bead has no fine weight, and mixing it in would corrupt both the piece
   // count and the fine total this screen is reconciled against.
   const loose = rep.data?.loose || []
+  const looseSales = rep.data?.looseSales || []
+  const soldTotals = looseSales.reduce((a: any, r: any) => ({
+    sold: a.sold + num(r.sold_wt), returned: a.returned + num(r.returned_wt),
+    net: a.net + num(r.net_sold_wt),
+  }), { sold: 0, returned: 0, net: 0 })
   const looseValue = num(rep.data?.looseTotals?.cost_value)
   const looseWt = num(rep.data?.looseTotals?.balance_wt)
 
@@ -140,7 +148,7 @@ export default function StockReport() {
   const exportData = async () => {
     const complete = await window.api.reports.stock({...filters,status,groupBy,search:q})
     const rows = complete.rows || [], groups = complete.groups || []
-    return groupBy === 'none'
+    const data = groupBy === 'none'
       ? {
           baseName: 'stock-report', title: 'Stock Report',
           meta: `${status === 'ALL' ? 'All' : status === 'SOLD' ? 'Sold' : 'In stock'} · ${rows.length} pieces`,
@@ -154,6 +162,23 @@ export default function StockReport() {
           rows: groups.map((g: any) => [g.key, g.count, g.gross_wt, g.net_wt, g.purity, g.stone_amount, g.diamond_amount, g.cost_value, g.uncosted]),
         }
 
+    if (complete.loose?.length) {
+      data.rows.push([], ['Loose stock'], ['Item','Group','In (g)','Out (g)','On hand (g)','Quantity (pcs)', ...(financials ? ['Cost value'] : [])],
+        ...complete.loose.map((r: any) => [r.name,r.group_name || '',r.in_wt,r.out_wt,r.balance_wt,r.stock_mode === 'LOOSE_QTY_WT' ? r.balance_qty : '', ...(financials ? [r.cost_value] : [])]))
+    }
+    if (complete.looseSales?.length) {
+      data.rows.push([], ['Loose items sold — weights in grams'],
+        ['Item', 'Group', 'Sold (g)', 'Returned (g)', 'Net sold (g)'],
+        ...complete.looseSales.map((r: any) => [r.name, r.group_name || '', r.sold_wt, r.returned_wt, r.net_sold_wt]))
+    }
+    if (!financials) {
+      const banned = new Set(['StoneAmt', 'DiamondAmt', 'Cost/Gm', 'Cost Value', 'Uncosted Pieces'])
+      const keep = data.headers.map((h: string, i: number) => banned.has(h) ? -1 : i).filter((i: number) => i >= 0)
+      data.headers = keep.map((i: number) => data.headers[i])
+      const pieceRows = groupBy === 'none' ? rows.length : groups.length
+      data.rows = data.rows.map((row: any[], index: number) => index < pieceRows ? keep.map((i: number) => row[i]) : row)
+    }
+    return data
   }
 
   return (
@@ -210,7 +235,7 @@ export default function StockReport() {
         <span className="spacer" />
         {/* Correcting stock only makes sense piece by piece, and only for pieces
             still on the shelf — a sold one is already priced on a bill. */}
-        {groupBy === 'none' && status === 'IN_STOCK' && (
+        {permissions.edit_saved && groupBy === 'none' && status === 'IN_STOCK' && (
           editing ? (
             <>
               <button className="btn btn-sm" onClick={() => { setEdits({}); setEditing(false) }}>
@@ -232,7 +257,8 @@ export default function StockReport() {
       {rep.error && <div className="note" role="alert">{rep.error} <button className="btn" onClick={rep.reload}>Retry</button></div>}
       <Pagination data={rep.data} onPage={setPage} disabled={editing || rep.loading} />
       <p className="small muted">Totals cover all matching tagged pieces. Print and export include every match, across all pages.</p>
-      {rep.data?.looseExcluded && <p className="small muted">Piece filters apply to tagged stock. Clear these filters to include loose lots.</p>}
+      {rep.data?.looseExcluded && <p className="small muted">Loose lots have no tag-level purity, location, HUID, label, availability or purchase-batch details. Clear those filters (including entry dates) to include loose lots. Metal, item, group and design filters apply to both.</p>}
+      {(filters.minWeight || filters.maxWeight) && !rep.data?.looseExcluded && <p className="small muted">For loose lots, weight limits apply to {status === 'SOLD' ? 'net sold grams after returns' : 'on-hand grams'}.</p>}
       {grid.settings}
 
       {!editing && relabel.length > 0 && (
@@ -271,9 +297,10 @@ export default function StockReport() {
               this card as "what is on the shelf", so their grams are named here. */}
           {loose.length > 0 && (
             <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>+ {wt(looseWt)} g in loose lots</div>
-          )}</div>
+          )}
+          {looseSales.length > 0 && <div className="small muted">+ {wt(soldTotals.net)} g net loose sales</div>}</div>
         <div className="stat"><div className="stat-label">Net Weight</div><div className="stat-value num">{wt(tot.net)}<span style={{ fontSize: 13, color: 'var(--text-3)' }}> g</span></div></div>
-        <div className="stat">
+        {financials && <div className="stat">
           <div className="stat-label">Value at Cost</div>
           <div className="stat-value num">{money(value)}</div>
           {uncosted > 0 && (
@@ -286,7 +313,7 @@ export default function StockReport() {
               + {money(looseValue)} in loose lots = {money(value + looseValue)} held
             </div>
           )}
-        </div>
+        </div>}
       </div>
 
       <div className="card">
@@ -304,8 +331,8 @@ export default function StockReport() {
                     <th className="r">Net Wt</th>
                     <th className="r" title="Weighted by net weight, not an average of the percentages">
                       Purity</th>
-                    <th className="r">StoneAmt</th><th className="r">DiamondAmt</th>
-                    <th className="r">Value at Cost</th></tr>
+                    {financials && <><th className="r">StoneAmt</th><th className="r">DiamondAmt</th>
+                    <th className="r">Value at Cost</th></>}</tr>
                 </thead>
                 <tbody>
                   {groups.map((g: any) => (
@@ -315,11 +342,11 @@ export default function StockReport() {
                       <td className="r num">{wt(g.gross_wt)}</td>
                       <td className="r num">{wt(g.net_wt)}</td>
                       <td className="r num">{money(g.purity)}%</td>
-                      <td className="r num">{num(g.stone_amount) > 0 ? money(g.stone_amount) : '—'}</td>
+                      {financials && <><td className="r num">{num(g.stone_amount) > 0 ? money(g.stone_amount) : '—'}</td>
                       <td className="r num">{num(g.diamond_amount) > 0 ? money(g.diamond_amount) : '—'}</td>
                       <td className="r num" title={g.uncosted ? `${g.uncosted} piece(s) have no cost recorded` : undefined}>
                         {money(g.cost_value)}{g.uncosted ? ' *' : ''}
-                      </td>
+                      </td></>}
                     </tr>
                   ))}
                 </tbody>
@@ -330,9 +357,9 @@ export default function StockReport() {
                     <td className="r num">{wt(tot.gross)}</td>
                     <td className="r num">{wt(tot.net)}</td>
                     <td className="r num">{tot.net > 0 ? `${money((tot.fine / tot.net) * 100)}%` : ''}</td>
-                    <td className="r num">{tot.stone > 0 ? money(tot.stone) : ''}</td>
+                    {financials && <><td className="r num">{tot.stone > 0 ? money(tot.stone) : ''}</td>
                     <td className="r num">{tot.diamond > 0 ? money(tot.diamond) : ''}</td>
-                    <td className="r num">{money(value)}</td>
+                    <td className="r num">{money(value)}</td></>}
                   </tr>
                 </tfoot>
               </table>
@@ -387,6 +414,22 @@ export default function StockReport() {
         </div>
       </div>
 
+      {looseSales.length > 0 && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="card-head"><span className="card-title">Loose items sold — weights in grams</span></div>
+          <div className="card-body flush"><div className="table-wrap">
+            <table className="data">
+              <thead><tr><th>Item</th><th>Group</th><th className="r">Sold (g)</th><th className="r">Returned (g)</th><th className="r">Net sold (g)</th></tr></thead>
+              <tbody>{looseSales.map((r: any) => <tr key={r.id}>
+                <td>{r.name}</td><td className="muted">{r.group_name || '—'}</td>
+                <td className="r num">{wt(r.sold_wt)}</td><td className="r num">{wt(r.returned_wt)}</td>
+                <td className="r num strong">{wt(r.net_sold_wt)}</td>
+              </tr>)}</tbody>
+              <tfoot><tr><td colSpan={2}>Total</td><td className="r num">{wt(soldTotals.sold)}</td><td className="r num">{wt(soldTotals.returned)}</td><td className="r num strong">{wt(soldTotals.net)}</td></tr></tfoot>
+            </table>
+          </div></div>
+        </div>
+      )}
       {loose.length > 0 && (
         <div className="card" style={{ marginTop: 12 }}>
           <div className="card-head">
@@ -400,8 +443,8 @@ export default function StockReport() {
                 <thead>
                   <tr>
                     <th>Item</th><th>Group</th><th className="r">In</th><th className="r">Out</th>
-                    <th className="r">On Hand</th><th className="r">Cost/Gm</th>
-                    <th className="r">Cost Value</th>
+                    <th className="r">On Hand (g / pcs)</th>{financials && <><th className="r">Cost/Gm</th>
+                    <th className="r">Cost Value</th></>}
                   </tr>
                 </thead>
                 <tbody>
@@ -411,9 +454,9 @@ export default function StockReport() {
                       <td className="muted">{r.group_name || '—'}</td>
                       <td className="r num">{wt(r.in_wt)}</td>
                       <td className="r num">{wt(r.out_wt)}</td>
-                      <td className="r num strong">{wt(r.balance_wt)}</td>
-                      <td className="r num">{num(r.cost_rate) > 0 ? money(r.cost_rate) : ''}</td>
-                      <td className="r num">{num(r.cost_value) > 0 ? money(r.cost_value) : ''}</td>
+                      <td className="r num strong">{wt(r.balance_wt)}{r.stock_mode === 'LOOSE_QTY_WT' ? ` g / ${r.balance_qty} pcs` : ''}</td>
+                      {financials && <><td className="r num">{num(r.cost_rate) > 0 ? money(r.cost_rate) : ''}</td>
+                      <td className="r num">{num(r.cost_value) > 0 ? money(r.cost_value) : ''}</td></>}
                     </tr>
                   ))}
                 </tbody>
@@ -421,8 +464,8 @@ export default function StockReport() {
                   <tr>
                     <td colSpan={4}>{loose.length} lot{loose.length === 1 ? '' : 's'}</td>
                     <td className="r num strong">{wt(looseWt)}</td>
-                    <td />
-                    <td className="r num strong">{money(looseValue)}</td>
+                    {financials && <><td />
+                    <td className="r num strong">{money(looseValue)}</td></>}
                   </tr>
                 </tfoot>
               </table>

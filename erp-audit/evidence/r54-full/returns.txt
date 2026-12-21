@@ -1,0 +1,58 @@
+npm warn Unknown project config "msvs_version". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "clang". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+
+── 1. Sell a tagged piece ────────────────────────
+  PASS  bill total = 60440.4
+  PASS  customer owes = 60440.4
+  PASS  piece is sold = 0
+  PASS  customer owes metal = 10.992
+
+── 2. The customer brings it back the next day ───
+  PASS  return number = SR1
+  PASS  goods credited (12 x 4590) = 55080
+  PASS  making credited (12 x 300) = 3600
+  PASS  GST credited = 1760.4
+  PASS  total credited = 60440.4
+  PASS  links back to the bill = COM1
+
+── 3. All three books move ───────────────────────
+  PASS  piece is sellable again = 1
+  PASS  customer owes nothing = 0
+  PASS  metal debt cleared = 0
+
+── 4. The original bill is untouched ─────────────
+  PASS  bill still exists = COM1
+  PASS  bill total unchanged = 60440.4
+
+── 5. The return is dated when the goods came back 
+  PASS  return sits on the later day = 2026-07-22
+  PASS  day book shows the return = 60440.4
+  PASS  and nothing on the sale day = 0
+
+── 6. A cash refund moves the cash account ───────
+  PASS  cash paid out = -5000
+
+── 7. Undoing a return puts the piece back to sold 
+  PASS  piece is sold again = 0
+  PASS  customer owes again = 60440.4
+  PASS  metal debt back = 6.412
+
+── 8. Purchase return sends metal back to the supplier 
+  PASS  we owe the supplier = -502512.56
+  PASS  return number = PR1
+  PASS  value returned (20 g @ 100 touch, 995 basis) = 100502.51
+  PASS  we owe the supplier less = -402010.05
+  PASS  day book shows the purchase return = 100502.51
+
+── 9. Shop expenses go through the chart of accounts 
+  PASS  cash went down by the bill = -2000
+  PASS  and the expense head carries the debit = 2000
+  PASS  the old expense table is gone = 0
+
+── 10. Undoing the purchase return restores the debt 
+  PASS  back to the full amount owed = -502512.56
+
+══════════════════════════════════════════════════
+31 passed, 0 failed
+══════════════════════════════════════════════════

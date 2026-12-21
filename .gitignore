@@ -32,3 +32,8 @@ Thumbs.db
 # Rendered demo films — large binaries, regenerate with scripts/demo/make.mjs.
 # Anchored: an unanchored 'demo/' would also swallow scripts/demo/, which is source.
 /demo/
+
+# SQLite sidecars
+*.db-wal
+*.db-shm
+*.db-journal

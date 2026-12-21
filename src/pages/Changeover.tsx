@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Icon } from '../lib/icons'
-import { Field, Input, Loading, useAsync } from '../lib/ui'
+import { Field, Input, Loading, useAsync, useDebounced } from '../lib/ui'
 import { ReportActions } from '../lib/grid'
 import { money, todayISO, wt } from '../lib/format'
 
@@ -18,9 +18,10 @@ import { money, todayISO, wt } from '../lib/format'
 export default function Changeover() {
   const [asOn, setAsOn] = useState(todayISO())
   const [theirs, setTheirs] = useState<Record<string, string>>({})
+  const checkedTheirs = useDebounced(theirs, 250)
   const rep = useAsync(
-    () => window.api.reports.reconcile({ as_on: asOn, expected: theirs }),
-    [asOn, theirs]
+    () => window.api.reports.reconcile({ as_on: asOn, expected: checkedTheirs }),
+    [asOn, checkedTheirs]
   )
   const d = rep.data
 
@@ -57,7 +58,7 @@ export default function Changeover() {
         is worth chasing before you switch over — not after.
       </div>
 
-      {rep.loading || !d ? <Loading rows={6} /> : (
+      {!d ? <Loading rows={6} /> : (
         <>
           <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0,1fr))' }}>
             <div className="stat"><div className="stat-label">Figures Checked</div>

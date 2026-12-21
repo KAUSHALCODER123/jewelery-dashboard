@@ -1,0 +1,66 @@
+[
+  {
+    "id": "EDGE-S1-EMPTY",
+    "scenario": "Empty DB read/report/summary sweep (28 endpoints)",
+    "inputs": "Fresh DB after db.open() + bootstrap(), 0 transactions",
+    "observed": "failures=0 [], tb={\"dr\":0,\"cr\":0,\"diff\":0}, integ=ok, fkBad=0",
+    "corruption": "None",
+    "verdict": "PASS"
+  },
+  {
+    "id": "EDGE-S2-SCALE",
+    "scenario": "50,000 tags (40k IN_STOCK, 10k SOLD) + 10,000 sales benchmark",
+    "inputs": "50k tag_stock, 10k sale, 10k sale_item, 30k ledger_entry",
+    "observed": "seed=998ms; sale.list.len=500 vs sale.page.total=10000; timings=[{\"label\":\"tagStock.list(ALL)\",\"ms\":586,\"count\":50000},{\"label\":\"tagStock.list(IN_STOCK)\",\"ms\":391,\"count\":40000},{\"label\":\"tagStock.page(p1,50)\",\"ms\":42,\"count\":50},{\"label\":\"tagStock.search(SCA)\",\"ms\":10,\"count\":50},{\"label\":\"tagStock.searchPaged(SCA)\",\"ms\":25,\"count\":50},{\"label\":\"tagStock.nextTag\",\"ms\":28,\"count\":\"obj\"},{\"label\":\"sale.list({})\",\"ms\":8,\"count\":500},{\"label\":\"sale.page(p1,50)\",\"ms\":2,\"count\":50},{\"label\":\"reports.stock({})\",\"ms\":878,\"count\":40000},{\"label\":\"reports.trialBalance\",\"ms\":15627,\"count\":\"obj\"},{\"label\":\"reports.dashboard\",\"ms\":7,\"count\":\"obj\"},{\"label\":\"reports.dashboardV2\",\"ms\":24,\"count\":\"obj\"},{\"label\":\"reports.gstReturn\",\"ms\":23,\"count\":10000}]",
+    "corruption": "No corruption; note sale.list silently caps at 500 of 10,000 and tagStock.list/reports.stock materialize 40k-50k rows synchronously on main thread",
+    "verdict": "PASS_WITH_FINDINGS"
+  },
+  {
+    "id": "EDGE-S3A-NEG-HEAD",
+    "scenario": "Negative head fields (gst_pct, bill_discount, making_discount, other_amount, manual_urd_amount, tcs_pct, amount_received) in sale.save",
+    "inputs": "gst_pct:-10, bill_discount:-5000, making_discount:-200, other_amount:-100, manual_urd_amount:-500, tcs_pct:-5, amount_received:-1000 on 63,000 bill",
+    "observed": "calc={\"weightwise\":0,\"direct_amount\":0,\"pending_wt\":0,\"goods_amount\":60000,\"stone_amount\":0,\"diamond_amount\":0,\"making_amount\":3000,\"hallmark_amount\":0,\"bill_amount\":63000,\"bill_discount\":-5000,\"making_discount\":-200,\"loyalty_discount\":0,\"gst_pct\":-10,\"gst_amount\":-6820,\"other_amount\":-100,\"tcs_pct\":0,\"tcs_amount\":0,\"making_disc_pct\":0,\"card_charge_customer\":0,\"card_charge_shop\":0,\"total_amount\":61280,\"urd_amount\":0,\"amount_received\":-1000,\"gss_amount\":0,\"gss_weight\":0,\"gss_rate\":0,\"gss_return\":0,\"net_balance\":62280,\"total_gross_wt\":10,\"total_net_wt\":10,\"total_qty\":0}, saved={\"id\":1,\"bill_no\":\"S1\"}, db_row={\"bill\":63000,\"gst\":-6820,\"tcs\":-3069,\"total\":58211,\"urd\":-500,\"rec\":-1000,\"bal\":59711}",
+    "corruption": "CORRUPTION: Negative discount inflated taxable value from 63000 to 68200; negative GST (-6820) and negative TCS (-3069) reduced tax liabilities; negative amount_received (-1000) accepted",
+    "verdict": "FAIL (Bug found)"
+  },
+  {
+    "id": "EDGE-S3B-SALE-URD",
+    "scenario": "Invalid URD on sale.save: purity=916 (>100%) and net_wt=5 > gross_wt=1",
+    "inputs": "urds: [{ gross_wt: 1, net_wt: 5, purity: 916, rate: 6500 }]",
+    "observed": "saved={\"id\":2,\"bill_no\":\"S2\"}, urd_row={\"id\":1,\"sale_id\":2,\"urd_bill_id\":null,\"line_no\":1,\"code\":\"MO1\",\"name\":\"Old Gold\",\"description\":\"\",\"gross_wt\":1,\"net_wt\":5,\"purity\":916,\"final_wt\":45.8,\"rate\":6500,\"amount\":297700,\"entered_amount\":null}, net_bal=-235900",
+    "corruption": "CORRUPTION: Saved 45.8g fine & Rs 297700 URD credit (10x inflated; net_wt 5 > gross_wt 1 accepted)",
+    "verdict": "FAIL (Bug found)"
+  },
+  {
+    "id": "EDGE-S3C-WEIRD-VALUES",
+    "scenario": "Invalid values (NaN, Infinity, strings, 1e21, negative/over-100% purity) across calc and APIs",
+    "inputs": "NaN, Infinity, \"abc\", 1e21, -10, purity 999",
+    "observed": "calcWeird=[{\"v\":\"NaN\",\"r2\":0,\"num\":0,\"words\":\"Rs. Zero Only\"},{\"v\":\"Infinity\",\"r2\":null,\"num\":0,\"words\":\"Rs. Zero Only\"},{\"v\":\"-Infinity\",\"r2\":null,\"num\":0,\"words\":\"Rs. Zero Only\"},{\"v\":\"abc\",\"r2\":0,\"num\":0,\"words\":\"Rs. Zero Only\"},{\"v\":\"\",\"r2\":0,\"num\":0,\"words\":\"Rs. Zero Only\"},{\"v\":\"null\",\"r2\":0,\"num\":0,\"words\":\"Rs. Zero Only\"},{\"v\":\"undefined\",\"r2\":0,\"num\":0,\"words\":\"Rs. Zero Only\"},{\"v\":\"1e+21\",\"r2\":999999999999999900000,\"num\":1e+21,\"words\":\"Rs. undefined Crore Only\"},{\"v\":\"1e21\",\"r2\":999999999999999900000,\"num\":1e+21,\"words\":\"Rs. undefined Crore Only\"}]; sale1e21={\"total\":1.03e+22,\"words\":\"Rs. undefined Crore Ten Lakh Fourty Eight Thousand Five Hundred Seventy Six Only\"}; apiTests=voucher.save(amount:-500) => REFUSED: Enter an amount greater than zero | voucher.save(amount:NaN) => REFUSED: Enter an amount greater than zero | voucher.save(amount:\"abc\") => REFUSED: Enter an amount greater than zero | voucher.save(amount:1e21) => ACCEPTED: {\"id\":1,\"voucher_no\":\"VR1\"} | tagStock.saveBatch(neg gross_wt/purity/rate) => ACCEPTED: [1] | tagStock.saveBatch(purity:999) => ACCEPTED: [2] | rateMaster.save(neg per_gram) => REFUSED: A rate cannot be negative | rateMaster.save(NaN per_gram) => ACCEPTED: 1 | goldLoans.create(neg principal) => REFUSED: Rate and loan amount must be greater than zero; badTags=[{\"tag\":\"GOL00001\",\"gross_wt\":-10,\"net_wt\":0,\"purity\":-50,\"final_wt\":0,\"purchase_rate\":-5000},{\"tag\":\"GOL00002\",\"gross_wt\":10,\"net_wt\":10,\"purity\":999,\"final_wt\":99.9,\"purchase_rate\":5000}]",
+    "corruption": "CORRUPTION: tagStock stored gross_wt=-10 / purity=999 / purchase_rate=-5000 (while net_wt clamped to 0); 1e21 accepted into sale & amountInWords crashed or returned garbage; rateMaster accepted NaN as 0",
+    "verdict": "FAIL (Bugs found)"
+  },
+  {
+    "id": "EDGE-S4-DUPLICATES",
+    "scenario": "Duplicate submissions of identical sale / receipt / return / parked.finalize payloads",
+    "inputs": "Identical payloads submitted twice without head.id",
+    "observed": "sales=[S1,S2]; vouchers=[VR1,VR2]; returns=[SR1,SR2]; parked_finalize=[{\"id\":3,\"bill_no\":\"S3\"}, {\"id\":3,\"bill_no\":\"S3\",\"already\":true}]",
+    "corruption": "CORRUPTION on direct save: sale.save, voucher.save, saleReturn.save each created 2 separate documents and double-posted stock/ledger; parked.finalize properly returned {already:true} without creating a second bill",
+    "verdict": "FAIL (No idempotency on sale/voucher/return)"
+  },
+  {
+    "id": "EDGE-S5-TAG-DOUBLE",
+    "scenario": "Same tag sold twice (same bill / second bill), returned twice, and cross-bill return after resale (BUG-04)",
+    "inputs": "tag=GOL00001, saleA=S1, ret1=SR1, saleB=S2",
+    "observed": "sameBillDup=\"Tag GOL00001 cannot be sold (SOLD)\"; secondSale=\"Tag GOL00001 cannot be sold (SOLD)\"; secondRet=\"Line 1: tag GOL00001 is not sold (in stock) — it cannot come back on a return.\"; crossBillRet={\"id\":2,\"return_no\":\"SR2\"}; custA_bal=-1019700, custB_bal=61800",
+    "corruption": "CORRUPTION: Cross-bill return against already-returned saleA succeeded while tag was SOLD on saleB, crediting Cust A Rs 1019700 at 99,000/g (custA_bal=-1019700)",
+    "verdict": "FAIL (Cross-bill/rate return accepted)"
+  },
+  {
+    "id": "EDGE-S6-LOOSE-NEG",
+    "scenario": "Loose stock negative tests: LOOSE_WT oversell, LOOSE_QTY_WT over-qty, untagged metal pool oversell, convert overdraw",
+    "inputs": "Mani=10g (try sell 15g); Coin=2qty/20g (try sell 3qty); Gold pool=0g (try sell 50g untagged); convert 10g",
+    "observed": "LOOSE_WT=\"Line 1: only 10 g of Mani Beads is in stock — the bill takes 15 g.\"; LOOSE_QTY_WT=\"Insufficient quantity in stock.\"; untaggedMetalSale={\"id\":1,\"bill_no\":\"S1\"}; looseStockSummary={\"metal\":\"Gold\",\"loose_fine\":-45.8,\"loose_gross\":-50,\"urd_fine\":0,\"tagged_fine\":0,\"available_fine\":-45.8,\"loose_net\":-50,\"urd_net\":0,\"available_net\":-50,\"total_fine\":-45.8,\"sources\":[{\"doc_type\":\"SALE\",\"fine\":-45.8}]}; convert=\"Only -45.800 g of loose metal is available, but these pieces need 9.160 g.\"",
+    "corruption": "CORRUPTION/POLICY: LOOSE_WT & LOOSE_QTY_WT blocked negative stock, but untagged precious metal sale succeeded with 0g in stock, driving looseStock.available_fine to -45.8g",
+    "verdict": "FAIL (Untagged metal pool allowed negative)"
+  }
+]

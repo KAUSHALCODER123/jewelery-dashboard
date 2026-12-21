@@ -14,6 +14,7 @@
  * apply to; the period lock applies regardless.
  */
 const { get } = require('./db.cjs')
+const calc = require('./calc.cjs')
 const { session } = require('./auth.cjs')
 
 const pad = (n) => String(n).padStart(2, '0')
@@ -23,7 +24,7 @@ function localToday() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 /** The date api.cjs stamps on a document saved without one. */
-const apiToday = () => new Date().toISOString().slice(0, 10)
+const apiToday = () => calc.localISODate()
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 function dmy(iso) {
@@ -106,6 +107,19 @@ function assertChange(kind, action, payload) {
       throw new Error(`Only the owner can change a ${d.noun} from an earlier day.`)
     }
     assertOpen(was)
+  }
+  if (kind === 'purchaseReturn' && f.id) {
+    const extraDates = get().prepare(
+      `SELECT DISTINCT entry_date FROM ledger_entry WHERE doc_type = 'PURRET' AND doc_id = ?`
+    ).all(f.id)
+    for (const r of extraDates) {
+      const dt = String(r.entry_date || '').slice(0, 10)
+      if (!dt || dt === was) continue
+      if (isStaff() && dt !== localToday()) {
+        throw new Error(`Only the owner can change a ${d.noun} that settled on an earlier day.`)
+      }
+      assertOpen(dt)
+    }
   }
   // The day it lands on after saving must be open too (a new document, or an
   // edit that moves one onto another date).

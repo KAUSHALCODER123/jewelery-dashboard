@@ -165,7 +165,8 @@ function items(p = {}) {
     (SELECT COUNT(*) FROM tag_stock s WHERE s.item_id=i.id AND s.status='IN_STOCK') in_stock_count,
     (SELECT COALESCE(SUM(gross_wt),0) FROM tag_stock s WHERE s.item_id=i.id AND s.status='IN_STOCK') in_stock_gross,
     (SELECT COALESCE(SUM(net_wt),0) FROM tag_stock s WHERE s.item_id=i.id AND s.status='IN_STOCK') in_stock_net,
-    (SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN gross_wt ELSE -gross_wt END),0) FROM item_stock s WHERE s.item_id=i.id) loose_wt
+    (SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN gross_wt ELSE -gross_wt END),0) FROM item_stock s WHERE s.item_id=i.id) loose_wt,
+    (SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN qty ELSE -qty END),0) FROM item_stock s WHERE s.item_id=i.id) loose_qty
     ${from}${filter} ORDER BY i.name COLLATE NOCASE,i.id LIMIT @limit OFFSET @offset`).all({ ...args, limit: pg.pageSize, offset: pg.offset })
   return { rows, ...pg }
 }
