@@ -123,6 +123,8 @@ export type LabelTag = {
   gross_wt?: number
   net_wt?: number
   purity?: number
+  huid?: string
+  size?: string
 }
 
 export type LabelOptions = {

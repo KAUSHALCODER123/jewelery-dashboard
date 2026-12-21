@@ -9,6 +9,7 @@ import {
 import { fineWeight, netWeight, num, r3 } from '../lib/calc'
 import { dmy, money, toCsv, wt } from '../lib/format'
 import { LABEL_SIZES, labelSheetHtml, type LabelSize } from '../print/barcode'
+import { customLabelHtml } from '../print/customLabel'
 import { GridSettingsButton, useGridCols, type GridCol } from '../lib/grid'
 import { ScaleButton, scaleWeightProps } from '../lib/scale'
 
@@ -1140,7 +1141,7 @@ export function PrintLabels(props: PrintLabelsProps) {
   if (settings.data.tag_print_mode === 'tspl') {
     return <DirectPrintLabels {...props} printer={settings.data.tspl_printer} />
   }
-  return <DriverPrintLabels {...props} />
+  return <DriverPrintLabels {...props} labelProfile={settings.data.label_profile || ''} />
 }
 
 function DirectPrintLabels({ tags, onClose, onPrinted, printer }: PrintLabelsProps & { printer?: string }) {
@@ -1172,9 +1173,28 @@ function DirectPrintLabels({ tags, onClose, onPrinted, printer }: PrintLabelsPro
   </Modal>
 }
 
-function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
+type SheetChoice = LabelSize | 'custom'
+const SHEET_CHOICES: { value: SheetChoice; label: string; hint: string }[] = [
+  { value: 'custom', label: 'My label (from Settings)',
+    hint: 'Your own label size, printer offsets and image — set up in Settings → Print & Pay. Works with any label printer.' },
+  ...LABEL_SIZES,
+]
+
+function DriverPrintLabels({ tags, onClose, onPrinted, labelProfile }: PrintLabelsProps & { labelProfile: string }) {
   const company = useAsync(() => window.api.company.read(), [])
-  const [size, setSize] = useState<LabelSize>('tsc-100x15')
+  // The last sheet picked on this machine; a shop that has set up its own label
+  // starts on it.
+  const [size, setSizeState] = useState<SheetChoice>(() => {
+    try {
+      const v = localStorage.getItem('label.size')
+      if (SHEET_CHOICES.some((c) => c.value === v)) return v as SheetChoice
+    } catch { /* ignore */ }
+    return labelProfile ? 'custom' : 'tsc-100x15'
+  })
+  const setSize = (v: SheetChoice) => {
+    setSizeState(v)
+    try { localStorage.setItem('label.size', v) } catch { /* ignore */ }
+  }
   const [copies, setCopies] = useState(1)
   const [skip, setSkip] = useState(0)
   // How long the printable head of the rat-tail tag is. Remembered per machine
@@ -1202,16 +1222,18 @@ function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
   })
 
   const html = useMemo(
-    () => labelSheetHtml(tags, {
+    () => size === 'custom'
+      ? customLabelHtml(tags, labelProfile, { copies, skip, shopName: company.data?.name || '' })
+      : labelSheetHtml(tags, {
       size, copies, skip, headMm, backMm, shiftMm, ...opts,
       // The shop name has no room on the small tag; it is the item and the
       // weights the counter needs to read.
       shopName: size === 'tsc-100x15' ? '' : (company.data?.name || ''),
     }),
-    [tags, size, copies, skip, headMm, backMm, shiftMm, opts, company.data]
+    [tags, size, copies, skip, headMm, backMm, shiftMm, opts, company.data, labelProfile]
   )
 
-  const sizeInfo = LABEL_SIZES.find((s) => s.value === size)
+  const sizeInfo = SHEET_CHOICES.find((s) => s.value === size)
 
   return (
     <Modal wide title={`Print Barcode Labels — ${tags.length} tag${tags.length === 1 ? '' : 's'}`}
@@ -1234,8 +1256,8 @@ function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
       <div style={{ display: 'grid', gridTemplateColumns: '250px 1fr', gap: 16, alignItems: 'start' }}>
         <div className="col" style={{ gap: 12 }}>
           <Field label="Label size" hint={sizeInfo?.hint}>
-            <Select value={size} onChange={(v) => setSize(v as LabelSize)}
-              options={LABEL_SIZES.map((s) => ({ value: s.value, label: s.label }))} />
+            <Select value={size} onChange={(v) => setSize(v as SheetChoice)}
+              options={SHEET_CHOICES.map((s) => ({ value: s.value, label: s.label }))} />
           </Field>
           <div className="row" style={{ gap: 10 }}>
             <Field label="Copies each">
@@ -1281,6 +1303,10 @@ function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
                 }} />
             </Field>
           )}
+          {size === 'custom' ? <p className="small muted" style={{ margin: 0 }}>
+            {labelProfile ? 'What prints, the image and the alignment come from Settings → Print & Pay → Barcode label setup.'
+              : 'No label is set up yet, so a plain 50 × 25 mm label is shown. Set yours up in Settings → Print & Pay → Barcode label setup.'}
+          </p> : <>
           <div className="section-title">Show on the label</div>
           {size === 'tsc-100x15' && <Check label="Company logo" checked={opts.showLogo}
             onChange={(v) => setOpts({ ...opts, showLogo: v })} />}
@@ -1292,6 +1318,7 @@ function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
             onChange={(v) => setOpts({ ...opts, showGross: v })} />
           <Check label="Net weight" checked={opts.showNet}
             onChange={(v) => setOpts({ ...opts, showNet: v })} />
+          </>}
         </div>
 
         <div>

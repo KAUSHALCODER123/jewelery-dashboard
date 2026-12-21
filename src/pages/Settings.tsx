@@ -17,6 +17,7 @@ import MobileAccess from './MobileAccess'
 import { getBackupHealth } from '../lib/backupHealth'
 import ScaleSettings from './settings/ScaleSettings'
 import PrintPaySettings from './settings/PrintPaySettings'
+import LabelSetupSettings from './settings/LabelSetupSettings'
 
 /**
  * Making Master and Wastage Master — default making charges and wastage
@@ -384,7 +385,10 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
       )}
 
       {tab === 'invoice' && <InvoiceDesign company={company.data} />}
-      {tab === 'print' && canConfigure && <PrintPaySettings companyName={form.name} />}
+      {tab === 'print' && canConfigure && <>
+        <PrintPaySettings companyName={form.name} />
+        <LabelSetupSettings companyName={form.name} />
+      </>}
 
       {tab === 'series' && (
         <div className="card">

@@ -41,6 +41,16 @@ const settings = {
     if (key === 'upi_vpa' && value !== '' && !/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(value)) {
       throw new Error('Enter a valid UPI ID, such as shop@bank')
     }
+    if (key === 'label_profile') {
+      // Read back on every label print, so it must stay small and well formed.
+      let p
+      try { p = JSON.parse(value) } catch { throw new Error('The label setup could not be read') }
+      if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('The label setup could not be read')
+      if (String(value).length > 700000) throw new Error('The label image is too large. Use a smaller picture.')
+      if (p.image && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(p.image)) {
+        throw new Error('The label image must be a PNG or JPEG picture')
+      }
+    }
     get()
       .prepare(
         `INSERT INTO settings (key, value) VALUES (?,?)

@@ -539,6 +539,16 @@ function registerIpc() {
       // and the bottom of the bill never prints. Receipts and tags declare their
       // own size or none, and keep the printer's setting.
       if (/@page\s*\{[^}]*size:\s*A4/i.test(html)) opts.pageSize = 'A4'
+      // A custom label roll names its page in millimetres. Handing the driver
+      // that exact size is what lets any make of label printer feed one row per
+      // label, rather than laying it out on whatever paper the driver defaults to.
+      const labelPage = !opts.pageSize && /<meta name="label-page" content="([\d.]+) ([\d.]+)">/.exec(html)
+      if (labelPage) {
+        const [wMm, hMm] = [Number(labelPage[1]), Number(labelPage[2])]
+        if (wMm >= 10 && wMm <= 300 && hMm >= 8 && hMm <= 400) {
+          opts.pageSize = { width: Math.round(wMm * 1000), height: Math.round(hMm * 1000) }
+        }
+      }
       const ok = await new Promise((resolve) => {
         w.webContents.print(opts, (success, reason) => {
           if (!success && reason && reason !== 'cancelled') console.error('[print]', reason)
