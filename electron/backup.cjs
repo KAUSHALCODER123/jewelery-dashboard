@@ -238,7 +238,7 @@ const CLEAR_TABLES = [
   'purchase', 'purchase_item', 'purchase_item_allocation', 'purchase_return', 'purchase_return_item',
   'urd_bill', 'refinery', 'refinery_item', 'stock_settlement',
   'tag_stock', 'loose_stock', 'item_stock', 'stock_transfer', 'stock_transfer_item',
-  'order_booking', 'order_item', 'order_urd', 'karagir_issue', 'karagir_receive',
+  'order_booking', 'order_item', 'order_urd', 'preorder_followup', 'karagir_issue', 'karagir_receive',
   'gss_account', 'gss_receipt',
   'voucher', 'ledger_entry', 'metal_entry',
   'party', 'party_metal_opening',

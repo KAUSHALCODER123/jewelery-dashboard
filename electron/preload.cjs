@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('api', {
   ]),
   audit: group('audit', ['list', 'facets']),
   followups: group('followups', ['list', 'summary', 'markDone', 'templates', 'buildMessage']),
+  preorders: group('preorders', ['list', 'read', 'save', 'setStatus', 'toInvoice', 'message', 'logFollowup']),
   approvals: group('approvals', ['request', 'decide', 'cancel', 'list']),
   holds: group('holds', ['place', 'release', 'sweep']),
   parked: group('parked', ['list', 'read', 'park', 'discard', 'finalize']),

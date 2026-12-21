@@ -17,6 +17,8 @@ const { digits, phoneE164 } = require('./phone.cjs')
 const { waBroadcast } = require('./wa-broadcast.cjs')
 const photo = require('./photos.cjs')
 const { followups } = require('./followups.cjs')
+const { createPreorders } = require('./preorders.cjs')
+const preorders = createPreorders(api)
 const { createBackupScheduler } = require('./backup-scheduler.cjs')
 const { buildTallyExport, buildGstr1, tallyConfig, tallyConnection, validateTallyMap } = require('./tax-export.cjs')
 const { openCompanies, sendToTally } = require('./tally-send.cjs')
@@ -457,7 +459,7 @@ function registerIpc() {
     }
     return fn(event, payload)
   })
-  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo, followups, taxExport, rawPrint })) {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo, followups, preorders, taxExport, rawPrint })) {
     for (const [name, fn] of Object.entries(methods)) {
       handle(`${group}:${name}`, async (_evt, payload) => {
         try {

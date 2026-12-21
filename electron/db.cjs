@@ -272,6 +272,19 @@ function migrate() {
     failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, client_key TEXT
   );`)
   addCol('wa_broadcast', 'client_key', 'TEXT')
+  // Pre-orders are order_booking rows with kind='PREORDER': the agreed period,
+  // and the gold rate (and its group) on the booking day for rate follow-ups.
+  addCol('order_booking', 'kind', "TEXT NOT NULL DEFAULT 'ORDER'")
+  addCol('order_booking', 'period_days', 'INTEGER NOT NULL DEFAULT 0')
+  addCol('order_booking', 'booking_rate', 'REAL NOT NULL DEFAULT 0')
+  addCol('order_booking', 'rate_group_id', 'INTEGER')
+  db.exec(`CREATE TABLE IF NOT EXISTS preorder_followup (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES order_booking(id) ON DELETE CASCADE,
+    stage TEXT NOT NULL, message TEXT NOT NULL, actor TEXT DEFAULT '',
+    sent_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_preorder_followup_order ON preorder_followup(order_id);`)
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS wa_broadcast_client_key ON wa_broadcast(client_key) WHERE client_key IS NOT NULL')
   const recipientSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='wa_broadcast_recipient'").get()?.sql || ''
   if (recipientSql && !recipientSql.includes('claimed_at')) {
@@ -745,6 +758,7 @@ function seed() {
     ['RECEIPT', 'VR', 'Receipt voucher'],
     ['PAYMENT', 'VP', 'Payment voucher'],
     ['ORDER', 'NO', 'New order'],
+    ['ORDER', 'PO', 'Pre-order'],
     ['GSS', 'GS', 'Gold saving account'],
     ['GSSRCT', 'GR', 'Gold saving receipt'],
     ['SETTLE', 'SO', 'Stock cash settlement'],

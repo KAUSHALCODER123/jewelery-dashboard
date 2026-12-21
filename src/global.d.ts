@@ -356,6 +356,15 @@ declare global {
         list(p?: any): Promise<any>
         facets?(): Promise<{ actors: string[]; operations: string[]; entities: string[] }>
       }
+      preorders: {
+        list(p?: { status?: string; search?: string }): Promise<any[]>
+        read(p: { id: number }): Promise<any>
+        save(p: any): Promise<{ id: number; order_no: string }>
+        setStatus(p: { id: number; status: 'BOOKED' | 'RECEIVED' | 'CANCELLED' }): Promise<any>
+        toInvoice(p: { id: number; bill_date?: string }): Promise<any>
+        message(p: { id: number; stage?: string; lang?: 'en' | 'hi' }): Promise<{ stage: 'reminder' | 'ready' | 'due' | 'rate'; text: string; phone: string }>
+        logFollowup(p: { id: number; stage: string; message: string }): Promise<{ ok: boolean }>
+      }
       followups?: {
         list(p?: { window?: 'today' | 'week'; asOf?: string }): Promise<{
           window: 'today' | 'week'

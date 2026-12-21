@@ -18,6 +18,7 @@ import SalesInvoice from './pages/SalesInvoice'
 import Purchase from './pages/Purchase'
 import Receipts from './pages/Receipts'
 import Orders from './pages/Orders'
+import PreOrders from './pages/PreOrders'
 import Refining from './pages/Refining'
 import StockReport from './pages/StockReport'
 import StockCheck from './pages/StockCheck'
@@ -67,6 +68,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
       { key: 'purchase', label: 'Purchase', icon: Icon.cart, kbd: 'F3' },
       { key: 'receipts', label: 'Receipts', icon: Icon.receipt, kbd: 'F4' },
       { key: 'orders', label: 'Orders', icon: Icon.order, kbd: 'F5' },
+      { key: 'preorders', label: 'Pre-orders', icon: Icon.bookmark },
       { key: 'refining', label: 'Refining', icon: Icon.refine, kbd: 'F9' },
       { key: 'schemes', label: 'Gold Scheme', icon: Icon.gem },
       { key: 'gold-loans', label: 'Gold Loans', icon: Icon.balance },
@@ -129,6 +131,7 @@ const TITLES: Record<string, { title: string; sub?: string }> = {
   purchase: { title: 'Purchase Invoice' },
   receipts: { title: 'Receipts & Payments' },
   orders: { title: 'Order Booking', sub: 'Karagir orders' },
+  preorders: { title: 'Pre-orders', sub: 'Advance booking, demo bill, WhatsApp follow-ups, bill on pick-up' },
   refining: { title: 'Refining', sub: 'Metal sent out and received back' },
   schemes: { title: 'Gold Saving Scheme', sub: 'Monthly savings plans' },
   'gold-loans': { title: 'Gold Loans', sub: 'Pledge gold, disburse funds, track interest and repayments' },
@@ -366,6 +369,7 @@ function Page({ route, go, role, edition, perms }: { route: Route; go: (n: strin
     case 'purchase': return <Purchase go={go} />
     case 'receipts': return <Receipts partyId={route.params?.partyId} voucherKind={route.params?.kind} />
     case 'orders': return <Orders go={go} />
+    case 'preorders': return <PreOrders go={go} />
     case 'refining': return <Refining />
     case 'schemes': return <Schemes />
     case 'gold-loans': return <GoldLoans />
