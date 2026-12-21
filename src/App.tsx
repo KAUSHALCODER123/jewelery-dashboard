@@ -3,47 +3,57 @@ import { useListNavigation } from './lib/listNavigation'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon, Logo } from './lib/icons'
 import { ScaleProvider } from './lib/scale'
-import { useAsync } from './lib/ui'
+import { Loading, useAsync } from './lib/ui'
 import { dmy, todayISO } from './lib/format'
-
-import Dashboard from './pages/Dashboard'
-import Items from './pages/Items'
-import TagStock from './pages/TagStock'
-import Parties from './pages/Parties'
-import SalesList from './pages/SalesList'
-import Returns from './pages/Returns'
-import OldGold from './pages/OldGold'
-import OldGoldReport from './pages/OldGoldReport'
-import SalesInvoice from './pages/SalesInvoice'
-import Purchase from './pages/Purchase'
-import Receipts from './pages/Receipts'
-import Orders from './pages/Orders'
-import Refining from './pages/Refining'
-import StockReport from './pages/StockReport'
-import StockCheck from './pages/StockCheck'
-import DayBook from './pages/DayBook'
-import DailyClosing from './pages/DailyClosing'
-import Ledger from './pages/Ledger'
-import Outstanding from './pages/Outstanding'
-import AccountBooks from './pages/AccountBooks'
-import Registers from './pages/Registers'
-import GstReports from './pages/GstReports'
-import MisReports from './pages/MisReports'
-import Branches from './pages/Branches'
-import Changeover from './pages/Changeover'
-import Settings from './pages/Settings'
-import SendOffer from './pages/SendOffer'
 import Login from './pages/Login'
-import Schemes from './pages/Schemes'
-import Repairs from './pages/Repairs'
-import ReservationsMemos from './pages/ReservationsMemos'
-import Hallmarking from './pages/Hallmarking'
-import CustomerSummary from './pages/CustomerSummary'
-import Catalogue from './pages/Catalogue'
-import GoldLoans from './pages/GoldLoans'
-import StaffPayroll from './pages/StaffPayroll'
-import FollowUps from './pages/FollowUps'
-import ActivityLog from './pages/ActivityLog'
+
+/** Each screen is its own file, fetched the first time it is needed. */
+const pages: (() => Promise<unknown>)[] = []
+function page<T extends React.ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  pages.push(load)
+  return React.lazy(load)
+}
+const Dashboard = page(() => import('./pages/Dashboard'))
+const Items = page(() => import('./pages/Items'))
+const TagStock = page(() => import('./pages/TagStock'))
+const Parties = page(() => import('./pages/Parties'))
+const SalesList = page(() => import('./pages/SalesList'))
+const Returns = page(() => import('./pages/Returns'))
+const OldGold = page(() => import('./pages/OldGold'))
+const OldGoldReport = page(() => import('./pages/OldGoldReport'))
+const SalesInvoice = page(() => import('./pages/SalesInvoice'))
+const Purchase = page(() => import('./pages/Purchase'))
+const Receipts = page(() => import('./pages/Receipts'))
+const Orders = page(() => import('./pages/Orders'))
+const PreOrders = page(() => import('./pages/PreOrders'))
+const Refining = page(() => import('./pages/Refining'))
+const StockReport = page(() => import('./pages/StockReport'))
+const StockCheck = page(() => import('./pages/StockCheck'))
+const DayBook = page(() => import('./pages/DayBook'))
+const DailyClosing = page(() => import('./pages/DailyClosing'))
+const Ledger = page(() => import('./pages/Ledger'))
+const Outstanding = page(() => import('./pages/Outstanding'))
+const AccountBooks = page(() => import('./pages/AccountBooks'))
+const Registers = page(() => import('./pages/Registers'))
+const GstReports = page(() => import('./pages/GstReports'))
+const MisReports = page(() => import('./pages/MisReports'))
+const Branches = page(() => import('./pages/Branches'))
+const Changeover = page(() => import('./pages/Changeover'))
+const Settings = page(() => import('./pages/Settings'))
+const SendOffer = page(() => import('./pages/SendOffer'))
+const Schemes = page(() => import('./pages/Schemes'))
+const Repairs = page(() => import('./pages/Repairs'))
+const ReservationsMemos = page(() => import('./pages/ReservationsMemos'))
+const SellerGoods = page(() => import('./pages/SellerGoods'))
+const Hallmarking = page(() => import('./pages/Hallmarking'))
+const CustomerSummary = page(() => import('./pages/CustomerSummary'))
+const Catalogue = page(() => import('./pages/Catalogue'))
+const GoldLoans = page(() => import('./pages/GoldLoans'))
+const StaffPayroll = page(() => import('./pages/StaffPayroll'))
+const FollowUps = page(() => import('./pages/FollowUps'))
+const ActivityLog = page(() => import('./pages/ActivityLog'))
+const CounterPrinting = React.lazy(() => import('./cloud/CounterPrinting'))
+
 
 export type Route = { name: string; params?: any }
 
@@ -66,6 +76,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
       { key: 'purchase', label: 'Purchase', icon: Icon.cart, kbd: 'F3' },
       { key: 'receipts', label: 'Receipts', icon: Icon.receipt, kbd: 'F4' },
       { key: 'orders', label: 'Orders', icon: Icon.order, kbd: 'F5' },
+      { key: 'preorders', label: 'Pre-orders', icon: Icon.bookmark },
       { key: 'refining', label: 'Refining', icon: Icon.refine, kbd: 'F9' },
       { key: 'schemes', label: 'Gold Scheme', icon: Icon.gem },
       { key: 'gold-loans', label: 'Gold Loans', icon: Icon.balance },
@@ -76,6 +87,7 @@ const NAV: { group: string; items: { key: string; label: string; icon: any; kbd?
     items: [
       { key: 'stock', label: 'Stock Report', icon: Icon.stock },
       { key: 'stockcheck', label: 'Stock Verification', icon: Icon.check },
+      { key: 'seller-goods', label: "Sellers' Goods", icon: Icon.order },
       { key: 'reservations', label: 'Reservations / Memos', icon: Icon.bookmark },
       { key: 'repairs', label: 'Repairs', icon: Icon.wrench },
       { key: 'hallmarking', label: 'Hallmarking', icon: Icon.stamp },
@@ -127,6 +139,7 @@ const TITLES: Record<string, { title: string; sub?: string }> = {
   purchase: { title: 'Purchase Invoice' },
   receipts: { title: 'Receipts & Payments' },
   orders: { title: 'Order Booking', sub: 'Karagir orders' },
+  preorders: { title: 'Pre-orders', sub: 'Advance booking, demo bill, WhatsApp follow-ups, bill on pick-up' },
   refining: { title: 'Refining', sub: 'Metal sent out and received back' },
   schemes: { title: 'Gold Saving Scheme', sub: 'Monthly savings plans' },
   'gold-loans': { title: 'Gold Loans', sub: 'Pledge gold, disburse funds, track interest and repayments' },
@@ -150,6 +163,7 @@ const TITLES: Record<string, { title: string; sub?: string }> = {
   mis: { title: 'MIS & Scheme Reports', sub: 'Non-moving · quiet customers · top sellers · purity profit · gold scheme' },
   activity: { title: 'Activity History', sub: 'Read-only audit log of edits, deletes, overrides and logins' },
   repairs: { title: 'Repairs', sub: 'Customer articles — intake, assess, assign, deliver' },
+  'seller-goods': { title: "Sellers' Goods", sub: 'Pieces other jewellers take to sell — what is with them, sold, returned and due' },
   reservations: { title: 'Reservations & Memos', sub: 'Customer holds, approval stock, supplier memo' },
   hallmarking: { title: 'Hallmarking', sub: 'Batch dispatch, receive, HUID, compliance' },
   catalogue: { title: 'Catalogue', sub: 'Categories, aliases, merge, import' },
@@ -165,7 +179,7 @@ export default function App() {
   useEffect(() => { window.api.app.edition().then(i => setEdition(i.edition)).catch(() => {}) }, [user])
   const [perms, setPerms] = useState<any>({})
   const [route, setRoute] = useState<Route>({ name: 'dashboard' })
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1100)
   const [paletteOpen, setPaletteOpen] = useState(false)
   // Read the theme from localStorage, not the database — the login screen renders
   // before anyone is signed in, and every database channel requires a session.
@@ -185,6 +199,16 @@ export default function App() {
   useEffect(() => {
     if (!user) { setPerms({}); return }
     window.api.auth.permissions().then(setPerms).catch(() => setPerms({}))
+  }, [user])
+
+  // Once signed in, fetch the other screens while the shop is reading this one,
+  // so opening any of them is instant.
+  useEffect(() => {
+    if (!user) return
+    const timer = window.setTimeout(async () => {
+      for (const load of pages) await load().catch(() => {})
+    }, 1500)
+    return () => window.clearTimeout(timer)
   }, [user])
 
   const { data: company } = useAsync(
@@ -325,6 +349,7 @@ export default function App() {
             >
               {theme === 'light' ? <Icon.moon /> : <Icon.sun />}
             </button>
+            {window.api.cloud && <React.Suspense fallback={null}><CounterPrinting /></React.Suspense>}
             <UserMenu user={user} onSignOut={async () => {
               await window.api.auth.logout()
               setUser(null)
@@ -334,7 +359,7 @@ export default function App() {
 
         <main className="content">
           <div className="page-enter" key={route.name + JSON.stringify(route.params ?? {})}>
-            <Page route={route} go={go} role={user.role} edition={edition} perms={perms} />
+            <React.Suspense fallback={<Loading rows={6} />}><Page route={route} go={go} role={user.role} edition={edition} perms={perms} /></React.Suspense>
           </div>
         </main>
       </div>
@@ -359,10 +384,11 @@ function Page({ route, go, role, edition, perms }: { route: Route; go: (n: strin
     case 'returns': return <Returns saleId={route.params?.saleId} />
     case 'oldgold': return <OldGold billId={route.params?.id} go={go} />
     case 'oldgold.report': return <OldGoldReport go={go} />
-    case 'sales.new': return <SalesInvoice go={go} saleId={route.params?.id} partyId={route.params?.partyId} openParked={!!route.params?.parked} />
+    case 'sales.new': return <SalesInvoice go={go} saleId={route.params?.id} partyId={route.params?.partyId} tags={route.params?.tags} openParked={!!route.params?.parked} />
     case 'purchase': return <Purchase go={go} />
     case 'receipts': return <Receipts partyId={route.params?.partyId} voucherKind={route.params?.kind} />
     case 'orders': return <Orders go={go} />
+    case 'preorders': return <PreOrders go={go} />
     case 'refining': return <Refining />
     case 'schemes': return <Schemes />
     case 'gold-loans': return <GoldLoans />
@@ -383,6 +409,7 @@ function Page({ route, go, role, edition, perms }: { route: Route; go: (n: strin
     case 'settings': return <Settings tab={route.params?.tab} role={role} edition={edition} />
     case 'send-offer': return edition === 'pro' && ['owner', 'manager'].includes(role) ? <SendOffer role={role} /> : <div>Not found</div>
     case 'repairs': return <Repairs go={go} />
+    case 'seller-goods': return <SellerGoods go={go} />
     case 'reservations': return <ReservationsMemos />
     case 'hallmarking': return <Hallmarking />
     case 'catalogue': return <Catalogue />

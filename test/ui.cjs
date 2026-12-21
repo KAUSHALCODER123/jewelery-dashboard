@@ -32,7 +32,8 @@ app.whenReady().then(async () => {
   const photo = require('../electron/photos.cjs')
   const thumbnailRequests = []
   const { waBroadcast } = require('../electron/wa-broadcast.cjs')
-  for (const [g, ms] of Object.entries({ ...api, auth, dashboard, followups, photo, waBroadcast }))
+  const preorders = require('../electron/preorders.cjs').createPreorders(api)
+  for (const [g, ms] of Object.entries({ ...api, auth, dashboard, followups, preorders, photo, waBroadcast }))
     for (const [n, fn] of Object.entries(ms))
       ipcMain.handle(`${g}:${n}`, async (_e, p) => {
         if (g === 'photo') thumbnailRequests.push({ method: n, payload: p })

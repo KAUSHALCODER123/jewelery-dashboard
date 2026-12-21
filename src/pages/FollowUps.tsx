@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { Icon } from '../lib/icons'
 import { dmy, money } from '../lib/format'
 import { Empty, Field, Input, Loading, Modal, Segmented, useAction, useAsync, useToast } from '../lib/ui'
+import { Rows } from '../lib/rows'
 
 type FollowUpKind = 'payment_due' | 'birthday' | 'anniversary' | 'scheme' | 'order' | 'repair' | 'memo'
 
@@ -221,7 +222,7 @@ export default function FollowUps({ go, role }: { go?: (n: string, p?: any) => v
                       </tr>
                     </thead>
                     <tbody>
-                      {grp.rows.map((r) => (
+                      <Rows of={grp.rows}>{(r) => (
                         <tr key={`${r.kind}-${r.ref_id}-${r.period_key}`}>
                           <td className="strong">
                             {r.party_id && go ? (
@@ -272,7 +273,7 @@ export default function FollowUps({ go, role }: { go?: (n: string, p?: any) => v
                             </button>
                           </td>
                         </tr>
-                      ))}
+                      )}</Rows>
                     </tbody>
                   </table>
                 </div>

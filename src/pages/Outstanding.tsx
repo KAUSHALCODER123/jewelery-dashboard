@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { ReportActions } from '../lib/grid'
 import { Loading, Segmented, Select, useAsync } from '../lib/ui'
 import { money, wt } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 const METALS = ['Gold', 'Silver', 'Platinum']
 
@@ -98,7 +99,7 @@ function OutTable({ title, rows, total, fmt, go, action }: {
             {rows.length === 0 && (
               <tr><td colSpan={go ? 4 : 3} className="muted" style={{ textAlign: 'center', padding: 16 }}>Nothing outstanding</td></tr>
             )}
-            {rows.map((r) => (
+            <Rows of={rows}>{(r) => (
               <tr key={r.id}>
                 <td>
                   {r.name}
@@ -120,7 +121,7 @@ function OutTable({ title, rows, total, fmt, go, action }: {
                   </td>
                 )}
               </tr>
-            ))}
+            )}</Rows>
           </tbody>
           {rows.length > 0 && (
             <tfoot>

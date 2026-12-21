@@ -69,7 +69,7 @@ app.whenReady().then(async () => {
   })
   const custId = api.party.save({ party_type: 'CUSTOMER', name: 'Meera Shah', mobile: '9000000001',
     state: 'Maharashtra', opening_balance: 500, opening_dr_cr: 'Dr', metals: [] })
-  const today = new Date().toISOString().slice(0, 10)
+  const today = require('../electron/calc.cjs').localISODate()
   api.tagStock.saveBatch({ itemId, rows: [
     { gross_wt: 10, stone_wt: 0, net_wt: 10, purity: 91.6, mkg_per_gm: 300, purchase_rate: 5000, entry_date: today },
     { gross_wt: 5, stone_wt: 0, net_wt: 5, purity: 91.6, mkg_per_gm: 300, purchase_rate: 5000, entry_date: today },

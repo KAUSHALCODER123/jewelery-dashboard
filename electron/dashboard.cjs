@@ -63,9 +63,10 @@ function summary(options = {}) {
     LEFT JOIN sale s ON s.id=u.sale_id LEFT JOIN urd_bill b ON b.id=u.urd_bill_id WHERE COALESCE(s.bill_date,b.bill_date)=?`, date)
   const rates = ratesFor(db, date), rows = new Map()
   const row = metal => { metal ||= 'Unknown'; if (!rows.has(metal)) rows.set(metal, { metal, pieces:0, grossWt:0, fineWt:0, heldPieces:0, heldFineWt:0, looseFineWt:0, countedFineWt:0, costValue:0 }); return rows.get(metal) }
-  for (const t of db.prepare(`SELECT COALESCE(ty.name,'Unknown') metal, ts.*
+  for (const t of db.prepare(`SELECT COALESCE(ty.name,'Unknown') metal, ts.gross_wt, ts.final_wt, ts.purchase_rate,
+      ts.id IN (SELECT tag_id FROM stock_hold WHERE state='ACTIVE') AS held
     FROM tag_stock ts JOIN item i ON i.id=ts.item_id LEFT JOIN item_type ty ON ty.id=i.item_type_id WHERE ts.status='IN_STOCK'`).all()) {
-    const a=row(t.metal); if (!require('./availability.cjs').availability(db,t).saleable) { a.heldPieces++; a.heldFineWt+=t.final_wt } else { a.pieces++; a.grossWt+=t.gross_wt; a.fineWt+=t.final_wt; a.costValue+=t.final_wt*t.purchase_rate }
+    const a=row(t.metal); if (t.held) { a.heldPieces++; a.heldFineWt+=t.final_wt } else { a.pieces++; a.grossWt+=t.gross_wt; a.fineWt+=t.final_wt; a.costValue+=t.final_wt*t.purchase_rate }
   }
   for (const l of db.prepare("SELECT metal, SUM(CASE direction WHEN 'IN' THEN fine_wt ELSE -fine_wt END) fine FROM loose_stock WHERE is_tagged=0 GROUP BY metal").all()) row(l.metal).looseFineWt += l.fine || 0
   // Counted metal has item identities and no physical tag. Use document lines,

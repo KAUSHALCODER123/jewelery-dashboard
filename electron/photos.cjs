@@ -1,5 +1,6 @@
 const fs = require('node:fs')
-const { nativeImage, dialog } = require('electron')
+const { dialog } = require('electron')
+const { encodePhoto } = require('./photo-encode.cjs')
 const { get, PHOTO_OWNER_TABLES } = require('./db.cjs')
 const { session } = require('./auth.cjs')
 const MAX = 15 * 1024 * 1024
@@ -20,10 +21,6 @@ function validSignature(b) {
     (b.length > 8 && b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) ||
     (b.length > 12 && b.toString('ascii',0,4) === 'RIFF' && b.toString('ascii',8,12) === 'WEBP')
 }
-function scaled(img, max) {
-  const { width, height } = img.getSize(), scale = Math.min(1, max / Math.max(width, height))
-  return scale < 1 ? img.resize({width:Math.max(1, Math.round(width*scale)), height:Math.max(1, Math.round(height*scale)), quality:'best'}) : img
-}
 async function add(p) {
   owner(p)
   let buffer
@@ -35,15 +32,13 @@ async function add(p) {
     buffer = fs.readFileSync(picked.filePaths[0]); if (buffer.length > MAX) throw new Error('Photo is too large (maximum 15 MB)')
   } else throw new Error('Choose a photo source')
   if (!validSignature(buffer)) throw new Error('Choose a valid image')
-  const image = nativeImage.createFromBuffer(buffer)
-  if (image.isEmpty()) throw new Error('Could not read this image')
-  const full = scaled(image,1280), thumb = scaled(full,240), {width,height} = full.getSize()
+  const { full, thumb, width, height } = await encodePhoto(buffer)
   const db = get()
   const table = PHOTO_OWNER_TABLES[p.ownerType]
   return db.transaction(() => {
     if (!db.prepare(`SELECT 1 FROM ${table} WHERE id=?`).get(p.ownerId)) throw new Error('Choose a saved record first')
     if (db.prepare('SELECT COUNT(*) n FROM photo WHERE owner_type=? AND owner_id=?').get(p.ownerType,p.ownerId).n >= 6) throw new Error('A record can have at most 6 photos')
-    return Number(db.prepare('INSERT INTO photo(owner_type,owner_id,mime,width,height,bytes,thumb,actor) VALUES (?,?,?,?,?,?,?,?)').run(p.ownerType,p.ownerId,'image/jpeg',width,height,full.toJPEG(80),thumb.toJPEG(80),session.get()?.username || '').lastInsertRowid)
+    return Number(db.prepare('INSERT INTO photo(owner_type,owner_id,mime,width,height,bytes,thumb,actor) VALUES (?,?,?,?,?,?,?,?)').run(p.ownerType,p.ownerId,'image/jpeg',width,height,full,thumb,session.get()?.username || '').lastInsertRowid)
   })()
 }
 const withThumbUrl = row => ({ ...row, thumb: `data:image/jpeg;base64,${row.thumb.toString('base64')}` })

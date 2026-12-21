@@ -255,7 +255,8 @@ app.whenReady().then(async () => {
     head('7. Re-opening the tab shows what was saved')
     await js(`[...document.querySelectorAll('.tab')].find(b => /Shop Details|Company/i.test(b.textContent)).click()`)
     await new Promise((r) => setTimeout(r, 300))
-    await js(`[...document.querySelectorAll('.tab')].find(b => /Invoice Design/i.test(b.textContent)).click()`)    await new Promise((r) => setTimeout(r, 700))
+    await js(`[...document.querySelectorAll('.tab')].find(b => /Invoice Design/i.test(b.textContent)).click()`)
+    await new Promise((r) => setTimeout(r, 700))
     const reopened = await js(`(() => {
       const rows = [...document.querySelectorAll('.data tbody tr')]
       return {

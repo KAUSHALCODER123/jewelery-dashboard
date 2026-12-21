@@ -98,7 +98,10 @@ app.whenReady().then(() => {
     const all = api.tagStock.list({ status: 'IN_STOCK' })
     check('both start unprinted', api.tagStock.list({ printed: 'NO' }).length, all.length)
     check('and none are printed', api.tagStock.list({ printed: 'YES' }).length, 0)
-    api.tagStock.markPrinted({ ids: [all[0].id], copies: 2 })
+    const mark = api.tagStock.markPrinted({ ids: [all[0].id], copies: 2 })
+    const clock = require('../electron/db.cjs').get().prepare("SELECT datetime('now','localtime') t").get().t
+    check("printed time is the shop's own clock",
+      Math.abs(new Date(mark.at.replace(' ', 'T')) - new Date(clock.replace(' ', 'T'))) < 60000, true)
     check('one is printed now', api.tagStock.list({ printed: 'YES' }).length, 1)
     check('and drops out of the unprinted list',
       api.tagStock.list({ printed: 'NO' }).some((t) => t.id === all[0].id), false)

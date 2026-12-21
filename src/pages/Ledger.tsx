@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Icon } from '../lib/icons'
 import { Autocomplete, Empty, Input, Loading, Segmented, useAsync } from '../lib/ui'
 import { dmy, money, toCsv, todayISO, wt } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 export default function Ledger({ partyId, go }: { partyId?: number; go?: (n: string, p?: any) => void }) {
   const [pid, setPid] = useState<number | null>(partyId ?? null)
@@ -178,7 +179,7 @@ export default function Ledger({ partyId, go }: { partyId?: number; go?: (n: str
                     <td className="r num strong">{amtDrCr(d.opening.amount)}</td>
                     <td className="r num strong">{wtDrCr(d.opening.weight)}</td>
                   </tr>
-                  {d.rows.map((r: any, i: number) => (
+                  <Rows of={d.rows}>{(r: any, i: number) => (
                     <tr key={i}>
                       <td>{dmy(r.entry_date)}</td>
                       <td className="mono small">{r.doc_no}</td>
@@ -190,7 +191,7 @@ export default function Ledger({ partyId, go }: { partyId?: number; go?: (n: str
                       <td className="r num">{amtDrCr(r.bal_amt)}</td>
                       <td className="r num">{wtDrCr(r.bal_wt)}</td>
                     </tr>
-                  ))}
+                  )}</Rows>
                   {!d.rows.length && (
                     <tr><td colSpan={9} className="muted" style={{ padding: 18, textAlign: 'center' }}>
                       Nothing in this date range.
@@ -230,14 +231,14 @@ export default function Ledger({ partyId, go }: { partyId?: number; go?: (n: str
                 <table>
                   <caption>{isMetal ? 'Dr — Metal we gave them' : 'Dr — What they owe'}</caption>
                   <tbody>
-                    {d.debits.map((r: any, i: number) => (
+                    <Rows of={d.debits}>{(r: any, i: number) => (
                       <tr key={i}>
                         <td style={{ width: 92 }}>{dmy(r.entry_date)}</td>
                         <td>{r.particulars}</td>
                         <td className="mono small" style={{ width: 70 }}>{r.doc_no || ''}</td>
                         <td className="r num" style={{ width: 100 }}>{val(r)}</td>
                       </tr>
-                    ))}
+                    )}</Rows>
                     {d.credits.length > d.debits.length &&
                       Array.from({ length: d.credits.length - d.debits.length }, (_, i) => (
                         <tr key={`f${i}`}><td colSpan={4}>&nbsp;</td></tr>
@@ -252,14 +253,14 @@ export default function Ledger({ partyId, go }: { partyId?: number; go?: (n: str
                 <table>
                   <caption>{isMetal ? 'Cr — Metal they gave us' : 'Cr — What they paid'}</caption>
                   <tbody>
-                    {d.credits.map((r: any, i: number) => (
+                    <Rows of={d.credits}>{(r: any, i: number) => (
                       <tr key={i}>
                         <td style={{ width: 92 }}>{dmy(r.entry_date)}</td>
                         <td>{r.particulars}</td>
                         <td className="mono small" style={{ width: 70 }}>{r.doc_no || ''}</td>
                         <td className="r num" style={{ width: 100 }}>{val(r)}</td>
                       </tr>
-                    ))}
+                    )}</Rows>
                     {d.closingSide === 'Dr' && Math.abs(d.closing) > 0.005 && (
                       <tr><td colSpan={2} className="strong">By Balance c/d</td><td></td>
                         <td className="r num strong">{total(d.closing)}</td></tr>

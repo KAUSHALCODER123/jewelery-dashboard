@@ -4,6 +4,7 @@
 // lookup distinct from substring search, audited metal derivation, selective
 // facets. Totals always cover ALL matching rows, never just the visible page.
 const { get } = require('./db.cjs')
+const { toTag } = require('./rfid.cjs')
 const GROUP = `CASE WHEN g.id IS NULL OR ABS(g.purity-ts.purity)<0.05 THEN g.name ELSE COALESCE(
  (SELECT g2.name FROM item_group g2 WHERE g2.item_type_id=g.item_type_id
  AND ABS(g2.purity-ts.purity)<0.05 AND g2.name NOT LIKE 'Old %' ORDER BY g2.id LIMIT 1),g.name) END`
@@ -81,6 +82,9 @@ function where(p) {
   if (p.huid === 'MISSING') c.push("TRIM(COALESCE(ts.huid,''))=''")
   else if (p.huid === 'PRESENT') c.push("TRIM(COALESCE(ts.huid,''))<>''")
   else if (p.huid !== undefined && p.huid !== '' && p.huid !== null) bad('Unknown HUID filter')
+  if (p.rfid === 'MISSING') c.push("ts.rfid=''")
+  else if (p.rfid === 'PRESENT') c.push("ts.rfid<>''")
+  else if (p.rfid !== undefined && p.rfid !== '' && p.rfid !== null) bad('Unknown RFID filter')
   if (p.printed === 'NO') c.push("COALESCE(ts.label_printed_at,'')=''")
   else if (p.printed === 'YES') c.push("COALESCE(ts.label_printed_at,'')<>''")
   else if (p.printed !== undefined && p.printed !== '' && p.printed !== null) bad('Unknown printed filter')
@@ -132,7 +136,7 @@ function stock(p = {}) {
 // Exact identifier lookup, distinct from broad substring search (T01).
 function exactLookup({ tag, huid }) {
   const db = get()
-  const t = String(tag || '').trim()
+  const t = toTag(db, tag)
   const h = String(huid || '').trim()
   if (!t && !h) bad('Provide a tag or HUID for exact lookup')
   const rows = db.prepare(`SELECT ts.*, i.name item_name, t.name metal ${FROM}

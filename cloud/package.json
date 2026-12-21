@@ -1,0 +1,15 @@
+{
+  "name": "parivar-cloud",
+  "private": true,
+  "description": "Parivar Jewellery ERP, hosted: many shops, one server",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.cjs",
+    "admin": "node admin.cjs",
+    "test": "node --test \"test/*.test.cjs\""
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.4.1",
+    "sharp": "^0.34.0"
+  }
+}

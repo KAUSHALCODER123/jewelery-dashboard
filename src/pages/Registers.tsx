@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { ReportActions } from '../lib/grid'
 import { Input, Loading, Segmented, Select, useAsync } from '../lib/ui'
 import { dmy, money, todayISO } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 /** April–March financial year a date falls in. */
 function fyStart(iso: string) {
@@ -96,7 +97,7 @@ function CashBook({ account, from, to }: { account: string; from: string; to: st
           <tbody>
             <tr className="muted"><td></td><td>Opening Balance</td><td></td><td></td><td></td>
               <td className="r num">{drcr(d.opening)}</td></tr>
-            {d.rows.map((r: any, i: number) => (
+            <Rows of={d.rows}>{(r: any, i: number) => (
               <tr key={i}>
                 <td>{dmy(r.entry_date)}</td>
                 <td>{r.particulars}</td>
@@ -105,7 +106,7 @@ function CashBook({ account, from, to }: { account: string; from: string; to: st
                 <td className="r num">{r.credit ? money(r.credit) : ''}</td>
                 <td className="r num">{drcr(r.balance)}</td>
               </tr>
-            ))}
+            )}</Rows>
             {d.rows.length === 0 && (
               <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 16 }}>No movements in this period</td></tr>
             )}
@@ -156,7 +157,7 @@ function Journal({ from, to }: { from: string; to: string }) {
               <th className="r">Debit</th><th className="r">Credit</th></tr>
           </thead>
           <tbody>
-            {d.rows.map((r: any, i: number) => (
+            <Rows of={d.rows}>{(r: any, i: number) => (
               <tr key={i}>
                 <td>{dmy(r.entry_date)}</td>
                 <td>{r.head}</td>
@@ -165,7 +166,7 @@ function Journal({ from, to }: { from: string; to: string }) {
                 <td className="r num">{r.debit ? money(r.debit) : ''}</td>
                 <td className="r num">{r.credit ? money(r.credit) : ''}</td>
               </tr>
-            ))}
+            )}</Rows>
             {d.rows.length === 0 && (
               <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 16 }}>No postings in this period</td></tr>
             )}
@@ -216,7 +217,7 @@ function Register({ book, from, to }: { book: string; from: string; to: string }
               <th className="r">TCS</th><th className="r">Total</th></tr>
           </thead>
           <tbody>
-            {d.rows.map((r: any, i: number) => (
+            <Rows of={d.rows}>{(r: any, i: number) => (
               <tr key={i}>
                 <td>{dmy(r.date)}</td>
                 <td className="mono">{r.doc_no}</td>
@@ -227,7 +228,7 @@ function Register({ book, from, to }: { book: string; from: string; to: string }
                 <td className="r num">{r.tcs_amount ? money(r.tcs_amount) : ''}</td>
                 <td className="r num strong">{money(r.total)}</td>
               </tr>
-            ))}
+            )}</Rows>
             {d.rows.length === 0 && (
               <tr><td colSpan={8} className="muted" style={{ textAlign: 'center', padding: 16 }}>No documents in this period</td></tr>
             )}

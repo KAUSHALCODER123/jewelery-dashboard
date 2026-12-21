@@ -135,7 +135,8 @@ app.whenReady().then(async () => {
   const { followups } = require('../electron/followups.cjs')
   const photo = require('../electron/photos.cjs')
   const { waBroadcast } = require('../electron/wa-broadcast.cjs')
-  for (const [g, ms] of Object.entries({ ...api, auth, gdrive, dashboard, followups, photo, waBroadcast }))
+  const preorders = require('../electron/preorders.cjs').createPreorders(api)
+  for (const [g, ms] of Object.entries({ ...api, auth, gdrive, dashboard, followups, preorders, photo, waBroadcast }))
     for (const [n, fn] of Object.entries(ms))
       ipcMain.handle(`${g}:${n}`, async (_e, p) => {
         try { return { ok: true, data: await fn(p ?? {}) } }

@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { Empty, Input, Loading, Segmented, useAsync, useDebounced } from '../lib/ui'
 import { ReportActions } from '../lib/grid'
 import { dmy, money, monthStartISO, todayISO, wt } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 /** 1 April of whichever financial year the given date falls in. */
 function fyStart(iso: string) {
@@ -142,7 +143,7 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
                       </tr>
                     </thead>
                     <tbody>
-                      {rows.map((r) => (
+                      <Rows of={rows}>{(r) => (
                         <tr key={r.id} className="clickable" onClick={() => open(r)}>
                           <td>{dmy(r.date)}</td>
                           <td className="mono strong">{r.doc_no}</td>
@@ -156,7 +157,7 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
                           <td className="r num">{money(r.rate)}</td>
                           <td className="r num strong">₹{money(r.amount)}</td>
                         </tr>
-                      ))}
+                      )}</Rows>
                     </tbody>
                     <tfoot>
                       <tr>
@@ -185,7 +186,7 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
                       <th className="r">Net Wt</th><th className="r">Avg Rate/g</th><th className="r">Amount</th></tr>
                   </thead>
                   <tbody>
-                    {byMonth.map((m: any) => (
+                    <Rows of={byMonth}>{(m: any) => (
                       <tr key={m.month}>
                         <td className="strong">{m.month}</td>
                         <td className="r num">{m.bills}</td>
@@ -194,7 +195,7 @@ export default function OldGoldReport({ go }: { go: (n: string, p?: any) => void
                         <td className="r num">{money(m.avg_rate)}</td>
                         <td className="r num strong">₹{money(m.amount)}</td>
                       </tr>
-                    ))}
+                    )}</Rows>
                   </tbody>
                 </table>
               </div>

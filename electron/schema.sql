@@ -155,6 +155,9 @@ CREATE TABLE IF NOT EXISTS tag_stock (
   -- profit; never shown to the customer. 0 = not recorded.
   purchase_rate     REAL NOT NULL DEFAULT 0,
   huid              TEXT DEFAULT '',
+  -- Number of the RFID chip on the piece, empty when it has none. A chip is on
+  -- one piece at most; idx_stock_rfid holds that.
+  rfid              TEXT NOT NULL DEFAULT '',
   gst_pct           REAL NOT NULL DEFAULT 3,
   qty               REAL NOT NULL DEFAULT 0,
   location          TEXT DEFAULT 'Shop',
@@ -174,7 +177,6 @@ CREATE TABLE IF NOT EXISTS tag_stock (
   created_at        TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_tag_status ON tag_stock(status);
-CREATE INDEX IF NOT EXISTS idx_tag_item   ON tag_stock(item_id);
 
 -- Loose (untagged) metal stock, by item group. Moved by purchase / refining / URD.
 CREATE TABLE IF NOT EXISTS loose_stock (
@@ -799,8 +801,9 @@ CREATE TABLE IF NOT EXISTS ledger_entry (
   debit       REAL NOT NULL DEFAULT 0,
   credit      REAL NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_ledger_party ON ledger_entry(party_id, entry_date);
-CREATE INDEX IF NOT EXISTS idx_ledger_acct  ON ledger_entry(account_id, entry_date);
+-- Balances add up straight from these two, without visiting the rows.
+CREATE INDEX IF NOT EXISTS idx_ledger_party_sum ON ledger_entry(party_id, entry_date, debit, credit);
+CREATE INDEX IF NOT EXISTS idx_ledger_acct_sum  ON ledger_entry(account_id, entry_date, debit, credit);
 CREATE INDEX IF NOT EXISTS idx_ledger_date  ON ledger_entry(entry_date);
 
 -- ─────────────────────────── Gold loans ───────────────────────────
@@ -1227,6 +1230,28 @@ CREATE TABLE IF NOT EXISTS memo_doc (
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+-- Sellers' Goods: pieces another jeweller takes to sell from their own shop.
+-- Weights are copied: they are what the seller signed for.
+CREATE TABLE IF NOT EXISTS seller_issue (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  party_id INTEGER NOT NULL REFERENCES party(id),
+  issue_date TEXT NOT NULL, due_date TEXT, remarks TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_seller_issue_party ON seller_issue(party_id);
+CREATE TABLE IF NOT EXISTS seller_issue_item (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  issue_id INTEGER NOT NULL REFERENCES seller_issue(id) ON DELETE CASCADE,
+  tag_id INTEGER NOT NULL REFERENCES tag_stock(id),
+  gross_wt REAL NOT NULL DEFAULT 0, net_wt REAL NOT NULL DEFAULT 0,
+  purity REAL NOT NULL DEFAULT 0, fine_wt REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'OUT' CHECK (status IN ('OUT','RETURNED','SOLD')),
+  sale_id INTEGER REFERENCES sale(id) ON DELETE SET NULL, closed_date TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_seller_item_issue ON seller_issue_item(issue_id);
+CREATE INDEX IF NOT EXISTS idx_seller_item_sale ON seller_issue_item(sale_id);
+-- A piece can be with one seller at a time.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_seller_item_out ON seller_issue_item(tag_id) WHERE status = 'OUT';
 CREATE TABLE IF NOT EXISTS hallmark_batch (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   centre TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'PREPARED',

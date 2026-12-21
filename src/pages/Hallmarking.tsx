@@ -7,6 +7,7 @@ import {
 import { num } from '../lib/calc'
 import { dmy, wt } from '../lib/format'
 import { Pagination } from '../lib/inventory'
+import { Rows } from '../lib/rows'
 
 /**
  * T12 — Hallmarking batches.
@@ -98,7 +99,7 @@ export default function Hallmarking() {
                   <tr><th>Batch</th><th>Created</th><th>Centre</th><th>Status</th><th className="r">Pieces</th><th className="r">Still out</th><th></th></tr>
                 </thead>
                 <tbody>
-                  {rows.map((r) => (
+                  <Rows of={rows}>{(r) => (
                     <tr key={r.id} onDoubleClick={() => view(r.id)}>
                       <td className="mono">#{r.id}</td>
                       <td>{dmy(r.created_at?.slice(0, 10))}</td>
@@ -117,7 +118,7 @@ export default function Hallmarking() {
                         <button className="btn btn-ghost btn-icon btn-sm" title="View" aria-label="View" onClick={() => view(r.id)}><Icon.edit /></button>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>
@@ -141,7 +142,7 @@ export default function Hallmarking() {
             <table className="data">
               <thead><tr><th>Tag</th><th>Item</th><th className="r">Net Wt</th><th>Outcome</th><th>HUID</th><th className="r">Return Wt</th></tr></thead>
               <tbody>
-                {viewing.items.map((it: any) => (
+                <Rows of={viewing.items}>{(it: any) => (
                   <tr key={it.id}>
                     <td className="mono strong">{it.tag}</td>
                     <td>{it.item_name || '—'}</td>
@@ -150,7 +151,7 @@ export default function Hallmarking() {
                     <td className="mono">{it.huid || it.tag_huid || <span className="muted">—</span>}</td>
                     <td className="r num">{it.return_wt != null ? wt(it.return_wt) : <span className="muted">—</span>}</td>
                   </tr>
-                ))}
+                )}</Rows>
               </tbody>
             </table>
           </div>
@@ -275,12 +276,12 @@ function NewBatch({ onClose, onSaved }: { onClose: () => void; onSaved: () => vo
           <table className="data">
             <thead><tr><th>Tag</th><th>Item</th><th className="r">Net Wt</th><th></th></tr></thead>
             <tbody>
-              {results.map((t) => (
+              <Rows of={results}>{(t) => (
                 <tr key={t.id} onClick={() => add(t)} style={{ cursor: 'pointer' }}>
                   <td className="mono strong">{t.tag}</td><td>{t.item_name}</td>
                   <td className="r num">{wt(t.net_wt)}</td><td className="r"><button className="btn btn-sm">Add</button></td>
                 </tr>
-              ))}
+              )}</Rows>
               {!found.loading && !results.length && <tr><td colSpan={4} className="muted">No in-stock pieces match</td></tr>}
             </tbody>
           </table>
@@ -291,14 +292,14 @@ function NewBatch({ onClose, onSaved }: { onClose: () => void; onSaved: () => vo
           <table className="data">
             <thead><tr><th>Tag</th><th>Item</th><th className="r">Net Wt</th><th></th></tr></thead>
             <tbody>
-              {picked.map((p) => (
+              <Rows of={picked}>{(p) => (
                 <tr key={p.id}>
                   <td className="mono strong">{p.tag}</td><td>{p.item_name}</td><td className="r num">{wt(p.net_wt)}</td>
                   <td className="r">
                     <button className="btn btn-ghost btn-icon btn-sm" aria-label={`Remove ${p.tag}`} onClick={() => setPicked(picked.filter(x => x.id !== p.id))}><Icon.close /></button>
                   </td>
                 </tr>
-              ))}
+              )}</Rows>
             </tbody>
           </table>
         </div>

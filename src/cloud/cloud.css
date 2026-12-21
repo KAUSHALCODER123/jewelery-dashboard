@@ -1,0 +1,37 @@
+/* The hosted app also runs on tablets, which the desktop window never had to fit. */
+.print-dot { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
+.print-pop { width: min(340px, calc(100vw - 24px)); padding: 12px; }
+.print-pop fieldset { border: 0; padding: 0; margin: 0; }
+.print-mode { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
+.print-mode input { margin-top: 3px; }
+.print-mode span span, .print-jobs .grow span { display: block; }
+.print-jobs { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.print-jobs li { display: flex; align-items: center; gap: 8px; padding: 7px 0; }
+.print-jobs .btn, .print-jobs .badge { width: auto; flex-shrink: 0; }
+.print-empty { padding: 4px 0; }
+
+@media (max-width: 1100px) {
+  .search-trigger { min-width: 0; }
+  .search-trigger kbd, .page-sub { display: none; }
+  .content { padding: 14px 12px 60px; }
+  /* The save bar sits on the bottom edge, one row, whatever the page's padding. */
+  .content:has(.sticky-actions) { padding-bottom: 0; }
+  .sticky-actions { margin: 16px -12px 0; padding: 10px 12px; gap: 8px; }
+  .sticky-actions .btn { padding: 0 10px; }
+  /* Wide tables and long tab rows scroll inside their own box, not the page. */
+  .card, .row > .input { min-width: 0; }
+  .card-body.flush, .tabs { overflow-x: auto; }
+  .grid-edit input[data-tag-row] { min-width: 104px; }
+}
+@media (max-width: 900px) {
+  .sticky-actions .btn { font-size: 13px; padding: 0 9px; gap: 5px; }
+  .sticky-actions .btn:not(.btn-primary) svg { display: none; }
+}
+/* Fingers, not a mouse. 16px also stops iPads zooming in on every field. */
+@media (pointer: coarse) {
+  .btn { min-height: 42px; }
+  .btn-icon { min-width: 42px; }
+  .nav-item { min-height: 44px; }
+  .input, input, select, textarea { min-height: 42px; font-size: 16px; }
+  input[type="checkbox"], input[type="radio"] { min-height: 0; width: 20px; height: 20px; }
+}

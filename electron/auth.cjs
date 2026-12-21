@@ -14,10 +14,11 @@
  *     be bypassed by anyone who opens developer tools.
  */
 const crypto = require('node:crypto')
+const { AsyncLocalStorage } = require('node:async_hooks')
 const { get } = require('./db.cjs')
+const { localStamp } = require('./calc.cjs')
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 }
-const nowIso = () => new Date().toISOString().slice(0, 19).replace('T', ' ')
 
 const randomSalt = () => crypto.randomBytes(16).toString('hex')
 
@@ -82,17 +83,28 @@ function assertAllowed(role, action) {
 
 /* ───────────────────────────── Session (main process) ───────────────────────────── */
 
-let currentUser = null
+/**
+ * The desktop app has one seat: whoever signed in at this computer. The cloud
+ * server runs many people's calls through this same module, some overlapping
+ * while they wait on the network, so there each call runs in a seat of its own
+ * (session.run) and can never see, or become, another call's user.
+ */
+const desk = { user: null }
+const seats = new AsyncLocalStorage()
+const seat = () => seats.getStore() || desk
 
 const session = {
-  get: () => currentUser,
-  set: (u) => { currentUser = u },
-  clear: () => { currentUser = null },
+  get: () => seat().user,
+  set: (u) => { seat().user = u },
+  clear: () => { seat().user = null },
+  /** Run fn as this user (null = nobody signed in), apart from every other call. */
+  run: (user, fn) => seats.run({ user }, fn),
   /** Throw unless someone is signed in and holds the permission. */
   require(action = 'daily') {
-    if (!currentUser) throw new Error('Please sign in to continue')
-    assertAllowed(currentUser.role, action)
-    return currentUser
+    const user = seat().user
+    if (!user) throw new Error('Please sign in to continue')
+    assertAllowed(user.role, action)
+    return user
   },
 }
 
@@ -130,7 +142,7 @@ const auth = {
     const users = db.prepare(`SELECT COUNT(*) c FROM app_user WHERE active = 1`).get().c
     const admin = findByUsername('admin')
     return {
-      user: currentUser,
+      user: session.get(),
       userCount: users,
       // Warn while the shipped admin/admin password is still in place.
       defaultPassword: isDefaultPassword(admin),
@@ -155,12 +167,12 @@ const auth = {
       return failed()
     }
     loginFailures.delete(key)
-    get().prepare(`UPDATE app_user SET last_login = ? WHERE id = ?`).run(nowIso(), u.id)
-    currentUser = { id: u.id, username: u.username, name: u.name, role: normalizeRole(u.role) }
-    return { ...currentUser, mustChangePassword: isDefaultPassword(findByUsername('admin')) }
+    get().prepare(`UPDATE app_user SET last_login = ? WHERE id = ?`).run(localStamp(), u.id)
+    session.set({ id: u.id, username: u.username, name: u.name, role: normalizeRole(u.role) })
+    return { ...session.get(), mustChangePassword: isDefaultPassword(findByUsername('admin')) }
   },
 
-  logout: () => { currentUser = null; return true },
+  logout: () => { session.clear(); return true },
 
   list: () => {
     session.require('daily')
@@ -194,7 +206,7 @@ const auth = {
     if (u.username.toLowerCase() === 'admin' && !active) {
       throw new Error('The built-in admin account cannot be disabled')
     }
-    if (currentUser && currentUser.id === id && !active) {
+    if (session.get()?.id === id && !active) {
       throw new Error('You cannot disable your own account')
     }
     get().prepare(`UPDATE app_user SET active = ? WHERE id = ?`).run(active ? 1 : 0, id)
@@ -204,7 +216,7 @@ const auth = {
   setRole: ({ id, role }) => {
     session.require('manage_users')
     if (!ROLES.includes(role)) throw new Error('Choose a valid role')
-    if (currentUser && currentUser.id === id && role !== 'owner') {
+    if (session.get()?.id === id && role !== 'owner') {
       throw new Error('You cannot remove your own owner access')
     }
     get().prepare(`UPDATE app_user SET role = ? WHERE id = ?`).run(role, id)
@@ -244,14 +256,14 @@ const auth = {
     const u = get().prepare(`SELECT * FROM app_user WHERE id = ?`).get(id)
     if (!u) throw new Error('User not found')
     if (u.username.toLowerCase() === 'admin') throw new Error('The built-in admin account cannot be deleted')
-    if (currentUser && currentUser.id === id) throw new Error('You cannot delete your own account')
+    if (session.get()?.id === id) throw new Error('You cannot delete your own account')
     get().prepare(`DELETE FROM app_user WHERE id = ?`).run(id)
     return true
   },
 
   /** So the UI can hide what the signed-in user may not do. */
   permissions: () => {
-    const r = currentUser?.role
+    const r = session.get()?.role
     return {
       role: r ?? null,
       edit_saved: can(r, 'edit_saved'),

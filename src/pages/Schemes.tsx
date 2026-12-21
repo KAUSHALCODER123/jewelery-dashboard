@@ -6,6 +6,7 @@ import {
 } from '../lib/ui'
 import { num, r3 } from '../lib/calc'
 import { dmy, money, todayISO } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 /* The four scheme types differ in what the member accumulates: 'On Amount' and
    'On Making' accrue rupees, the other two accrue grams. 'On Weight' fixes the
@@ -164,7 +165,7 @@ function Members() {
                     <th>Progress</th><th></th></tr>
                 </thead>
                 <tbody>
-                  {rows.map((r: any) => (
+                  <Rows of={rows}>{(r: any) => (
                     <tr key={r.id} className="clickable" onClick={() => setOpenId(r.id)}>
                       <td className="mono strong">{r.gs_no}</td>
                       <td>{r.party_name}</td>
@@ -199,7 +200,7 @@ function Members() {
                         {r.closed ? <span className="badge badge-mute">Closed</span> : null}
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>
@@ -506,7 +507,7 @@ function MemberDetail({ id, onBack }: { id: number; onBack: () => void }) {
                   <th>Status</th><th></th></tr>
               </thead>
               <tbody>
-                {a.receipts.map((r: any, i: number) => {
+                <Rows of={a.receipts}>{(r: any, i: number) => {
                   const overdue = r.status === 'PENDING' && r.due_date <= todayISO()
                   return (
                     <tr key={r.id} className={r.status === 'RECEIVED' ? 'row-ok' : overdue ? 'row-bad' : ''}>
@@ -549,7 +550,7 @@ function MemberDetail({ id, onBack }: { id: number; onBack: () => void }) {
                       </td>
                     </tr>
                   )
-                })}
+                }}</Rows>
               </tbody>
               <tfoot>
                 <tr>
@@ -728,7 +729,7 @@ function SchemeTypes() {
                     <th className="r">Maturity Value</th><th></th></tr>
                 </thead>
                 <tbody>
-                  {list.data.map((s: any) => {
+                  <Rows of={list.data}>{(s: any) => {
                     const w = isWeight(s.scheme_type)
                     return (
                     <tr key={s.id}>
@@ -767,7 +768,7 @@ function SchemeTypes() {
                       </td>
                     </tr>
                     )
-                  })}
+                  }}</Rows>
                 </tbody>
               </table>
             </div>

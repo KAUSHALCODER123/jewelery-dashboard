@@ -6,6 +6,7 @@ import {
 } from '../lib/ui'
 import { drcr, dmy, money, monthStartISO, todayISO, wt } from '../lib/format'
 import { printReceipt } from '../lib/printing'
+import { Rows } from '../lib/rows'
 
 const blank = () => ({
   kind: 'RECEIPT',
@@ -90,7 +91,7 @@ export default function Receipts({ partyId, voucherKind }: { partyId?: number; v
                   )}
                 </thead>
                 <tbody>
-                  {list.data.map((r: any) => (
+                  <Rows of={list.data}>{(r: any) => (
                     <tr key={r.id}>
                       <td className="mono strong">{isSettle ? r.settle_no : r.voucher_no}</td>
                       <td>{dmy(isSettle ? r.settle_date : r.voucher_date)}</td>
@@ -123,7 +124,7 @@ export default function Receipts({ partyId, voucherKind }: { partyId?: number; v
                           }}><Icon.trash /></button>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr><td colSpan={5}>Total</td><td className="r num">₹{money(total)}</td><td></td></tr>

@@ -33,6 +33,16 @@ declare global {
   interface WaHistory { id: number; created_at: string; message: string; image_name: string; total: number; sent: number; failed: number; status: string }
   interface Window {
     api: {
+      /** Set only in the hosted app. */
+      cloud?: true
+      /** Hosted app only: bills sent from tablets to the counter's printer. */
+      counter: {
+        send(p: { title: string; html: string }): Promise<{ id: number }>
+        take(p: { station: string }): Promise<{ id: number; title: string; html: string; sent_by: string } | null>
+        done(p: { id: number }): Promise<boolean>
+        again(p: { id: number }): Promise<boolean>
+        list(): Promise<{ id: number; title: string; sent_by: string; sent_at: string; state: 'WAITING' | 'PRINTING' | 'PRINTED'; can_print: number; stuck: number }[]>
+      }
       photo: {
         add(p: { ownerType: string; ownerId: number; source: 'file' | 'camera'; dataUrl?: string }): Promise<number | null>
         list(p: { ownerType: string; ownerId: number }): Promise<{ id: number; thumb: string }[]>
@@ -68,7 +78,7 @@ declare global {
       }
       auth: {
         status(): Promise<{ user: any; userCount: number; defaultPassword: boolean }>
-        login(p: { username: string; password: string }): Promise<any>
+        login(p: { shop?: string; username: string; password: string }): Promise<any>
         logout(): Promise<boolean>
         list(): Promise<any[]>
         addUser(p: any): Promise<any>
@@ -149,6 +159,9 @@ declare global {
         exact(p: any): Promise<any[]>
         markPrinted(p: any): Promise<any>
         clearPrinted(p: any): Promise<any>
+        rfidCheck(p: any): Promise<{ code: string; valid: boolean; piece: any }>
+        linkRfid(p: any): Promise<{ id: number; tag: string; rfid: string }>
+        unlinkRfid(p: any): Promise<any>
       }
       looseStock: {
         summary(p?: any): Promise<any>
@@ -356,6 +369,15 @@ declare global {
         list(p?: any): Promise<any>
         facets?(): Promise<{ actors: string[]; operations: string[]; entities: string[] }>
       }
+      preorders: {
+        list(p?: { status?: string; search?: string }): Promise<any[]>
+        read(p: { id: number }): Promise<any>
+        save(p: any): Promise<{ id: number; order_no: string }>
+        setStatus(p: { id: number; status: 'BOOKED' | 'RECEIVED' | 'CANCELLED' }): Promise<any>
+        toInvoice(p: { id: number; bill_date?: string }): Promise<any>
+        message(p: { id: number; stage?: string; lang?: 'en' | 'hi' }): Promise<{ stage: 'reminder' | 'ready' | 'due' | 'rate'; text: string; phone: string }>
+        logFollowup(p: { id: number; stage: string; message: string }): Promise<{ ok: boolean }>
+      }
       followups?: {
         list(p?: { window?: 'today' | 'week'; asOf?: string }): Promise<{
           window: 'today' | 'week'
@@ -409,6 +431,7 @@ declare global {
         read(p: any): Promise<any>
         list(p?: any): Promise<any>
         scan(p: any): Promise<any>
+        scanMany(p: any): Promise<{ results: any[]; repeats: number; skipped: number }>
         setStatus(p: any): Promise<any>
         discrepancies(p: any): Promise<any>
         sheet(p: any): Promise<any>
@@ -437,6 +460,13 @@ declare global {
         set(p: any): Promise<any>
         list(p?: any): Promise<any>
         sweep(): Promise<any>
+      }
+      sellerGoods: {
+        issue(p: any): Promise<any>
+        returnItems(p: any): Promise<any>
+        read(p: { id: number }): Promise<any>
+        list(p?: any): Promise<any>
+        summary(): Promise<any[]>
       }
       memos: { issue(p: any): Promise<any>; close(p: any): Promise<any>; list(p?: any): Promise<any> }
       hallmark: {

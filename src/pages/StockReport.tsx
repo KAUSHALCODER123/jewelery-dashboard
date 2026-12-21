@@ -6,6 +6,7 @@ import { money, wt } from '../lib/format'
 import { num, fineWeight, netWeight } from '../lib/calc'
 import { GridSettingsButton, ReportActions, useGridCols, type GridCol } from '../lib/grid'
 import { PrintLabels } from './TagStock'
+import { Rows } from '../lib/rows'
 
 /* Columns a stock-take is allowed to correct. Net and fine weight are absent on
    purpose: they are derived from these, and the engine recomputes them on save
@@ -194,7 +195,7 @@ export default function StockReport() {
             <table className="data">
               <thead><tr><th>Item</th><th>Group</th><th className="r">In Stock</th><th className="r">Reorder Level</th><th className="r">Short By</th></tr></thead>
               <tbody>
-                {lowStock.map((r) => (
+                <Rows of={lowStock}>{(r) => (
                   <tr key={r.id}>
                     <td>{r.name}</td>
                     <td className="muted">{r.group_name || '—'}</td>
@@ -202,7 +203,7 @@ export default function StockReport() {
                     <td className="r num">{r.reorder_level}</td>
                     <td className="r num strong" style={{ color: 'var(--danger)' }}>{r.short}</td>
                   </tr>
-                ))}
+                )}</Rows>
               </tbody>
             </table>
           </div>
@@ -335,7 +336,7 @@ export default function StockReport() {
                     <th className="r">Value at Cost</th></>}</tr>
                 </thead>
                 <tbody>
-                  {groups.map((g: any) => (
+                  <Rows of={groups}>{(g: any) => (
                     <tr key={g.key}>
                       <td className="strong">{g.key}</td>
                       <td className="r num">{g.count}</td>
@@ -348,7 +349,7 @@ export default function StockReport() {
                         {money(g.cost_value)}{g.uncosted ? ' *' : ''}
                       </td></>}
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr>
@@ -377,7 +378,7 @@ export default function StockReport() {
                   </tr>
                 </thead>
                 <tbody>
-                  {view.map((r: any, i: number) => (
+                  <Rows of={view}>{(r: any, i: number) => (
                     <tr key={r.id}
                       className={r.status === 'SOLD' ? 'row-bad' : edits[r.id] ? 'row-ok' : ''}>
                       <td className="muted">{((rep.data?.page||1)-1)*(rep.data?.pageSize||50)+i+1}</td>
@@ -390,7 +391,7 @@ export default function StockReport() {
                         </td>
                       ))}
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr>
@@ -420,11 +421,11 @@ export default function StockReport() {
           <div className="card-body flush"><div className="table-wrap">
             <table className="data">
               <thead><tr><th>Item</th><th>Group</th><th className="r">Sold (g)</th><th className="r">Returned (g)</th><th className="r">Net sold (g)</th></tr></thead>
-              <tbody>{looseSales.map((r: any) => <tr key={r.id}>
+              <tbody><Rows of={looseSales}>{(r: any) => <tr key={r.id}>
                 <td>{r.name}</td><td className="muted">{r.group_name || '—'}</td>
                 <td className="r num">{wt(r.sold_wt)}</td><td className="r num">{wt(r.returned_wt)}</td>
                 <td className="r num strong">{wt(r.net_sold_wt)}</td>
-              </tr>)}</tbody>
+              </tr>}</Rows></tbody>
               <tfoot><tr><td colSpan={2}>Total</td><td className="r num">{wt(soldTotals.sold)}</td><td className="r num">{wt(soldTotals.returned)}</td><td className="r num strong">{wt(soldTotals.net)}</td></tr></tfoot>
             </table>
           </div></div>
@@ -448,7 +449,7 @@ export default function StockReport() {
                   </tr>
                 </thead>
                 <tbody>
-                  {loose.map((r: any) => (
+                  <Rows of={loose}>{(r: any) => (
                     <tr key={r.id}>
                       <td>{r.name}</td>
                       <td className="muted">{r.group_name || '—'}</td>
@@ -458,7 +459,7 @@ export default function StockReport() {
                       {financials && <><td className="r num">{num(r.cost_rate) > 0 ? money(r.cost_rate) : ''}</td>
                       <td className="r num">{num(r.cost_value) > 0 ? money(r.cost_value) : ''}</td></>}
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr>

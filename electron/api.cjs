@@ -7,6 +7,7 @@ const calc = require('./calc.cjs')
 const { validPhone } = require('./wa-phone.cjs')
 const inventory = require('./inventory.cjs')
 const erp = require('./erp.cjs')
+const rfid = require('./rfid.cjs')
 const doclock = require('./doclock.cjs')
 
 const num = calc.num
@@ -40,6 +41,16 @@ const settings = {
   set: ({ key, value }) => {
     if (key === 'upi_vpa' && value !== '' && !/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(value)) {
       throw new Error('Enter a valid UPI ID, such as shop@bank')
+    }
+    if (key === 'label_profile') {
+      // Read back on every label print, so it must stay small and well formed.
+      let p
+      try { p = JSON.parse(value) } catch { throw new Error('The label setup could not be read') }
+      if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('The label setup could not be read')
+      if (String(value).length > 700000) throw new Error('The label image is too large. Use a smaller picture.')
+      if (p.image && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(p.image)) {
+        throw new Error('The label image must be a PNG or JPEG picture')
+      }
     }
     get()
       .prepare(
@@ -547,34 +558,40 @@ const item = {
     const where = search ? `WHERE i.name LIKE '%' || @search || '%'` : ''
     return get()
       .prepare(
-        `SELECT i.*, t.name AS type_name, g.name AS group_name, g.purity AS group_purity,
+        // Each stock table is added up once and joined on, not once per item.
+        `WITH shelf AS (
+           SELECT item_id, COUNT(*) AS pieces, SUM(gross_wt) AS gross, SUM(net_wt) AS net
+             FROM tag_stock WHERE status = 'IN_STOCK' GROUP BY item_id),
+         -- When stock of this item was last labelled, and how much went in that
+         -- day, so Tags & Barcode can say "last added on 16-12".
+         tagged AS (
+           SELECT item_id, entry_date, COUNT(*) AS pieces, SUM(net_wt) AS net
+             FROM tag_stock WHERE entry_date IS NOT NULL GROUP BY item_id, entry_date),
+         latest AS (
+           SELECT item_id, MAX(entry_date) AS entry_date FROM tagged GROUP BY item_id),
+         lot AS (
+           SELECT item_id,
+                  SUM(CASE WHEN direction = 'IN' THEN gross_wt ELSE -gross_wt END) AS gross,
+                  SUM(CASE WHEN direction = 'IN' THEN qty ELSE -qty END) AS qty
+             FROM item_stock GROUP BY item_id)
+         SELECT i.*, t.name AS type_name, g.name AS group_name, g.purity AS group_purity,
                 d.name AS design_name,
-                (SELECT COUNT(*) FROM tag_stock ts
-                  WHERE ts.item_id = i.id AND ts.status = 'IN_STOCK') AS in_stock_count,
-                (SELECT COALESCE(SUM(ts.gross_wt), 0) FROM tag_stock ts
-                  WHERE ts.item_id = i.id AND ts.status = 'IN_STOCK') AS in_stock_gross,
-                (SELECT COALESCE(SUM(ts.net_wt), 0) FROM tag_stock ts
-                  WHERE ts.item_id = i.id AND ts.status = 'IN_STOCK') AS in_stock_net,
-                -- When stock of this item was last labelled, and how much went in
-                -- that day, so Tags & Barcode can say "last added on 16-12".
-                (SELECT MAX(ts.entry_date) FROM tag_stock ts
-                  WHERE ts.item_id = i.id) AS last_tagged_date,
-                (SELECT COUNT(*) FROM tag_stock ts WHERE ts.item_id = i.id
-                    AND ts.entry_date = (SELECT MAX(entry_date) FROM tag_stock WHERE item_id = i.id)
-                ) AS last_tagged_pieces,
-                (SELECT COALESCE(SUM(ts.net_wt), 0) FROM tag_stock ts WHERE ts.item_id = i.id
-                    AND ts.entry_date = (SELECT MAX(entry_date) FROM tag_stock WHERE item_id = i.id)
-                ) AS last_tagged_net,
-                (SELECT COALESCE(SUM(CASE WHEN s.direction = 'IN' THEN s.gross_wt
-                                          ELSE -s.gross_wt END), 0)
-                   FROM item_stock s WHERE s.item_id = i.id) AS loose_wt,
-                (SELECT COALESCE(SUM(CASE WHEN s.direction = 'IN' THEN s.qty
-                                          ELSE -s.qty END), 0)
-                   FROM item_stock s WHERE s.item_id = i.id) AS loose_qty
+                COALESCE(shelf.pieces, 0) AS in_stock_count,
+                COALESCE(shelf.gross, 0) AS in_stock_gross,
+                COALESCE(shelf.net, 0) AS in_stock_net,
+                latest.entry_date AS last_tagged_date,
+                COALESCE(tagged.pieces, 0) AS last_tagged_pieces,
+                COALESCE(tagged.net, 0) AS last_tagged_net,
+                COALESCE(lot.gross, 0) AS loose_wt,
+                COALESCE(lot.qty, 0) AS loose_qty
          FROM item i
          LEFT JOIN item_type  t ON t.id = i.item_type_id
          LEFT JOIN item_group g ON g.id = i.item_group_id
          LEFT JOIN design     d ON d.id = i.design_id
+         LEFT JOIN shelf  ON shelf.item_id = i.id
+         LEFT JOIN latest ON latest.item_id = i.id
+         LEFT JOIN tagged ON tagged.item_id = i.id AND tagged.entry_date = latest.entry_date
+         LEFT JOIN lot    ON lot.item_id = i.id
          ${where}
          ORDER BY i.name`
       )
@@ -662,15 +679,13 @@ function makeTag(db, itemId) {
   const it = db.prepare(`SELECT name, tag_prefix FROM item WHERE id = ?`).get(itemId)
   const prefix =
     it?.tag_prefix || (it?.name || 'ITM').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'ITM'
-  const rows = db
-    .prepare(`SELECT tag FROM tag_stock WHERE tag LIKE ? || '%'`)
-    .all(prefix)
-  let max = 0
-  for (const r of rows) {
-    const suffix = String(r.tag).slice(prefix.length)
-    const n = /^\d+$/.test(suffix) ? Number(suffix) : NaN
-    if (Number.isFinite(n) && n > max) max = n
-  }
+  // The highest number after this prefix. `LIKE` with the whole pattern bound is
+  // what lets SQLite walk just these tags in idx_stock_tag_nocase; every new label
+  // asks this, and reading all of them into JavaScript made a batch take seconds.
+  const max = db.prepare(
+    `SELECT COALESCE(MAX(CAST(SUBSTR(tag, @from) AS INTEGER)), 0) n FROM tag_stock
+     WHERE tag LIKE @like AND SUBSTR(tag, @from) <> '' AND SUBSTR(tag, @from) NOT GLOB '*[^0-9]*'`
+  ).get({ like: `${prefix}%`, from: prefix.length + 1 }).n
   return `${prefix}${String(max + 1).padStart(5, '0')}`
 }
 
@@ -730,7 +745,7 @@ const tagStock = {
    */
   markPrinted: ({ ids, copies = 1 }) => {
     const db = get()
-    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ')
+    const stamp = calc.localStamp()
     const n = Math.max(1, num(copies))
     const tx = db.transaction(() => {
       const up = db.prepare(
@@ -922,6 +937,8 @@ const tagStock = {
         `This piece is on transfer ${onTransfer.doc_no} — delete that transfer first.`
       )
     }
+    const onSlip = erp.sellerGoods.slipOf(db, id)
+    if (onSlip) throw new Error(`This piece is on seller slip ${onSlip} — it cannot be deleted.`)
     return db.transaction(() => {
       db.prepare(`DELETE FROM loose_stock WHERE doc_type='OPENING' AND doc_id=?`).run(id)
       db.prepare(`DELETE FROM tag_stock WHERE id = ?`).run(id)
@@ -938,7 +955,7 @@ const tagStock = {
          LEFT JOIN item_group g ON g.id = i.item_group_id
          WHERE ts.tag = ? COLLATE NOCASE`
       )
-      .get(tag),
+      .get(rfid.toTag(get(), tag)),
 
   /** Type-ahead for the sales grid: "Ring : 22K Gold : RIN00001 : 10.000 : 10.000". */
   search: ({ q, includeSold = false }) =>
@@ -958,6 +975,7 @@ const tagStock = {
   searchPaged: (p = {}) => erp.tagSearchPaged(p),
   /** T01 exact identifier lookup, distinct from broad substring search. */
   exact: (p = {}) => inventory.exactLookup(p),
+  rfidCheck: rfid.check, linkRfid: rfid.link, unlinkRfid: rfid.unlink,
 }
 
 /* ─────────────────────── Loose weight-wise items (mani, fuli) ───────────────────────
@@ -1505,6 +1523,8 @@ const party = {
       .prepare(`SELECT COUNT(*) c FROM ledger_entry WHERE party_id = ?`)
       .get(id).c
     if (used) throw new Error('Cannot delete: this party already has transactions.')
+    if (db.prepare(`SELECT 1 FROM seller_issue WHERE party_id = ?`).get(id))
+      throw new Error("Cannot delete: goods were given to this party — see Sellers' Goods.")
     db.prepare(`DELETE FROM party WHERE id = ?`).run(id)
     return true
   },
@@ -2448,6 +2468,7 @@ const sale = {
       ).all(id, `SALE:${id}`).map((r) => r.tag_stock_id) : [])
       if (id) {
         clearPostings(db, 'SALE', id)
+        erp.sellerGoods.reopenForSale(db, { sale_id: id, actor: require('./auth.cjs').session.get()?.username })
         db.prepare(`UPDATE tag_stock SET status='IN_STOCK', sold_doc='' WHERE sold_doc = ?`)
           .run(`SALE:${id}`)
         db.prepare(`DELETE FROM sale_item WHERE sale_id = ?`).run(id)
@@ -2687,7 +2708,13 @@ const sale = {
           // Lookup-time availability is not enough — a hold placed after the
           // picker opened must still block the bill.
           const cur0 = db.prepare(`SELECT * FROM tag_stock WHERE id=?`).get(l.tag_stock_id)
-          if (cur0) erp.availability.assertSaleable(db, cur0)
+          if (cur0) {
+            erp.sellerGoods.settleOnSale(db, {
+              tag: cur0, party_id: row.party_id, sale_id: id, bill_date: row.bill_date,
+              actor: require('./auth.cjs').session.get()?.username,
+            })
+            erp.availability.assertSaleable(db, cur0)
+          }
           // A physical piece can only be sold once. If it is no longer in stock the
           // UPDATE matches nothing — refuse the bill rather than silently double-sell.
           const res = db.prepare(
@@ -2914,6 +2941,7 @@ const sale = {
         )
       }
       clearPostings(db, 'SALE', id)
+      erp.sellerGoods.reopenForSale(db, { sale_id: id, actor: require('./auth.cjs').session.get()?.username })
       db.prepare(`UPDATE tag_stock SET status='IN_STOCK', sold_doc='' WHERE sold_doc = ?`)
         .run(`SALE:${id}`)
       // Cancelling the bill an order became un-delivers the order, so it can be
@@ -4693,6 +4721,13 @@ function assertReturnedPieceOnShelf(db, tagStockId, what) {
       ? db.prepare(`SELECT bill_no FROM sale WHERE id = ?`).get(docId)?.bill_no : null
     throw new Error(
       `Tag ${cur.tag} has ${bill ? `been sold again on bill ${bill}` : `left the shop again (${cur.status.toLowerCase()})`} ` +
+      `since this return — the return can no longer be ${what}.`
+    )
+  }
+  const out = erp.sellerGoods.openLine(db, tagStockId)
+  if (out) {
+    throw new Error(
+      `Tag ${cur.tag} is with ${out.party_name} (slip ${erp.sellerGoods.slipNo(out.issue_id)}) ` +
       `since this return — the return can no longer be ${what}.`
     )
   }
@@ -7064,7 +7099,7 @@ const reports = {
    * are counted separately rather than treated as free stock, because a margin
    * that quietly assumed zero cost would read as pure profit.
    */
-  mis: ({ from, to, days = 90 } = {}) => {
+  mis: ({ from, to, days = 90, view } = {}) => {
     const db = get()
     const range = { from: from ?? '', to: to ?? '' }
     const cutoff = db
@@ -7114,7 +7149,8 @@ const reports = {
     // whose cost was recorded can contribute — the rest are reported as a count.
     const sold = db.prepare(
       `SELECT s.bill_no, s.bill_date, s.party_name, si.tag, si.item_name, si.net_wt,
-              si.purity, si.item_total, ts.purchase_rate, ts.final_wt, ts.entry_date
+              si.purity, si.item_total, ts.purchase_rate, ts.final_wt, ts.entry_date,
+              CAST(julianday(s.bill_date) - julianday(ts.entry_date) AS INTEGER) AS held
        FROM sale_item si
        JOIN sale s ON s.id = si.sale_id
        JOIN tag_stock ts ON ts.id = si.tag_stock_id
@@ -7139,14 +7175,14 @@ const reports = {
      * Days held is how long the shop's money sat in the piece. A fat margin on
      * something that took eleven months to move is not the same trade as a thin
      * one that turned over in a fortnight.
+     *
+     * It is as long as the year's bills, so a screen showing another view skips it.
      */
-    const itemProfit = sold
+    const itemProfit = view && view !== 'itemProfit' ? [] : sold
       .filter((r) => num(r.purchase_rate) > 0)
       .map((r) => {
         const cost = calc.r2(num(r.final_wt) * num(r.purchase_rate))
         const revenue = calc.r2(num(r.item_total))
-        const held = db.prepare(`SELECT CAST(julianday(?) - julianday(?) AS INTEGER) d`)
-          .get(r.bill_date, r.entry_date).d
         return {
           bill_no: r.bill_no, bill_date: r.bill_date, party_name: r.party_name || 'Cash',
           tag: r.tag || '', item_name: r.item_name,
@@ -7154,7 +7190,7 @@ const reports = {
           cost_rate: calc.r2(num(r.purchase_rate)), cost, revenue,
           profit: calc.r2(revenue - cost),
           margin_pct: revenue > 0 ? calc.r2(((revenue - cost) / revenue) * 100) : 0,
-          days_held: Math.max(0, num(held)),
+          days_held: Math.max(0, num(r.held)),
         }
       })
       .sort((a, b) => b.profit - a.profit)
@@ -8540,7 +8576,7 @@ module.exports = {
   },
   stockCount: {
     create: erp.stockCounts.create, read: erp.stockCounts.read, list: erp.stockCounts.list,
-    scan: erp.stockCounts.scan, setStatus: erp.stockCounts.setStatus, discrepancies: erp.stockCounts.discrepancies,
+    scan: erp.stockCounts.scan, scanMany: erp.stockCounts.scanMany, setStatus: erp.stockCounts.setStatus, discrepancies: erp.stockCounts.discrepancies,
     sheet: erp.stockCounts.sheet,
   },
   closing: {
@@ -8555,6 +8591,10 @@ module.exports = {
   reservations: {
     create: erp.custody.createReservation, set: erp.custody.setReservation,
     list: erp.custody.listReservations, sweep: () => erp.custody.sweepReservations('system'),
+  },
+  sellerGoods: {
+    issue: erp.sellerGoods.issue, returnItems: erp.sellerGoods.returnItems, read: erp.sellerGoods.read,
+    list: erp.sellerGoods.list, summary: erp.sellerGoods.summary,
   },
   memos: { issue: erp.custody.issueMemo, close: erp.custody.closeMemo, list: erp.custody.listMemos },
   hallmark: {

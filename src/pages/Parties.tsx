@@ -5,6 +5,7 @@ import {
   useAction, useAsync, useDebounced,
 } from '../lib/ui'
 import { drcr, money, toCsv } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 const METALS = ['Gold', 'Silver', 'Platinum', 'Stone']
 
@@ -111,7 +112,7 @@ export default function Parties({ type, go, openNew }: {
                   </tr>
                 </thead>
                 <tbody>
-                  {list.data.map((r: any) => {
+                  <Rows of={list.data}>{(r: any) => {
                     const b = drcr(r.balance)
                     return (
                       <tr key={r.id} className="clickable" onClick={() => open(r)}>
@@ -152,7 +153,7 @@ export default function Parties({ type, go, openNew }: {
                         </td>
                       </tr>
                     )
-                  })}
+                  }}</Rows>
                 </tbody>
               </table>
             </div>

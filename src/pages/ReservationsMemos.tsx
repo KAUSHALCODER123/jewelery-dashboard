@@ -6,6 +6,7 @@ import {
 } from '../lib/ui'
 import { dmy, todayISO, wt } from '../lib/format'
 import { Pagination } from '../lib/inventory'
+import { Rows } from '../lib/rows'
 
 /**
  * T11 — Reservations and approval/memo stock.
@@ -154,7 +155,7 @@ export default function ReservationsMemos() {
                       <th>Status</th><th>Hold until</th><th></th></tr>
                   </thead>
                   <tbody>
-                    {resRows.map((r: any) => (
+                    <Rows of={resRows}>{(r: any) => (
                       <tr key={r.id}>
                         <td className="mono">#{r.id}</td>
                         <td>{dmy(r.created_at?.slice(0, 10))}</td>
@@ -173,7 +174,7 @@ export default function ReservationsMemos() {
                           )}
                         </td>
                       </tr>
-                    ))}
+                    )}</Rows>
                   </tbody>
                 </table>
               </div>
@@ -218,7 +219,7 @@ export default function ReservationsMemos() {
                       <th>{memoDir === 'OUT' ? 'With' : 'Supplier'}</th><th>Custodian</th><th>Status</th><th>Due</th><th></th></tr>
                   </thead>
                   <tbody>
-                    {memoRows.map((m: any) => (
+                    <Rows of={memoRows}>{(m: any) => (
                       <tr key={m.id}>
                         <td className="mono">#{m.id}</td>
                         <td>{dmy(m.created_at?.slice(0, 10))}</td>
@@ -241,7 +242,7 @@ export default function ReservationsMemos() {
                           ))}
                         </td>
                       </tr>
-                    ))}
+                    )}</Rows>
                   </tbody>
                 </table>
               </div>

@@ -4,6 +4,7 @@ import { ReportActions } from '../lib/grid'
 import { Input, Loading, Segmented, useAsync } from '../lib/ui'
 import { money, todayISO } from '../lib/format'
 import { TallyExportButton } from './TaxExport'
+import { Rows } from '../lib/rows'
 
 /** April–March financial year that a date falls in. */
 function fyStart(iso: string) {
@@ -92,14 +93,14 @@ function TrialBalance({ from, to }: { from: string; to: string }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r: any, i: number) => (
+            <Rows of={rows}>{(r: any, i: number) => (
               <tr key={i}>
                 <td className={r.dr?.balancing ? 'muted' : ''}>{r.dr?.name ?? ''}</td>
                 <td className="r num">{r.dr ? amt(r.dr.amount) : ''}</td>
                 <td className={r.cr?.balancing ? 'muted' : ''}>{r.cr?.name ?? ''}</td>
                 <td className="r num">{r.cr ? amt(r.cr.amount) : ''}</td>
               </tr>
-            ))}
+            )}</Rows>
             <tr className="strong" style={{ borderTop: '2px solid var(--border)' }}>
               <td>Total</td><td className="r num">{money(d.drTotal)}</td>
               <td>Total</td><td className="r num">{money(d.crTotal)}</td>
@@ -220,14 +221,14 @@ function TAccount({
         <tr><th>{leftHead}</th><th className="r">Amount</th><th>{rightHead}</th><th className="r">Amount</th></tr>
       </thead>
       <tbody>
-        {rows.map((r, i) => (
+        <Rows of={rows}>{(r, i) => (
           <tr key={i}>
             <td className={r.l?.strong ? 'strong' : ''}>{r.l?.name ?? ''}</td>
             <td className="r num">{r.l ? amt(r.l.amount) : ''}</td>
             <td className={r.r?.strong ? 'strong' : ''}>{r.r?.name ?? ''}</td>
             <td className="r num">{r.r ? amt(r.r.amount) : ''}</td>
           </tr>
-        ))}
+        )}</Rows>
         <tr className="strong" style={{ borderTop: '2px solid var(--border)' }}>
           <td>Total</td><td className="r num">{money(lTotal)}</td>
           <td>Total</td><td className="r num">{money(rTotal)}</td>
@@ -277,7 +278,7 @@ function BalanceSheet({ from, to }: { from: string; to: string }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
+            <Rows of={rows}>{(r, i) => (
               <tr key={i}>
                 <td>
                   {r.l?.name ?? ''}
@@ -287,7 +288,7 @@ function BalanceSheet({ from, to }: { from: string; to: string }) {
                 <td>{r.a?.name ?? ''}</td>
                 <td className="r num">{r.a ? amt(r.a.amount) : ''}</td>
               </tr>
-            ))}
+            )}</Rows>
             <tr className="strong" style={{ borderTop: '2px solid var(--border)' }}>
               <td>Total</td><td className="r num">{money(d.liabilityTotal)}</td>
               <td>Total</td><td className="r num">{money(d.assetTotal)}</td>

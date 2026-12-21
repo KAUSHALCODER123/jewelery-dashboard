@@ -8,6 +8,7 @@ import {
 import JobWork from './JobWork'
 import { num, orderTotals } from '../lib/calc'
 import { dmy, money, monthStartISO, todayISO, wt } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 const STATUSES = [
   { value: 'BOOKED', label: 'Booked', cls: 'badge-info' },
@@ -105,7 +106,7 @@ function OrderList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: number) 
                     <th>Status</th><th className="r">Total</th><th className="r">Advance</th><th className="r">Balance</th></tr>
                 </thead>
                 <tbody>
-                  {rows.map((r: any) => {
+                  <Rows of={rows}>{(r: any) => {
                     const m = statusMeta(r.status)
                     const overdue = r.delivery_date && r.delivery_date < todayISO() &&
                       !['DELIVERED', 'CANCELLED'].includes(r.status)
@@ -126,7 +127,7 @@ function OrderList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: number) 
                           : <span className="ok">Settled</span>}</td>
                       </tr>
                     )
-                  })}
+                  }}</Rows>
                 </tbody>
               </table>
             </div>

@@ -8,6 +8,7 @@ const { createHash } = require('node:crypto')
 const db = require('./db.cjs')
 const api = require('./api.cjs')
 const backups = require('./backup.cjs')
+const { createAnswers } = require('./answers.cjs')
 const { auth, session, bootstrap } = require('./auth.cjs')
 const { dashboard } = require('./dashboard.cjs')
 const { gdrive, init: initDrive } = require('./gdrive.cjs')
@@ -17,6 +18,8 @@ const { digits, phoneE164 } = require('./phone.cjs')
 const { waBroadcast } = require('./wa-broadcast.cjs')
 const photo = require('./photos.cjs')
 const { followups } = require('./followups.cjs')
+const { createPreorders } = require('./preorders.cjs')
+const preorders = createPreorders(api)
 const { createBackupScheduler } = require('./backup-scheduler.cjs')
 const { buildTallyExport, buildGstr1, tallyConfig, tallyConnection, validateTallyMap } = require('./tax-export.cjs')
 const { openCompanies, sendToTally } = require('./tally-send.cjs')
@@ -161,6 +164,10 @@ const CHANNEL_PERMISSION = {
   'metalRate:save': 'edit_saved',
   'rateMaster:save': 'edit_saved',
   'tagStock:updateRows': 'edit_saved',
+  // Putting a chip on a piece is part of tagging it; taking one off or swapping
+  // it changes what a stock count will find (the swap is checked in guard()).
+  'tagStock:linkRfid': 'daily',
+  'tagStock:unlinkRfid': 'edit_saved',
   'audit:list': 'view_financials',
   'audit:facets': 'view_financials',
   'followups:list': 'daily',
@@ -297,6 +304,8 @@ const CHANNEL_PERMISSION = {
   'holds:sweep': 'irreversible_stock',
   'reservations:set': 'irreversible_stock',
   'memos:close': 'irreversible_stock',
+  'sellerGoods:issue': 'irreversible_stock',
+  'sellerGoods:returnItems': 'irreversible_stock',
   'catalogue:removeAlias': 'manage_settings',
 }
 
@@ -420,6 +429,7 @@ function guard(channel, payload) {
   if (channel === 'reports:register' && payload?.book && payload.book !== 'SALES') { session.require('view_financials'); return }
   if (channel.startsWith('gdrive:')) { session.require('restore_backup'); return }
   if (channel === 'tagStock:saveBatch' && payload?.rows?.some(r => r.id)) { session.require('edit_saved'); return }
+  if (channel === 'tagStock:linkRfid' && payload?.replace) { session.require('edit_saved'); return }
   if (channel === 'branch:save' && payload?.id) { session.require('edit_saved'); return }
   if (channel === 'stockSettlement:save' && payload?.id) { session.require('edit_saved'); return }
   if (['sale:save', 'purchase:save', 'urd:save', 'saleReturn:save', 'purchaseReturn:save'].includes(channel) && payload?.head?.id || channel === 'voucher:save' && payload?.id) {
@@ -447,17 +457,18 @@ function guard(channel, payload) {
  * Errors are returned as { ok:false, error } rather than thrown across the bridge.
  */
 function registerIpc() {
-  const handle = (channel, fn) => ipcMain.handle(channel, async (event, payload) => {
+  const answers = createAnswers({ db })
+  const handle = (channel, fn) => ipcMain.handle(channel, async (event, payload, as) => {
     const maintenanceReads = new Set(['auth:status', 'auth:permissions', 'backup:status', 'gdrive:status', 'mobile:status'])
     if (backups.maintenanceActive() && !maintenanceReads.has(channel)) throw new Error('Restore in progress — try again in a minute')
     if (!['auth:status', 'auth:login', 'auth:logout', 'auth:changePassword', 'app:edition'].includes(channel) && auth.status().defaultPassword) {
       throw new Error('Please sign in as admin and change the default password before continuing')
     }
-    return fn(event, payload)
+    return fn(event, payload, as)
   })
-  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo, followups, taxExport, rawPrint })) {
+  for (const [group, methods] of Object.entries({ ...api, auth, gdrive, mobile, dashboard, waBroadcast, photo, followups, preorders, taxExport, rawPrint })) {
     for (const [name, fn] of Object.entries(methods)) {
-      handle(`${group}:${name}`, async (_evt, payload) => {
+      const answer = async (payload) => {
         try {
           guard(`${group}:${name}`, payload)
           // Some groups (Google Drive) are async; await covers both cases.
@@ -507,6 +518,18 @@ function registerIpc() {
           console.error(`[ipc] ${group}:${name}`, err.message)
           return { ok: false, error: err.message || String(err) }
         }
+      }
+      // The window asks for text: copying a big answer across as objects took
+      // longer than working it out.
+      handle(`${group}:${name}`, async (_evt, payload, as) => {
+        if (as !== 'text') return answer(payload)
+        const channel = `${group}:${name}`
+        try { guard(channel, payload) } catch { return JSON.stringify(await answer(payload)) }
+        const place = answers.ask(session.get(), channel, payload)
+        if (place.text) return place.text
+        const reply = await answer(payload), text = JSON.stringify(reply)
+        if (reply.ok) place.put(text)
+        return text
       })
     }
   }
@@ -537,6 +560,16 @@ function registerIpc() {
       // and the bottom of the bill never prints. Receipts and tags declare their
       // own size or none, and keep the printer's setting.
       if (/@page\s*\{[^}]*size:\s*A4/i.test(html)) opts.pageSize = 'A4'
+      // A custom label roll names its page in millimetres. Handing the driver
+      // that exact size is what lets any make of label printer feed one row per
+      // label, rather than laying it out on whatever paper the driver defaults to.
+      const labelPage = !opts.pageSize && /<meta name="label-page" content="([\d.]+) ([\d.]+)">/.exec(html)
+      if (labelPage) {
+        const [wMm, hMm] = [Number(labelPage[1]), Number(labelPage[2])]
+        if (wMm >= 10 && wMm <= 300 && hMm >= 8 && hMm <= 400) {
+          opts.pageSize = { width: Math.round(wMm * 1000), height: Math.round(hMm * 1000) }
+        }
+      }
       const ok = await new Promise((resolve) => {
         w.webContents.print(opts, (success, reason) => {
           if (!success && reason && reason !== 'cancelled') console.error('[print]', reason)

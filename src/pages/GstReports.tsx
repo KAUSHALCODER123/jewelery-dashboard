@@ -4,6 +4,7 @@ import { ReportActions } from '../lib/grid'
 import { Input, Loading, Segmented, useAsync } from '../lib/ui'
 import { dmy, money, todayISO } from '../lib/format'
 import { Gstr1ExportButton, TallyExportButton } from './TaxExport'
+import { Rows } from '../lib/rows'
 
 function fyStart(iso: string) {
   const d = new Date(iso)
@@ -99,7 +100,7 @@ function Return({ direction, from, to }: { direction: 'OUT' | 'IN'; from: string
                 <th className="r">IGST</th><th className="r">Total</th></tr>
             </thead>
             <tbody>
-              {d.rows.map((r: any, i: number) => (
+              <Rows of={d.rows}>{(r: any, i: number) => (
                 <tr key={i}>
                   <td>{dmy(r.date)}</td>
                   <td className="mono">{r.doc_no}</td>
@@ -113,7 +114,7 @@ function Return({ direction, from, to }: { direction: 'OUT' | 'IN'; from: string
                   <td className="r num">{r.igst ? money(r.igst) : '—'}</td>
                   <td className="r num strong">{money(r.total)}</td>
                 </tr>
-              ))}
+              )}</Rows>
               {d.rows.length === 0 && (
                 <tr><td colSpan={10} className="muted" style={{ textAlign: 'center', padding: 16 }}>No taxable supplies in this period</td></tr>
               )}
@@ -203,7 +204,7 @@ function Hsn({ from, to }: { from: string; to: string }) {
               <th className="r">Taxable</th><th className="r">Tax</th></tr>
           </thead>
           <tbody>
-            {d.rows.map((r: any, i: number) => (
+            <Rows of={d.rows}>{(r: any, i: number) => (
               <tr key={i}>
                 <td className="mono">{r.hsn}</td>
                 <td className="r num">{r.lines}</td>
@@ -211,7 +212,7 @@ function Hsn({ from, to }: { from: string; to: string }) {
                 <td className="r num">{money(r.taxable)}</td>
                 <td className="r num">{money(r.tax)}</td>
               </tr>
-            ))}
+            )}</Rows>
             {d.rows.length === 0 && (
               <tr><td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 16 }}>No sales in this period</td></tr>
             )}
@@ -254,7 +255,7 @@ function WithholdTable({ title, rows, total }: { title: string; rows: any[]; tot
             <tr><th>Date</th><th>Document</th><th>Party</th><th className="r">%</th><th className="r">Amount</th></tr>
           </thead>
           <tbody>
-            {rows.map((r: any, i: number) => (
+            <Rows of={rows}>{(r: any, i: number) => (
               <tr key={i}>
                 <td>{dmy(r.date)}</td>
                 <td className="mono">{r.doc_no}</td>
@@ -262,7 +263,7 @@ function WithholdTable({ title, rows, total }: { title: string; rows: any[]; tot
                 <td className="r num">{r.tcs_pct ?? r.tds_pct}</td>
                 <td className="r num">{money(r.amount)}</td>
               </tr>
-            ))}
+            )}</Rows>
             {rows.length === 0 && (
               <tr><td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 16 }}>Nothing withheld</td></tr>
             )}

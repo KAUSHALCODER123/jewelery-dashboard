@@ -67,8 +67,8 @@ function TallyExportDialog({ dates, close }: { dates: Dates; close: () => void }
         onClick={saveSettings}>Save settings</button>}
       <span className="spacer" />
       <button className="btn" onClick={saveFiles} disabled={invalid}>Save XML files</button>
-      <button className="btn btn-primary" onClick={send} disabled={invalid}>
-        {busy === 'sending' ? 'Sending…' : 'Send now'}</button>
+      {!window.api.cloud && <button className="btn btn-primary" onClick={send} disabled={invalid}>
+        {busy === 'sending' ? 'Sending…' : 'Send now'}</button>}
     </>
   }>
     <div className="form-grid cols-2">
@@ -79,7 +79,7 @@ function TallyExportDialog({ dates, close }: { dates: Dates; close: () => void }
     </div>
     <p className="hint">Sends every money entry for these dates: sales, purchases, returns, old gold, receipts,
       payments, orders, saving schemes, karagir labour and refining. Gold weights and stock stay here.
-      You can send the same dates again: Tally updates those vouchers. If you delete a bill here after sending it,
+      {window.api.cloud && 'Save the two files, then import them in Tally on the shop computer. '}You can send the same dates again: Tally updates those vouchers. If you delete a bill here after sending it,
       delete it in Tally too.</p>
     {config.loading && <Loading rows={4} />}
     {config.error && <p role="alert">{config.error}</p>}
@@ -94,14 +94,14 @@ function TallyExportDialog({ dates, close }: { dates: Dates; close: () => void }
             : <Input aria-label="Company in Tally" value={connection.company}
                 onChange={e => setConnectionEdits({ ...connectionEdits, company: e.target.value })} />}
         </Field>
-        <Field label="Tally on this computer or network">
+        {!window.api.cloud && <Field label="Tally on this computer or network">
           <button className="btn" disabled={!!busy} onClick={checkConnection}>
             {busy === 'checking' ? 'Checking…' : 'Find open companies'}</button>
-        </Field>
+        </Field>}
       </div>
       <Check checked={openingBalances} onChange={setOpeningBalances}
         label="Also set opening balances. Replaces the ones in Tally, so use it only the first time." />
-      <details style={{ marginTop: 12 }}>
+      {!window.api.cloud && <details style={{ marginTop: 12 }}>
         <summary>Tally is on another computer</summary>
         <div className="form-grid cols-2" style={{ marginTop: 12 }}>
           <Field label="Computer address"><Input aria-label="Tally computer address" value={connection.host}
@@ -109,7 +109,7 @@ function TallyExportDialog({ dates, close }: { dates: Dates; close: () => void }
           <Field label="Port"><Input aria-label="Tally port" inputMode="numeric" value={connection.port}
             onChange={e => setConnectionEdits({ ...connectionEdits, port: e.target.value })} /></Field>
         </div>
-      </details>
+      </details>}
       <details style={{ marginTop: 12 }}>
         <summary>Ledger names</summary>
         <div className="form-grid cols-2" style={{ marginTop: 12 }}>

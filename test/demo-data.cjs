@@ -4,10 +4,12 @@
  * so what you click through is exactly what the tests exercise.
  */
 
+const { localISODate } = require('../electron/calc.cjs')
+
 const d = (offsetDays = 0) => {
   const t = new Date()
   t.setDate(t.getDate() + offsetDays)
-  return t.toISOString().slice(0, 10)
+  return localISODate(t) // the shop's day: UTC is still yesterday until 5:30 am in India
 }
 
 function seed(api) {

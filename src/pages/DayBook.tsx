@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { Empty, Input, Loading, useAsync } from '../lib/ui'
 import { drcr, money, todayISO, wt } from '../lib/format'
 import { ReportActions } from '../lib/grid'
+import { Rows } from '../lib/rows'
 
 export default function DayBook() {
   const [from, setFrom] = useState(todayISO())
@@ -144,13 +145,13 @@ export default function DayBook() {
                     )}
 
                     <Head>Cash And Bank Accounts</Head>
-                    {(d.accounts || []).map((a: any) => (
+                    <Rows of={d.accounts || []}>{(a: any) => (
                       <tr key={a.id}>
                         <td>{a.name}</td>
                         <td className="r num">{fmtDrCr(a.opening)}</td>
                         <td className="r num strong">{fmtDrCr(a.closing)}</td>
                       </tr>
-                    ))}
+                    )}</Rows>
 
                     <Head>Today Received Details</Head>
                     {!(d.receivedBy || []).length ? (

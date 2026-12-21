@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { Field, Input, Loading, useAsync, useDebounced } from '../lib/ui'
 import { ReportActions } from '../lib/grid'
 import { money, todayISO, wt } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 /**
  * Changeover Check — this shop's books against the ones it is coming from.
@@ -154,12 +155,12 @@ function PartyList({ title, rows }: { title: string; rows: any[] }) {
             <table className="data">
               <thead><tr><th>Name</th><th className="r">Amount</th></tr></thead>
               <tbody>
-                {rows.map((r: any) => (
+                <Rows of={rows}>{(r: any) => (
                   <tr key={r.name}>
                     <td>{r.name}</td>
                     <td className="r num strong">₹{money(r.amount)}</td>
                   </tr>
-                ))}
+                )}</Rows>
               </tbody>
             </table>
           </div>

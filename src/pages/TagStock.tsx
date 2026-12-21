@@ -9,8 +9,12 @@ import {
 import { fineWeight, netWeight, num, r3 } from '../lib/calc'
 import { dmy, money, toCsv, wt } from '../lib/format'
 import { LABEL_SIZES, labelSheetHtml, type LabelSize } from '../print/barcode'
+import { customLabelHtml } from '../print/customLabel'
 import { GridSettingsButton, useGridCols, type GridCol } from '../lib/grid'
+import { useRfidOn } from '../lib/rfid'
+import RfidLink from './RfidLink'
 import { ScaleButton, scaleWeightProps } from '../lib/scale'
+import { Rows } from '../lib/rows'
 
 type Row = {
   id?: number
@@ -101,6 +105,9 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
   // Reprint protection: "Not printed" lists only pieces whose label has never
   // been run, so a batch can be finished without labelling anything twice.
   const [printedFilter, setPrintedFilter] = useState('ALL')
+  const rfidOn = useRfidOn()
+  const [rfidFilter, setRfidFilter] = useState('')
+  const [linking, setLinking] = useState<any[] | null>(null)
   const [photoTag, setPhotoTag] = useState<any>(null)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [labelling, setLabelling] = useState<any[] | null>(null)
@@ -113,9 +120,9 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
   const existing = useAsync(
     () => window.api.tagStock.page({
       ...stockFilters, page:stockPage, status: statusFilter, search: q,
-      printed: printedFilter === 'ALL' ? undefined : printedFilter,
+      printed: printedFilter === 'ALL' ? undefined : printedFilter, rfid: rfidFilter,
     }),
-    [q, statusFilter, printedFilter, stockPage, stockFilters]
+    [q, statusFilter, printedFilter, rfidFilter, stockPage, stockFilters]
   )
 
   const selectedItem = useMemo(
@@ -347,7 +354,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
   }
 
   const exportCsv = async () => {
-    const rs = selectedRows.length ? selectedRows : (await window.api.tagStock.page({...stockFilters,status:statusFilter,search:q,printed:printedFilter})).rows
+    const rs = selectedRows.length ? selectedRows : (await window.api.tagStock.page({...stockFilters,status:statusFilter,search:q,printed:printedFilter==='ALL'?undefined:printedFilter,rfid:rfidFilter})).rows
     const csv = toCsv(
       ['Tag', 'Item', 'Group', 'Gross Wt', 'Net Wt', 'Purity', 'Fine Wt', 'Qty',
         'Cost/Gm', 'Cost Value', 'Location', 'HUID', 'Status'],
@@ -740,6 +747,11 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                 <button className="btn btn-sm btn-primary" onClick={() => setLabelling(selectedRows)}>
                   <Icon.print /> Print labels
                 </button>
+                {rfidOn && selectedRows.some((r: any) => r.status === 'IN_STOCK') && (
+                  <button className="btn btn-sm" onClick={() => setLinking(selectedRows.filter((r: any) => r.status === 'IN_STOCK'))}>
+                    <Icon.tag /> Link RFID
+                  </button>
+                )}
                 <button className="btn btn-sm btn-danger" onClick={() => setConfirmBulkDelete(true)}>
                   <Icon.trash /> Delete
                 </button>
@@ -763,6 +775,13 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                 { value: 'NO', label: 'Not printed only' },
                 { value: 'YES', label: 'Already printed' },
               ]} />
+            {rfidOn && <Select value={rfidFilter}
+              onChange={(v) => { setRfidFilter(v); setStockPage(1); setSelected(new Set()) }}
+              options={[
+                { value: '', label: 'Any RFID' },
+                { value: 'MISSING', label: 'No RFID yet' },
+                { value: 'PRESENT', label: 'RFID linked' },
+              ]} />}
             <button className="btn btn-sm" onClick={()=>run(exportCsv)}><Icon.download /> Export</button>
           </div>
         </div>
@@ -780,11 +799,11 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                     </th>
                     <th>Tag</th><th>Item</th><th>Group</th>
                     <th className="r">Gross</th><th className="r">Net</th><th className="r">Purity</th>
-                    <th>Location</th><th>Label</th><th>Status</th>
+                    <th>Location</th><th>Label</th>{rfidOn && <th>RFID</th>}<th>Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rowsOut.map((r: any) => (
+                  <Rows of={rowsOut}>{(r: any) => (
                     <tr key={r.id} className={selected.has(r.id) ? 'selected' : ''}>
                       <td>
                         <input type="checkbox" checked={selected.has(r.id)}
@@ -806,13 +825,17 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                             </span>
                           : <span className="badge badge-warn">Not printed</span>}
                       </td>
+                      {rfidOn && <td>
+                        {r.rfid ? <span className="badge badge-ok" title={r.rfid}>Linked</span>
+                          : <span className="badge badge-mute">None</span>}
+                      </td>}
                       <td>
                         <span className={`badge ${r.status === 'IN_STOCK' ? 'badge-ok' : 'badge-mute'}`}>
                           {r.status === 'IN_STOCK' ? 'In stock' : r.status === 'SOLD' ? 'Sold' : 'Melted'}
                         </span>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr>
@@ -821,7 +844,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
                     <td className="r num">{wt(rowsOut.reduce((s: number, r: any) => s + num(r.net_wt), 0))}</td>
                     <td></td>
                     <td className="r num">{wt(rowsOut.reduce((s: number, r: any) => s + num(r.final_wt), 0))}</td>
-                    <td colSpan={2}></td>
+                    <td colSpan={rfidOn ? 3 : 2}></td>
                   </tr>
                 </tfoot>
               </table>
@@ -831,6 +854,7 @@ export default function TagStock({ purchaseId }: { purchaseId?: number } = {}) {
       </div>
 
       {photoTag && <Modal title={`Tag ${photoTag.tag} photos`} onClose={() => setPhotoTag(null)}><PhotoStrip ownerType="tag" ownerId={photoTag.id} /></Modal>}
+      {linking && <RfidLink pieces={linking} onClose={() => { setLinking(null); setSelected(new Set()); existing.reload() }} />}
       {importing && (
         <ImportCsv defaults={defaults} onClose={() => setImporting(false)}
           onImport={(parsed) => {
@@ -1027,7 +1051,7 @@ function ImportCsv({ defaults, onClose, onImport }: {
                     <th>Location</th></tr>
                 </thead>
                 <tbody>
-                  {parsed.slice(0, 50).map((r, i) => {
+                  <Rows of={parsed.slice(0, 50)}>{(r, i) => {
                     const net = netWeight(r)
                     return (
                       <tr key={i}>
@@ -1039,7 +1063,7 @@ function ImportCsv({ defaults, onClose, onImport }: {
                         <td>{r.location}</td>
                       </tr>
                     )
-                  })}
+                  }}</Rows>
                 </tbody>
               </table>
             </div>
@@ -1108,13 +1132,13 @@ function OpeningMetalModal({ onClose, onSaved }: { onClose: () => void; onSaved:
           <table className="data">
             <thead><tr><th>Metal</th><th className="r">Fine Wt</th><th>Entered</th></tr></thead>
             <tbody>
-              {existing.data.map((o: any) => (
+              <Rows of={existing.data}>{(o: any) => (
                 <tr key={o.metal}>
                   <td>{o.metal}</td>
                   <td className="r num strong">{wt(o.fine_wt)} g</td>
                   <td className="muted small">{o.entry_date}</td>
                 </tr>
-              ))}
+              )}</Rows>
             </tbody>
           </table>
           <p className="small muted">
@@ -1140,7 +1164,7 @@ export function PrintLabels(props: PrintLabelsProps) {
   if (settings.data.tag_print_mode === 'tspl') {
     return <DirectPrintLabels {...props} printer={settings.data.tspl_printer} />
   }
-  return <DriverPrintLabels {...props} />
+  return <DriverPrintLabels {...props} labelProfile={settings.data.label_profile || ''} />
 }
 
 function DirectPrintLabels({ tags, onClose, onPrinted, printer }: PrintLabelsProps & { printer?: string }) {
@@ -1172,9 +1196,28 @@ function DirectPrintLabels({ tags, onClose, onPrinted, printer }: PrintLabelsPro
   </Modal>
 }
 
-function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
+type SheetChoice = LabelSize | 'custom'
+const SHEET_CHOICES: { value: SheetChoice; label: string; hint: string }[] = [
+  { value: 'custom', label: 'My label (from Settings)',
+    hint: 'Your own label size, printer offsets and image — set up in Settings → Print & Pay. Works with any label printer.' },
+  ...LABEL_SIZES,
+]
+
+function DriverPrintLabels({ tags, onClose, onPrinted, labelProfile }: PrintLabelsProps & { labelProfile: string }) {
   const company = useAsync(() => window.api.company.read(), [])
-  const [size, setSize] = useState<LabelSize>('tsc-100x15')
+  // The last sheet picked on this machine; a shop that has set up its own label
+  // starts on it.
+  const [size, setSizeState] = useState<SheetChoice>(() => {
+    try {
+      const v = localStorage.getItem('label.size')
+      if (SHEET_CHOICES.some((c) => c.value === v)) return v as SheetChoice
+    } catch { /* ignore */ }
+    return labelProfile ? 'custom' : 'tsc-100x15'
+  })
+  const setSize = (v: SheetChoice) => {
+    setSizeState(v)
+    try { localStorage.setItem('label.size', v) } catch { /* ignore */ }
+  }
   const [copies, setCopies] = useState(1)
   const [skip, setSkip] = useState(0)
   // How long the printable head of the rat-tail tag is. Remembered per machine
@@ -1202,16 +1245,18 @@ function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
   })
 
   const html = useMemo(
-    () => labelSheetHtml(tags, {
+    () => size === 'custom'
+      ? customLabelHtml(tags, labelProfile, { copies, skip, shopName: company.data?.name || '' })
+      : labelSheetHtml(tags, {
       size, copies, skip, headMm, backMm, shiftMm, ...opts,
       // The shop name has no room on the small tag; it is the item and the
       // weights the counter needs to read.
       shopName: size === 'tsc-100x15' ? '' : (company.data?.name || ''),
     }),
-    [tags, size, copies, skip, headMm, backMm, shiftMm, opts, company.data]
+    [tags, size, copies, skip, headMm, backMm, shiftMm, opts, company.data, labelProfile]
   )
 
-  const sizeInfo = LABEL_SIZES.find((s) => s.value === size)
+  const sizeInfo = SHEET_CHOICES.find((s) => s.value === size)
 
   return (
     <Modal wide title={`Print Barcode Labels — ${tags.length} tag${tags.length === 1 ? '' : 's'}`}
@@ -1234,8 +1279,8 @@ function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
       <div style={{ display: 'grid', gridTemplateColumns: '250px 1fr', gap: 16, alignItems: 'start' }}>
         <div className="col" style={{ gap: 12 }}>
           <Field label="Label size" hint={sizeInfo?.hint}>
-            <Select value={size} onChange={(v) => setSize(v as LabelSize)}
-              options={LABEL_SIZES.map((s) => ({ value: s.value, label: s.label }))} />
+            <Select value={size} onChange={(v) => setSize(v as SheetChoice)}
+              options={SHEET_CHOICES.map((s) => ({ value: s.value, label: s.label }))} />
           </Field>
           <div className="row" style={{ gap: 10 }}>
             <Field label="Copies each">
@@ -1281,6 +1326,10 @@ function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
                 }} />
             </Field>
           )}
+          {size === 'custom' ? <p className="small muted" style={{ margin: 0 }}>
+            {labelProfile ? 'What prints, the image and the alignment come from Settings → Print & Pay → Barcode label setup.'
+              : 'No label is set up yet, so a plain 50 × 25 mm label is shown. Set yours up in Settings → Print & Pay → Barcode label setup.'}
+          </p> : <>
           <div className="section-title">Show on the label</div>
           {size === 'tsc-100x15' && <Check label="Company logo" checked={opts.showLogo}
             onChange={(v) => setOpts({ ...opts, showLogo: v })} />}
@@ -1292,6 +1341,7 @@ function DriverPrintLabels({ tags, onClose, onPrinted }: PrintLabelsProps) {
             onChange={(v) => setOpts({ ...opts, showGross: v })} />
           <Check label="Net weight" checked={opts.showNet}
             onChange={(v) => setOpts({ ...opts, showNet: v })} />
+          </>}
         </div>
 
         <div>

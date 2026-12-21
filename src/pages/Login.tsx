@@ -7,7 +7,9 @@ import { Field, Input } from '../lib/ui'
  * user is authenticated in the main process.
  */
 export default function Login({ onSignedIn, edition }: { onSignedIn: (u: any) => void; edition: 'pro' | 'free' }) {
-  const [username, setUsername] = useState('admin')
+  const cloud = !!window.api.cloud
+  const [shop, setShop] = useState(() => localStorage.getItem('shop-code') || '')
+  const [username, setUsername] = useState(cloud ? localStorage.getItem('last-username') || '' : 'admin')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -20,7 +22,7 @@ export default function Login({ onSignedIn, edition }: { onSignedIn: (u: any) =>
     window.api.auth.status()
       .then((s: any) => setFirstRun(!!s.defaultPassword))
       .catch(() => {})
-    pwRef.current?.focus()
+    if (!cloud || shop) pwRef.current?.focus()
   }, [])
 
   const submit = async (e?: React.FormEvent) => {
@@ -29,7 +31,8 @@ export default function Login({ onSignedIn, edition }: { onSignedIn: (u: any) =>
     setBusy(true)
     setError('')
     try {
-      const user = await window.api.auth.login({ username, password })
+      const user = await window.api.auth.login(cloud ? { shop, username, password } : { username, password })
+      if (cloud) { localStorage.setItem('shop-code', shop.trim().toLowerCase()); localStorage.setItem('last-username', user.username) }
       if (user.mustChangePassword) {
         if (user.username.toLowerCase() !== 'admin') {
           await window.api.auth.logout()
@@ -73,10 +76,14 @@ export default function Login({ onSignedIn, edition }: { onSignedIn: (u: any) =>
         </div>
 
         <div className="form-grid" style={{ gap: 12 }}>
+          {cloud && <Field label="Shop code">
+            <Input value={shop} autoComplete="organization" autoCapitalize="none" autoFocus={!shop}
+              onChange={(e) => setShop(e.target.value)} />
+          </Field>}
           <Field label="Username">
             <Input
               value={username}
-              autoComplete="username"
+              autoComplete="username" autoCapitalize="none"
               onChange={(e) => setUsername(e.target.value)}
             />
           </Field>
@@ -98,7 +105,7 @@ export default function Login({ onSignedIn, edition }: { onSignedIn: (u: any) =>
           </div>
         )}
 
-        <button className="btn btn-primary" type="submit" disabled={busy || !password}
+        <button className="btn btn-primary" type="submit" disabled={busy || !password || (cloud && !shop.trim())}
           style={{ width: '100%', height: 38 }}>
           {busy ? <span className="spinner" /> : <Icon.check />}
           {busy ? 'Signing in…' : 'Sign In'}
@@ -114,7 +121,7 @@ export default function Login({ onSignedIn, edition }: { onSignedIn: (u: any) =>
         )}
       </form>
 
-      <div className="login-foot">Offline · Your data stays on this computer</div>
+      <div className="login-foot">{cloud ? 'Each shop sees only its own books' : 'Offline · Your data stays on this computer'}</div>
     </div>
   )
 }

@@ -391,6 +391,8 @@ table.data td {
 }
 table.data tbody tr { transition: background var(--fast) var(--ease); }
 table.data tbody tr:hover { background: var(--surface-2); }
+table tr.rows-gap, table.data tbody tr.rows-gap:hover { background: none; }
+table tr.rows-gap td, table.data tr.rows-gap td { padding: 0; border: 0; }
 table.data tbody tr.selected { background: var(--gold-soft); }
 table.data tbody tr.clickable { cursor: pointer; }
 table.data .r { text-align: right; }

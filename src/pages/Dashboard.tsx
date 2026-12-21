@@ -1,7 +1,7 @@
 import React from 'react'
 import { RateStrip } from '../lib/RateStrip'
 import { dmy, money, wt } from '../lib/format'
-import { Empty, Loading, useAction, useAsync } from '../lib/ui'
+import { Empty, Loading, useAction, useAsync, useLive } from '../lib/ui'
 import { getBackupHealth } from '../lib/backupHealth'
 
 type Go = (name: string, params?: any) => void
@@ -34,12 +34,13 @@ export default function Dashboard({ go }: { go: Go }) {
     return { summary, attention, leakage, ageing, privileged, followUpSummary, canBackup, backupStatus }
   }, [])
 
+  useLive(reload)
   React.useEffect(() => {
     window.addEventListener('metal-rates-changed', reload)
     return () => window.removeEventListener('metal-rates-changed', reload)
   }, [reload])
 
-  if (loading) return <Loading rows={6} />
+  if (loading && !data) return <Loading rows={6} />
   if (error) return <Empty title={error === 'Dashboard data unavailable' ? error : 'Could not load dashboard'} action={<button className="btn" onClick={reload}>Try again</button>}>{error !== 'Dashboard data unavailable' && error}</Empty>
   if (!data) return <Empty title="Dashboard data unavailable" />
   const { summary: rawSummary, attention, leakage, ageing, privileged, followUpSummary, canBackup, backupStatus } = data

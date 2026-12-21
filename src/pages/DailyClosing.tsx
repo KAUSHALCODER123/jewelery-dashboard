@@ -4,6 +4,7 @@ import { Empty, Field, Input, Loading, Modal, useAction } from '../lib/ui'
 import { num } from '../lib/calc'
 import { dmy, money, todayISO } from '../lib/format'
 import { Pagination } from '../lib/inventory'
+import { Rows } from '../lib/rows'
 
 /**
  * Daily closing (T08): count the cash in the drawer against the Cash Book,
@@ -240,7 +241,7 @@ function Session({ s, busy, act, onAsk, onMatch }: {
                 <thead><tr><th>Particulars</th><th>Doc</th><th className="r">In</th><th className="r">Out</th><th className="r">Balance</th></tr></thead>
                 <tbody>
                   <tr className="muted"><td colSpan={4}>Opening</td><td className="r num">{money(exp.opening)}</td></tr>
-                  {(exp.entries || []).map((e: any, i: number) => (
+                  <Rows of={exp.entries || []}>{(e: any, i: number) => (
                     <tr key={i}>
                       <td>{e.particulars}</td>
                       <td className="mono small">{e.doc_type} {e.doc_no}</td>
@@ -248,7 +249,7 @@ function Session({ s, busy, act, onAsk, onMatch }: {
                       <td className="r num">{num(e.credit) ? money(e.credit) : ''}</td>
                       <td className="r num">{money(e.balance)}</td>
                     </tr>
-                  ))}
+                  )}</Rows>
                   {!(exp.entries || []).length && <tr><td colSpan={5} className="muted">No cash moved on this day.</td></tr>}
                 </tbody>
                 <tfoot>
@@ -274,7 +275,7 @@ function Session({ s, busy, act, onAsk, onMatch }: {
           <table className="data">
             <thead><tr><th>Document</th><th>Account</th><th className="r">Received</th><th className="r">Settled</th><th className="r">Pending</th></tr></thead>
             <tbody>
-              {(s.non_cash || []).map((r: any) => (
+              <Rows of={s.non_cash || []}>{(r: any) => (
                 <tr key={`${r.doc_type}:${r.doc_id}`}>
                   <td className="mono">{r.doc_type} {r.doc_no}</td>
                   <td>{r.account}</td>
@@ -282,7 +283,7 @@ function Session({ s, busy, act, onAsk, onMatch }: {
                   <td className="r num">{money(r.matched)}</td>
                   <td className="r num" style={{ color: r.amount - r.matched > 0.004 ? 'var(--warn)' : undefined }}>{money(r.amount - r.matched)}</td>
                 </tr>
-              ))}
+              )}</Rows>
               {!(s.non_cash || []).length && <tr><td colSpan={5} className="muted">No bank, card or UPI receipts on this day.</td></tr>}
             </tbody>
           </table>
@@ -290,7 +291,7 @@ function Session({ s, busy, act, onAsk, onMatch }: {
             <table className="data" style={{ marginTop: 12 }}>
               <thead><tr><th>Provider</th><th>Reference</th><th className="r">Settled net</th><th>Against</th><th className="r">Amount</th></tr></thead>
               <tbody>
-                {s.matches.map((m: any) => (
+                <Rows of={s.matches}>{(m: any) => (
                   <tr key={m.id}>
                     <td>{m.provider || '—'}</td>
                     <td className="mono">{m.provider_ref}</td>
@@ -298,7 +299,7 @@ function Session({ s, busy, act, onAsk, onMatch }: {
                     <td className="mono small">{m.source_type} #{m.source_id}</td>
                     <td className="r num">₹{money(m.amount)}</td>
                   </tr>
-                ))}
+                )}</Rows>
               </tbody>
             </table>
           )}
@@ -386,7 +387,7 @@ function History({ onClose, onPick }: { onClose: () => void; onPick: (id: number
           <table className="data">
             <thead><tr><th>Date</th><th>Status</th><th className="r">Expected</th><th className="r">Counted</th><th className="r">Variance</th><th /></tr></thead>
             <tbody>
-              {data.rows.map((r: any) => (
+              <Rows of={data.rows}>{(r: any) => (
                 <tr key={r.id}>
                   <td>{dmy(r.business_date)}</td>
                   <td><span className={`badge ${STATUS_BADGE[r.status] || 'badge-mute'}`}>{r.status}</span></td>
@@ -395,7 +396,7 @@ function History({ onClose, onPick }: { onClose: () => void; onPick: (id: number
                   <td className="r num" style={{ color: tone(num(r.variance)) }}>{r.variance == null ? '—' : signed(num(r.variance))}</td>
                   <td className="r"><button className="btn btn-sm" onClick={() => onPick(r.id)}>Open</button></td>
                 </tr>
-              ))}
+              )}</Rows>
               {!data.rows.length && <tr><td colSpan={6} className="muted">No closes yet.</td></tr>}
             </tbody>
           </table>

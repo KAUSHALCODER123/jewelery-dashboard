@@ -60,6 +60,10 @@ function open(userDataDir, { skipRestoreRecovery = false } = {}) {
   db = new Database(file)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
+  // Read from memory rather than asking Windows for each page of the file.
+  db.pragma('cache_size = -64000')
+  db.pragma('mmap_size = 268435456')
+  db.pragma('temp_store = MEMORY')
   require('./item-mode-migration.cjs')(db)
 
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8')
@@ -70,7 +74,9 @@ function open(userDataDir, { skipRestoreRecovery = false } = {}) {
     db.exec(`CREATE TRIGGER IF NOT EXISTS photo_after_delete_${table} AFTER DELETE ON ${table}
       BEGIN DELETE FROM photo WHERE owner_type='${type}' AND owner_id=OLD.id; END;`)
   }
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_stock_discovery ON tag_stock(status,item_id,net_wt);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_stock_shelf ON tag_stock(status, item_id, net_wt, gross_wt, final_wt, purchase_rate);
+    CREATE INDEX IF NOT EXISTS idx_stock_labelled ON tag_stock(item_id, entry_date, net_wt);
+    DROP INDEX IF EXISTS idx_stock_discovery;
     CREATE INDEX IF NOT EXISTS idx_stock_location ON tag_stock(location,shelf_tray,status);
     CREATE INDEX IF NOT EXISTS idx_stock_huid ON tag_stock(huid COLLATE NOCASE);
     CREATE INDEX IF NOT EXISTS idx_item_discovery ON item(item_type_id,item_group_id,design_id);
@@ -82,12 +88,42 @@ function open(userDataDir, { skipRestoreRecovery = false } = {}) {
     CREATE INDEX IF NOT EXISTS idx_voucher_party ON voucher(party_id, voucher_date);
     CREATE INDEX IF NOT EXISTS idx_voucher_date ON voucher(voucher_date, kind);
     CREATE INDEX IF NOT EXISTS idx_metal_party ON metal_entry(party_id, metal);
-    CREATE INDEX IF NOT EXISTS idx_hallmark_item_batch ON hallmark_item(batch_id, outcome);`)
+    CREATE INDEX IF NOT EXISTS idx_hallmark_item_batch ON hallmark_item(batch_id, outcome);
+    CREATE INDEX IF NOT EXISTS idx_loose_sum ON loose_stock(is_urd, metal, entry_date, direction, gross_wt, net_wt, fine_wt);
+    DROP INDEX IF EXISTS idx_ledger_party;
+    DROP INDEX IF EXISTS idx_ledger_acct;`)
+  indexLinks()
   seed()
   backfillLooseSales()
   foldLooseItemTags()
   relinkSoldTags()
   return db
+}
+
+/**
+ * Every column that points at another row gets an index, read off the schema
+ * itself so a new table cannot forget one. Without it, opening one bill read
+ * every line of every bill, and deleting a parent row scanned each child table.
+ * Books entries point at their document by (doc_type, doc_id) instead of a
+ * foreign key, so those are named here.
+ */
+const DOC_ROWS = ['ledger_entry', 'metal_entry', 'loose_stock', 'item_stock', 'custody_event']
+function indexLinks() {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all()
+  for (const { name: table } of tables) {
+    const led = new Set(db.pragma(`table_info(${table})`).filter((c) => c.pk === 1).map((c) => c.name))
+    for (const index of db.pragma(`index_list(${table})`)) {
+      if (!index.partial) led.add(db.pragma(`index_info(${index.name})`)[0]?.name)
+    }
+    for (const { from } of db.pragma(`foreign_key_list(${table})`)) {
+      if (led.has(from)) continue
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_link_${table}_${from} ON ${table}(${from})`)
+      led.add(from)
+    }
+  }
+  for (const table of DOC_ROWS) {
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_doc_${table} ON ${table}(doc_type, doc_id)`)
+  }
 }
 
 /**
@@ -272,6 +308,19 @@ function migrate() {
     failed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, client_key TEXT
   );`)
   addCol('wa_broadcast', 'client_key', 'TEXT')
+  // Pre-orders are order_booking rows with kind='PREORDER': the agreed period,
+  // and the gold rate (and its group) on the booking day for rate follow-ups.
+  addCol('order_booking', 'kind', "TEXT NOT NULL DEFAULT 'ORDER'")
+  addCol('order_booking', 'period_days', 'INTEGER NOT NULL DEFAULT 0')
+  addCol('order_booking', 'booking_rate', 'REAL NOT NULL DEFAULT 0')
+  addCol('order_booking', 'rate_group_id', 'INTEGER')
+  db.exec(`CREATE TABLE IF NOT EXISTS preorder_followup (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES order_booking(id) ON DELETE CASCADE,
+    stage TEXT NOT NULL, message TEXT NOT NULL, actor TEXT DEFAULT '',
+    sent_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_preorder_followup_order ON preorder_followup(order_id);`)
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS wa_broadcast_client_key ON wa_broadcast(client_key) WHERE client_key IS NOT NULL')
   const recipientSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='wa_broadcast_recipient'").get()?.sql || ''
   if (recipientSql && !recipientSql.includes('claimed_at')) {
@@ -388,6 +437,8 @@ function migrate() {
   addCol('item', 'print_name_local', "TEXT NOT NULL DEFAULT ''")
   addCol('tag_stock', 'label_printed_at', "TEXT DEFAULT ''")
   addCol('tag_stock', 'label_print_count', 'INTEGER NOT NULL DEFAULT 0')
+  addCol('tag_stock', 'rfid', "TEXT NOT NULL DEFAULT ''")
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_rfid ON tag_stock(rfid) WHERE rfid <> ''`)
 
   // Card-swipe fee handling on bank accounts.
   addCol('account', 'is_card_swap', 'INTEGER NOT NULL DEFAULT 0')
@@ -745,6 +796,7 @@ function seed() {
     ['RECEIPT', 'VR', 'Receipt voucher'],
     ['PAYMENT', 'VP', 'Payment voucher'],
     ['ORDER', 'NO', 'New order'],
+    ['ORDER', 'PO', 'Pre-order'],
     ['GSS', 'GS', 'Gold saving account'],
     ['GSSRCT', 'GR', 'Gold saving receipt'],
     ['SETTLE', 'SO', 'Stock cash settlement'],

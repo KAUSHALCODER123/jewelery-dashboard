@@ -6,6 +6,7 @@ import {
 import { ReportActions } from '../lib/grid'
 import { dmy, money, todayISO, wt } from '../lib/format'
 import { num } from '../lib/calc'
+import { Rows } from '../lib/rows'
 
 /**
  * Branches and stock transfer.
@@ -65,7 +66,7 @@ function Transfers() {
                 <th className="r">Gross Wt</th><th className="r">Fine Wt</th>
                 <th className="r">Value at Cost</th></tr></thead>
               <tbody>
-                {(positions.data || []).map((p: any) => (
+                <Rows of={positions.data || []}>{(p: any) => (
                   <tr key={p.branch}>
                     <td className="strong">{p.branch}</td>
                     <td className="r num">{p.pieces}</td>
@@ -73,7 +74,7 @@ function Transfers() {
                     <td className="r num strong">{wt(p.fine_wt)}</td>
                     <td className="r num">{money(p.cost_value)}</td>
                   </tr>
-                ))}
+                )}</Rows>
               </tbody>
             </table>
           )}
@@ -92,7 +93,7 @@ function Transfers() {
                 <thead><tr><th>Doc No</th><th>Date</th><th>From</th><th>To</th>
                   <th className="r">Pieces</th><th>Remarks</th><th></th></tr></thead>
                 <tbody>
-                  {rows.map((r: any) => (
+                  <Rows of={rows}>{(r: any) => (
                     <tr key={r.id} className="clickable" onClick={() => setOpenId(r.id)}>
                       <td className="mono strong">{r.doc_no}</td>
                       <td>{dmy(r.transfer_date)}</td>
@@ -107,7 +108,7 @@ function Transfers() {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>
@@ -157,8 +158,16 @@ function TransferModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const add = (tag: string) => {
     const t = tag.trim()
     if (!t || tags.includes(t)) return
-    setTags((ts) => [...ts, t])
+    setTags((ts) => (ts.includes(t) ? ts : [...ts, t]))
     setScan('')
+  }
+  // A scan may be an RFID chip: what is listed is always the piece's own tag. A
+  // tag nobody knows is still listed as typed, and saving says what is wrong.
+  const addScan = async (typed: string) => {
+    if (!typed.trim()) return
+    setScan('')
+    const hit = await run(() => window.api.tagStock.findByTag({ tag: typed.trim() }).then((t: any) => t?.tag || typed))
+    if (hit) add(hit)
   }
 
   const save = async () => {
@@ -200,7 +209,7 @@ function TransferModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           <Input className="mono" value={scan} disabled={!f.from_branch}
             placeholder="Scan a barcode and press Enter"
             onChange={(e) => setScan(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') add(scan) }} />
+            onKeyDown={(e) => { if (e.key === 'Enter') addScan(e.currentTarget.value) }} />
         </Field>
 
         <div className="span-2">
@@ -227,7 +236,7 @@ function TransferModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 <thead><tr><th>Tag</th><th>Item</th><th className="r">Gross</th>
                   <th className="r">Fine</th><th></th></tr></thead>
                 <tbody>
-                  {here.map((t: any) => (
+                  <Rows of={here}>{(t: any) => (
                     <tr key={t.id}>
                       <td className="mono">{t.tag}</td>
                       <td>{t.item_name}</td>
@@ -240,7 +249,7 @@ function TransferModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>
@@ -267,7 +276,7 @@ function TransferDetail({ id, onClose }: { id: number; onClose: () => void }) {
             <thead><tr><th>Tag</th><th>Item</th><th>Was at</th><th>Now at</th>
               <th className="r">Fine Wt</th></tr></thead>
             <tbody>
-              {d.items.map((i: any) => (
+              <Rows of={d.items}>{(i: any) => (
                 <tr key={i.id}>
                   <td className="mono strong">{i.tag}</td>
                   <td>{i.item_name}</td>
@@ -275,7 +284,7 @@ function TransferDetail({ id, onClose }: { id: number; onClose: () => void }) {
                   <td>{i.location}</td>
                   <td className="r num">{wt(i.final_wt)}</td>
                 </tr>
-              ))}
+              )}</Rows>
             </tbody>
           </table>
         </>
@@ -318,7 +327,7 @@ function BranchList() {
             <table className="data">
               <thead><tr><th>Branch</th><th>Address</th><th className="r">Pieces Held</th><th></th></tr></thead>
               <tbody>
-                {(list.data || []).map((b: any) => (
+                <Rows of={list.data || []}>{(b: any) => (
                   <tr key={b.id}>
                     <td className="strong">{b.name}
                       {!!b.is_main && <span className="badge badge-gold" style={{ marginLeft: 6 }}>Main</span>}
@@ -335,7 +344,7 @@ function BranchList() {
                         }}><Icon.trash /></button>
                     </td>
                   </tr>
-                ))}
+                )}</Rows>
               </tbody>
             </table>
           )}

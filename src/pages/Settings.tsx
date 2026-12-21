@@ -16,7 +16,10 @@ import GoogleDrive from './GoogleDrive'
 import MobileAccess from './MobileAccess'
 import { getBackupHealth } from '../lib/backupHealth'
 import ScaleSettings from './settings/ScaleSettings'
+import RfidSettings from './settings/RfidSettings'
 import PrintPaySettings from './settings/PrintPaySettings'
+import LabelSetupSettings from './settings/LabelSetupSettings'
+import { Rows } from '../lib/rows'
 
 /**
  * Making Master and Wastage Master — default making charges and wastage
@@ -81,7 +84,7 @@ function RateMasters() {
                 <th></th></tr>
             </thead>
             <tbody>
-              {rules.data.map((r: any) => (
+              <Rows of={rules.data}>{(r: any) => (
                 <tr key={r.id}>
                   <td className="strong">{r.ref_name || '—'}
                     {r.ref_detail && <span className="muted small"> · {r.ref_detail}</span>}</td>
@@ -104,7 +107,7 @@ function RateMasters() {
                       }}><Icon.trash /></button>
                   </td>
                 </tr>
-              ))}
+              )}</Rows>
             </tbody>
           </table>
         )}
@@ -205,7 +208,7 @@ function LoyaltySettings() {
 export default function Settings({ tab: initialTab, role, edition }: { tab?: string; role?: string; edition?: string } = {}) {
   const run = useAction()
   const [tab, setTab] = useState<
-    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'scale' | 'whatsapp' | 'followups' | 'print'
+    'company' | 'invoice' | 'series' | 'accounts' | 'rates' | 'users' | 'data' | 'mobile' | 'scale' | 'whatsapp' | 'followups' | 'print' | 'rfid'
   >((initialTab as any) || 'company')
   const [tabNavigation, setTabNavigation] = useState(() => localStorage.getItem('tab-list-navigation') === 'true')
   const [form, setForm] = useState<any>(null)
@@ -303,9 +306,10 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
           ['rates', 'Making & Wastage'],
           ['users', 'Users'],
           ['data', 'Data & Backup'],
-          ['mobile', 'Mobile View'],
+          ...(window.api.cloud ? [] : [['mobile', 'Mobile View'] as const]),
           ...(canConfigure ? [['followups', 'Follow-ups'] as const] : []),
           ['scale', 'Weighing Scale'],
+          ...(canConfigure ? [['rfid', 'RFID'] as const] : []),
           ...(role === 'owner' && edition === 'pro' ? [['whatsapp', 'WhatsApp Offers (Pro)'] as const] : []),
         ] as const).map(([k, label]) => (
           <button key={k} className="tab" aria-selected={tab === k} onClick={() => setTab(k as any)}>
@@ -384,7 +388,10 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
       )}
 
       {tab === 'invoice' && <InvoiceDesign company={company.data} />}
-      {tab === 'print' && canConfigure && <PrintPaySettings companyName={form.name} />}
+      {tab === 'print' && canConfigure && <>
+        <PrintPaySettings companyName={form.name} />
+        <LabelSetupSettings companyName={form.name} />
+      </>}
 
       {tab === 'series' && (
         <div className="card">
@@ -394,14 +401,14 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
             <table className="data">
               <thead><tr><th>Document</th><th>Prefix</th><th>Label</th><th className="r">Next No</th></tr></thead>
               <tbody>
-                {(series.data || []).map((s: any) => (
+                <Rows of={series.data || []}>{(s: any) => (
                   <tr key={s.id}>
                     <td className="strong">{s.doc_type}</td>
                     <td className="mono">{s.prefix}</td>
                     <td className="muted">{s.label}</td>
                     <td className="r mono">{s.prefix}{s.next_no}</td>
                   </tr>
-                ))}
+                )}</Rows>
               </tbody>
             </table>
           </div>
@@ -429,7 +436,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
             <table className="data">
               <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Group</th><th></th></tr></thead>
               <tbody>
-                {(accounts.data || []).map((a: any) => (
+                <Rows of={accounts.data || []}>{(a: any) => (
                   <tr key={a.id} className="clickable" onClick={() => setNewAcc({ ...a })}>
                     <td className="mono">{a.code}</td>
                     <td className="strong">{a.name}</td>
@@ -445,7 +452,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
                       {!!a.is_system && <span className="badge badge-mute">System</span>}
                     </td>
                   </tr>
-                ))}
+                )}</Rows>
               </tbody>
             </table>
           </div>
@@ -514,6 +521,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
       {tab === 'mobile' && <MobileAccess />}
       {tab === 'followups' && canConfigure && <FollowUpSettings />}
       {tab === 'scale' && <ScaleSettings />}
+      {tab === 'rfid' && canConfigure && <RfidSettings />}
       {tab === 'whatsapp' && role === 'owner' && edition === 'pro' && <WhatsAppSettings />}
 
       {tab === 'data' && (
@@ -539,10 +547,10 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
                 <div className="small muted">Last local backup</div>
                 <div className="strong">{backupHealth.localText}</div>
               </div>
-              <div>
+              {!window.api.cloud && <div>
                 <div className="small muted">Last Google Drive upload</div>
                 <div className="strong">{backupHealth.driveText}</div>
-              </div>
+              </div>}
             </div>
             {backupHealth.errorText && (
               <div className="small" style={{ color: 'var(--danger)', marginTop: 8 }}>
@@ -569,7 +577,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
               <div>
                 <div className="strong" style={{ marginBottom: 4 }}>Back up your data</div>
                 <div className="small muted">Last local backup: {backupStatus.data?.localAt ? `${new Date(backupStatus.data.localAt).toLocaleString()} - ${backupStatus.data.localPath}` : 'Not yet'}{backupStatus.data?.localError ? ` - ${backupStatus.data.localError}` : ''}</div>
-                <div className="small muted">Last Google Drive backup: {backupStatus.data?.driveAt ? new Date(backupStatus.data.driveAt).toLocaleString() : 'Not yet'}{backupStatus.data?.driveError ? ` - ${backupStatus.data.driveError}` : ''}</div>
+                {!window.api.cloud && <div className="small muted">Last Google Drive backup: {backupStatus.data?.driveAt ? new Date(backupStatus.data.driveAt).toLocaleString() : 'Not yet'}{backupStatus.data?.driveError ? ` - ${backupStatus.data.driveError}` : ''}</div>}
                 <p className="small muted" style={{ marginBottom: 10, maxWidth: 520 }}>
                   Saves a complete copy of the database to a file you choose. Keep a copy on a
                   pen drive or cloud folder — do this at the end of every working day.
@@ -612,7 +620,7 @@ export default function Settings({ tab: initialTab, role, edition }: { tab?: str
             </div>
           </div>
         </div>
-        <GoogleDrive />
+        {!window.api.cloud && <GoogleDrive />}
         </>
       )}
 

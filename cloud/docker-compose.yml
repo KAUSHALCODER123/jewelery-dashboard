@@ -1,0 +1,20 @@
+# One server for every shop, with HTTPS. See README.md in this folder.
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      APP_SECRET: ${APP_SECRET:?Put a long random value in cloud/.env}
+      TRUST_PROXY: "1"
+    volumes: ["shops:/data"]
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:?Put your web address in cloud/.env} --to app:8080
+    ports: ["80:80", "443:443"]
+    volumes: ["certificates:/data"]
+    depends_on: [app]
+volumes:
+  shops:
+  certificates:

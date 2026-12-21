@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
 import { Icon } from '../lib/icons'
-import { Empty, Input, Loading, useAsync, useDebounced } from '../lib/ui'
+import { Empty, Input, Loading, useAsync, useDebounced, useLive } from '../lib/ui'
 import { dmy, money, monthStartISO, toCsv, todayISO } from '../lib/format'
 import { printInvoice, shareInvoice } from '../lib/printing'
 import { ShareHint, useBillShare } from '../lib/share'
+import { Rows } from '../lib/rows'
 
 export default function SalesList({ go }: { go: (n: string, p?: any) => void }) {
   const [from, setFrom] = useState(monthStartISO())
@@ -13,6 +14,7 @@ export default function SalesList({ go }: { go: (n: string, p?: any) => void }) 
   const { share, busy, ask, setAsk } = useBillShare()
 
   const list = useAsync(() => window.api.sale.list({ from, to, search: q }), [from, to, q])
+  useLive(list.reload)
 
   const rows = list.data || []
   const total = rows.reduce((s: number, r: any) => s + (Number(r.total_amount) || 0), 0)
@@ -60,7 +62,7 @@ export default function SalesList({ go }: { go: (n: string, p?: any) => void }) 
 
       <div className="card">
         <div className="card-body flush">
-          {list.loading ? <Loading /> : !rows.length ? (
+          {list.loading && !list.data ? <Loading /> : !rows.length ? (
             <Empty icon={Icon.invoice} title="No bills in this period"
               action={<button className="btn btn-primary btn-sm" onClick={() => go('sales.new')}>Create a bill</button>} />
           ) : (
@@ -74,7 +76,7 @@ export default function SalesList({ go }: { go: (n: string, p?: any) => void }) 
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r: any) => (
+                  <Rows of={rows}>{(r: any) => (
                     <tr key={r.id} className="clickable" onClick={() => go('sales.new', { id: r.id })}>
                       <td className="mono strong">{r.bill_no}</td>
                       <td>{dmy(r.bill_date)}</td>
@@ -99,7 +101,7 @@ export default function SalesList({ go }: { go: (n: string, p?: any) => void }) 
                           onClick={() => go('returns', { saleId: r.id })}><Icon.back /></button>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr>

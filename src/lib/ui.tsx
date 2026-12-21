@@ -83,6 +83,22 @@ export function useAsync<T>(fn: () => Promise<T>, deps: any[] = [], initial?: T)
   return { data, loading, error, reload: () => setNonce((n) => n + 1), setData }
 }
 
+/**
+ * Run fn soon after anyone else in the shop changes something, so a bill made on
+ * a tablet appears at the counter by itself. Only the hosted app sends this
+ * event; on the desktop there is nobody else.
+ */
+export function useLive(fn: () => void) {
+  const latest = useRef(fn)
+  latest.current = fn
+  useEffect(() => {
+    let timer = 0
+    const changed = () => { window.clearTimeout(timer); timer = window.setTimeout(() => latest.current(), 250) }
+    window.addEventListener('parivar-shop-change', changed)
+    return () => { window.clearTimeout(timer); window.removeEventListener('parivar-shop-change', changed) }
+  }, [])
+}
+
 /** Debounce a fast-changing value (search boxes). */
 export function useDebounced<T>(value: T, ms = 250) {
   const [v, setV] = useState(value)

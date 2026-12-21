@@ -71,7 +71,7 @@ app.whenReady().then(async () => {
     check('customer name filled from party', !!r2.customer_name, true)
     api.reservations.set({ id: r2.id, status: 'RELEASED' })
     check('released tag saleable', saleable(t2), true)
-    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+    const tomorrow = require('../electron/calc.cjs').localISODate(new Date(Date.now() + 86400000))
     const r3 = api.reservations.create({ tag_id: t2.id, customer_name: 'Sandip', expires_at: tomorrow })
     check('date expiry held to end of day', r3.expires_at, `${tomorrow} 23:59:59`)
     db.prepare(`UPDATE reservation SET expires_at='2000-01-01 00:00:00' WHERE id=?`).run(r3.id)

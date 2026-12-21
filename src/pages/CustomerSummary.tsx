@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { Empty, Loading, useAsync } from '../lib/ui'
 import { dmy, money, wt } from '../lib/format'
 import { Pagination } from '../lib/inventory'
+import { Rows } from '../lib/rows'
 
 /**
  * T13 — Customer summary workspace.
@@ -103,7 +104,7 @@ export default function CustomerSummary({ partyId, go }: { partyId: number; go: 
                   <tr><th>Date</th><th>Type</th><th>Reference</th><th className="r">Amount</th><th></th></tr>
                 </thead>
                 <tbody>
-                  {timeline.map((e: any) => (
+                  <Rows of={timeline}>{(e: any) => (
                     <tr key={`${e.type}-${e.id}`} className="clickable" onClick={() => {
                       if (e.type === 'SALE') go('sales.new', { id: e.id })
                       // Receipts, orders, repairs and reservations open on their
@@ -117,7 +118,7 @@ export default function CustomerSummary({ partyId, go }: { partyId: number; go: 
                       <td className="r num">{money(e.amount || 0)}</td>
                       <td><Icon.chevronRight width={14} height={14} /></td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>

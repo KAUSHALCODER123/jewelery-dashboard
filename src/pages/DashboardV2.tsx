@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { CountUp, Empty, Loading, useAction } from '../lib/ui'
 import { dmy, money, wt } from '../lib/format'
 import { getBackupHealth } from '../lib/backupHealth'
+import { Rows } from '../lib/rows'
 
 /**
  * T09 — Owner's daily dashboard: corrected tagged stock by metal,
@@ -278,14 +279,14 @@ export default function DashboardV2({ go }: { go: (n: string, p?: any) => void }
                   </tr>
                 </thead>
                 <tbody>
-                  {d.recent.map((r: any) => (
+                  <Rows of={d.recent}>{(r: any) => (
                     <tr key={r.id} className="clickable" onClick={() => go('sales.new', { id: r.id })}>
                       <td className="mono">{r.bill_no}</td>
                       <td>{dmy(r.bill_date)}</td>
                       <td>{r.party_name || <span className="muted">Counter</span>}</td>
                       <td className="r num">₹{money(r.total_amount)}</td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>

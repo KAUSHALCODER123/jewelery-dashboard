@@ -40,7 +40,9 @@ export function useBillShare() {
         // The wording has to match what actually happened: promising a Ctrl+V
         // when the clipboard never took the file would leave the shopkeeper
         // pressing it and sending a message with no bill on it.
-        reason: r.pasted
+        reason: window.api.cloud
+          ? `WhatsApp is open with the bill summary typed in. To send ${r.fileName} too, save it with the PDF button and attach it there.`
+          : r.pasted
           ? `Automatic paste was sent to WhatsApp. Check that ${r.fileName} appears with your message, then press send.`
           : r.attached
             ? `WhatsApp is open on the chat. Press Ctrl+V in the message box to attach ${r.fileName}, then press send.`
@@ -73,10 +75,10 @@ export function ShareHint({ ask, onClose }: {
         <div className="share-hint-title">Send the bill on WhatsApp</div>
         <div>{ask.reason}</div>
       </div>
-      <button className="btn btn-sm" title="Open the folder in case you would rather pick the file"
+      {!window.api.cloud && <button className="btn btn-sm" title="Open the folder in case you would rather pick the file"
         onClick={() => window.api.file.reveal({ filePath: ask.filePath }).catch(() => {})}>
         <Icon.folder /> Open folder
-      </button>
+      </button>}
       <button className="btn btn-sm" onClick={onClose}>Got it</button>
     </div>
   )

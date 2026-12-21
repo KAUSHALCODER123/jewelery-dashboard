@@ -68,7 +68,7 @@ app.whenReady().then(async () => {
   const t = (code) => tags.find((x) => x.tag === code)
 
   api.sale.save({
-    head: { prefix: 'COM', bill_date: new Date().toISOString().slice(0, 10), party_id: p1,
+    head: { prefix: 'COM', bill_date: require('../electron/calc.cjs').localISODate(), party_id: p1,
       party_name: 'Sandip Jain', mobile: '9767211065', area: 'Kothrud', is_credit: 1,
       gst_pct: 3, amount_received: 0 },
     items: [{ tag: t('RIN00002').tag, tag_stock_id: t('RIN00002').id, item_id: ring,
@@ -77,14 +77,14 @@ app.whenReady().then(async () => {
     urds: [{ name: 'Old Gold', description: 'chain', gross_wt: 3, net_wt: 3, purity: 80, rate: 4500 }],
   })
   api.sale.save({
-    head: { prefix: 'COM', bill_date: new Date().toISOString().slice(0, 10), party_name: 'Amit Patel',
+    head: { prefix: 'COM', bill_date: require('../electron/calc.cjs').localISODate(), party_name: 'Amit Patel',
       is_credit: 0, gst_pct: 3, amount_received: 120000 },
     items: [{ tag: t('CHA00001').tag, tag_stock_id: t('CHA00001').id, item_id: chain,
       item_name: 'Chain', hsn: '7113', gross_wt: 24.5, purity: 91.6, stone_wt: 0, net_wt: 24.5,
       rate_per_gm: 4590, mkg_per_gm: 220, hallmark_charges: 0 }],
     urds: [],
   })
-  api.voucher.save({ kind: 'RECEIPT', voucher_date: new Date().toISOString().slice(0, 10),
+  api.voucher.save({ kind: 'RECEIPT', voucher_date: require('../electron/calc.cjs').localISODate(),
     party_id: p1, party_name: 'Sandip Jain', amount: 30000, payment_type: 'Cash' })
 
   const w = new BrowserWindow({ show: true, width: 1560, height: 1000,

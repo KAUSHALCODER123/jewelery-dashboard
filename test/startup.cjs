@@ -90,7 +90,7 @@ app.whenReady().then(async () => {
     const { ipcMain } = require('electron')
     for (const c of ['print:pdfFile', 'print:pdf', 'print:html', 'send:whatsappFile',
       'send:whatsapp', 'file:reveal', 'file:saveText', 'app:info']) {
-      ok(`${c} is registered`, !!ipcMain._invokeHandlers?.[c])
+      ok(`${c} is registered`, !!ipcMain._invokeHandlers?.has(c))
     }
   } catch (e) {
     fail++

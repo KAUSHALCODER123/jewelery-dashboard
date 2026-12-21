@@ -3,6 +3,7 @@
 // seen. Nothing here changes tag_stock.
 const { get } = require('./db.cjs')
 const audit = require('./audit.cjs')
+const { toTag, parseCodes } = require('./rfid.cjs')
 
 // Same purity-aware group the stock screens show (api.cjs PIECE_GROUP).
 const PIECE_GROUP = `CASE WHEN g.id IS NULL OR ABS(g.purity - ts.purity) < 0.05 THEN g.name
@@ -47,7 +48,9 @@ function create({ scope = {}, business_date, actor, branch }) {
       JSON.stringify(clean), business_date || null, actor || '', branch || null).lastInsertRowid
     // Immutable expected set: every IN_STOCK piece in scope right now, copied
     // in one statement so a shop with thousands of pieces snapshots at once.
-    const clauses = [`status='IN_STOCK'`]
+    // Pieces out with a seller are stock, but not here to be scanned.
+    const clauses = [`status='IN_STOCK'`,
+      `NOT EXISTS (SELECT 1 FROM seller_issue_item x WHERE x.tag_id=tag_stock.id AND x.status='OUT')`]
     if (clean.location) clauses.push('location=@location')
     if (clean.shelf_tray) clauses.push('shelf_tray=@shelf_tray')
     if (clean.item_id) clauses.push('item_id=@item_id')
@@ -92,6 +95,11 @@ function list({ status, page, pageSize } = {}) {
   return { rows: rows.map(withScope), page: pg, pageSize: size, total }
 }
 
+function openSession(db, id) {
+  const s = session(db, id)
+  if (s.status !== 'OPEN') throw new Error(s.status === 'PAUSED' ? 'Count is paused — resume it to scan' : `Count is ${s.status}`)
+}
+
 /**
  * One scan, classified against the session's frozen expected set:
  *   MATCHED         expected and still in stock
@@ -103,13 +111,41 @@ function list({ status, page, pageSize } = {}) {
  */
 function scan({ session_id, raw, actor }) {
   const db = get()
-  const s = session(db, session_id)
-  if (s.status !== 'OPEN') throw new Error(s.status === 'PAUSED' ? 'Count is paused — resume it to scan' : `Count is ${s.status}`)
+  openSession(db, session_id)
+  return record(db, session_id, classify(db, session_id, raw), actor)
+}
+
+/**
+ * An RFID sweep, a pasted list or a handheld's file: many codes at once, chips
+ * and barcodes mixed. A reader sends the same chip over and over, so a code this
+ * count already holds is left out rather than logged again.
+ */
+function scanMany({ session_id, text, actor }) {
+  const db = get()
+  const { codes, skipped } = parseCodes(text)
+  return db.transaction(() => {
+    openSession(db, session_id)
+    // Compared with what the code means now, not just its text: a chip linked
+    // to its piece halfway through a count is found on the next sweep.
+    const logged = db.prepare(`SELECT 1 FROM stock_count_scan WHERE session_id=@session_id AND classification=@classification
+      AND (raw_scan=@tag OR resolved_tag_id=@piece_id)`)
+    const results = []
+    for (const code of new Set(codes)) {
+      const hit = classify(db, session_id, code)
+      if (hit.classification === 'DUPLICATE') continue
+      if (logged.get({ session_id, classification: hit.classification, tag: hit.tag, piece_id: hit.piece?.id ?? null })) continue
+      results.push(record(db, session_id, hit, actor))
+    }
+    return { results, repeats: codes.length - results.length, skipped }
+  })()
+}
+
+function classify(db, session_id, raw) {
   const tag = String(raw || '').trim().toUpperCase()
   if (!tag) throw new Error('Scan is empty')
   const piece = db.prepare(`SELECT ts.id, ts.tag, ts.status, COALESCE(ts.location,'') AS location,
       ts.net_wt, ts.final_wt, i.name AS item_name
-    FROM tag_stock ts JOIN item i ON i.id = ts.item_id WHERE ts.tag = ? COLLATE NOCASE`).get(tag)
+    FROM tag_stock ts JOIN item i ON i.id = ts.item_id WHERE ts.tag = ? COLLATE NOCASE`).get(toTag(db, tag))
   let classification = 'UNKNOWN'
   let expected = null
   if (piece) {
@@ -121,6 +157,10 @@ function scan({ session_id, raw, actor }) {
     else if (!expected) classification = 'OUTSIDE_SCOPE'
     else classification = piece.location !== (expected.location || '') ? 'WRONG_LOCATION' : 'MATCHED'
   }
+  return { tag, piece, expected, classification }
+}
+
+function record(db, session_id, { tag, piece, expected, classification }, actor) {
   const id = db.prepare(`INSERT INTO stock_count_scan
     (session_id, raw_scan, resolved_tag_id, classification, actor, created_at)
     VALUES (?,?,?,?,?,datetime('now','localtime'))`).run(
@@ -158,7 +198,7 @@ function sheet({ session_id }) {
   if (!s) throw new Error('Count session not found')
   const rows = db.prepare(`
     SELECT e.tag_id AS id, e.tag, e.net_wt, e.final_wt, e.location, e.status_snapshot,
-           ts.item_id, i.name AS item_name, ${PIECE_GROUP} AS group_name, ts.gross_wt,
+           ts.item_id, ts.rfid, i.name AS item_name, ${PIECE_GROUP} AS group_name, ts.gross_wt,
            ts.status AS live_status, COALESCE(ts.location,'') AS live_location,
            EXISTS (SELECT 1 FROM stock_count_scan sc WHERE sc.session_id = e.session_id
                      AND sc.resolved_tag_id = e.tag_id AND sc.classification IN ${FOUND}) AS found
@@ -181,6 +221,8 @@ function sheet({ session_id }) {
     LEFT JOIN tag_stock ts ON ts.id = sc.resolved_tag_id
     LEFT JOIN item i ON i.id = ts.item_id
     WHERE sc.session_id = ? AND sc.classification NOT IN ${FOUND} AND sc.classification <> 'DUPLICATE'
+      -- A chip nobody had linked when it was swept, and has been since.
+      AND NOT (sc.classification = 'UNKNOWN' AND EXISTS (SELECT 1 FROM tag_stock l WHERE l.rfid = sc.raw_scan AND l.rfid <> ''))
     ORDER BY sc.id DESC`).all(session_id)
   return { session: s, rows, extras }
 }
@@ -203,4 +245,4 @@ function discrepancies({ session_id }) {
   return { missing, scans, expected_count: s.expected_pcs, scanned_count: s.found_pcs }
 }
 
-module.exports = { create, read, list, scan, setStatus, sheet, discrepancies }
+module.exports = { create, read, list, scan, scanMany, setStatus, sheet, discrepancies }

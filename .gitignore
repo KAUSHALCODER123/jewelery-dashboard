@@ -37,3 +37,7 @@ Thumbs.db
 *.db-wal
 *.db-shm
 *.db-journal
+
+# Cloud server: built site and local shop data
+dist-cloud/
+/cloud/data/

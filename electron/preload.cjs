@@ -1,22 +1,19 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 /**
- * Unwrap the { ok, data, error } envelope from main so callers can just `await`
- * a value and use try/catch for failures.
+ * Answers cross to the page as text, which src/lib/desktop.ts reads. An object is
+ * copied piece by piece at each of two borders, and a big list took longer to
+ * copy than to look up.
  */
 async function call(channel, payload) {
-  const res = await ipcRenderer.invoke(channel, payload)
-  if (res && typeof res === 'object' && 'ok' in res) {
-    if (!res.ok) throw new Error(res.error || 'Operation failed')
-    return res.data
-  }
-  return res
+  const res = await ipcRenderer.invoke(channel, payload, 'text')
+  return { json: typeof res === 'string' ? res : JSON.stringify(res) ?? 'null' }
 }
 
 const group = (name, methods) =>
   Object.fromEntries(methods.map((m) => [m, (payload) => call(`${name}:${m}`, payload)]))
 
-contextBridge.exposeInMainWorld('api', {
+contextBridge.exposeInMainWorld('desktop', {
   auth: group('auth', [
     'status', 'login', 'logout', 'list', 'addUser', 'setActive', 'setRole',
     'changePassword', 'resetPassword', 'removeUser', 'permissions',
@@ -42,6 +39,7 @@ contextBridge.exposeInMainWorld('api', {
   tagStock: group('tagStock', [
     'page', 'facets', 'list', 'nextTag', 'saveBatch', 'updateRows', 'remove', 'findByTag', 'search',
     'searchPaged', 'exact', 'markPrinted', 'clearPrinted',
+    'rfidCheck', 'linkRfid', 'unlinkRfid',
   ]),
   looseStock: group('looseStock', ['summary', 'ledger', 'convert', 'opening', 'openingBalances']),
   looseItem: group('looseItem', ['balances', 'ledger', 'opening', 'adjust', 'clearMovement']),
@@ -79,14 +77,16 @@ contextBridge.exposeInMainWorld('api', {
   ]),
   audit: group('audit', ['list', 'facets']),
   followups: group('followups', ['list', 'summary', 'markDone', 'templates', 'buildMessage']),
+  preorders: group('preorders', ['list', 'read', 'save', 'setStatus', 'toInvoice', 'message', 'logFollowup']),
   approvals: group('approvals', ['request', 'decide', 'cancel', 'list']),
   holds: group('holds', ['place', 'release', 'sweep']),
   parked: group('parked', ['list', 'read', 'park', 'discard', 'finalize']),
-  stockCount: group('stockCount', ['create', 'read', 'list', 'scan', 'setStatus', 'discrepancies', 'sheet']),
+  stockCount: group('stockCount', ['create', 'read', 'list', 'scan', 'scanMany', 'setStatus', 'discrepancies', 'sheet']),
   closing: group('closing', ['open', 'read', 'list', 'saveCount', 'saveCounts', 'match', 'submit', 'approve', 'reopen']),
   repairs: group('repairs', ['create', 'update', 'read', 'list', 'transition', 'addAttachment']),
   reservations: group('reservations', ['create', 'set', 'list', 'sweep']),
   memos: group('memos', ['issue', 'close', 'list']),
+  sellerGoods: group('sellerGoods', ['issue', 'returnItems', 'read', 'list', 'summary']),
   hallmark: group('hallmark', ['create', 'read', 'list', 'dispatch', 'cancel', 'receive']),
   catalogue: group('catalogue', ['categories', 'saveCategory', 'saveAlias', 'removeAlias', 'aliasSearch', 'previewCsv', 'commitCsv', 'mergeItems', 'unresolved']),
   customer: group('customer', ['summary']),

@@ -1,0 +1,13 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!cloud.html
+!vite.config.ts
+!vite.config.cloud.ts
+!src
+!public
+!electron
+!cloud/*.cjs
+!cloud/package.json
+!cloud/package-lock.json

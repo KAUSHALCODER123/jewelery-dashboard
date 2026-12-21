@@ -6,6 +6,7 @@ import {
 } from '../lib/ui'
 import { num, refineryTotals } from '../lib/calc'
 import { dmy, money, monthStartISO, todayISO, wt } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 const blankLine = () => ({
   tag: '', item_id: null as number | null, item_name: '',
@@ -97,7 +98,7 @@ function RefiningList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: numbe
                     <th className="r">Charges</th><th className="r">Paid</th><th className="r">Balance</th></tr>
                 </thead>
                 <tbody>
-                  {rows.map((r: any) => (
+                  <Rows of={rows}>{(r: any) => (
                     <tr key={r.id} className="clickable" onClick={() => onOpen(r.id)}>
                       <td className="mono strong">{r.invoice_no}</td>
                       <td>{dmy(r.invoice_date)}</td>
@@ -114,7 +115,7 @@ function RefiningList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: numbe
                         ? <span className="danger strong">{money(r.net_balance)}</span>
                         : <span className="ok">Settled</span>}</td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>

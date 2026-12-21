@@ -4,6 +4,8 @@ import { Confirm, Empty, Field, Loading, Modal, Select, useAction } from '../lib
 import { num } from '../lib/calc'
 import { dmy, toCsv, todayISO, wt } from '../lib/format'
 import { Pagination } from '../lib/inventory'
+import { useRfidOn } from '../lib/rfid'
+import { Rows } from '../lib/rows'
 
 /**
  * Physical stock verification (T07). Scan every piece in the tray; anything
@@ -111,6 +113,7 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
   const run = useAction()
   const s = sheet.session
   const live = LIVE.includes(s.status)
+  const rfidOn = useRfidOn()
   const [entry, setEntry] = useState('')
   const [filter, setFilter] = useState('all')
   // Count one item at a time (all the CP, then all the Kanchan) with its own
@@ -124,11 +127,69 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
   // through one at a time, in order, so none is lost and none is sent twice.
   const queue = useRef<Promise<void>>(Promise.resolve())
   const hits = useRef(0)
+  // With RFID on, codes arrive in a flood. They are gathered for a moment and
+  // sent together; the count itself throws away the repeats.
+  const [sweep, setSweep] = useState<{ found: number; other: number; repeats: number; skipped: number } | null>(null)
+  const gathered = useRef<string[]>([])
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const fileRef = useRef<HTMLInputElement>(null)
 
   const allRows: any[] = sheet.rows
   const extras: any[] = sheet.extras
 
+  const sendText = (text: string) => {
+    if (!text.trim()) return
+    setPending((p) => p + 1)
+    queue.current = queue.current.then(async () => {
+      try {
+        const res = await window.api.stockCount.scanMany({ session_id: s.id, text })
+        const isFound = (r: any) => RESULT[r.classification]?.ok
+        const found = new Set(res.results.filter(isFound).map((r: any) => r.resolved_tag_id))
+        const others = res.results.filter((r: any) => !isFound(r))
+        setLastHit(null)
+        setSweep({ found: found.size, other: others.length, repeats: res.repeats, skipped: res.skipped })
+        if (res.results.length) setSheet((cur: any) => (!cur || cur.session.id !== s.id ? cur : {
+          ...cur,
+          rows: cur.rows.map((r: any) => (found.has(r.id) ? { ...r, found: true } : r)),
+          extras: [...[...others].reverse(), ...cur.extras],
+        }))
+      } catch (e: any) {
+        await run(async () => { throw e })
+      } finally {
+        setPending((p) => p - 1)
+      }
+    })
+  }
+  const flush = () => {
+    clearTimeout(timer.current)
+    timer.current = undefined
+    const text = gathered.current.join('\n')
+    gathered.current = []
+    sendText(text)
+  }
+  // Leaving the page must not lose what was just swept.
+  const flushRef = useRef(flush)
+  flushRef.current = flush
+  useEffect(() => () => flushRef.current(), [])
+
+  const loadFile = async (file?: File) => {
+    if (!file) return
+    const text = await run(async () => {
+      if (file.size > 5 * 1024 * 1024) throw new Error('That file is too large to be a list of tags')
+      return file.text()
+    })
+    if (text) { flush(); sendText(text) }
+    inputRef.current?.focus()
+  }
+
   const submit = (raw: string) => {
+    if (rfidOn) {
+      setEntry('')
+      inputRef.current?.focus()
+      if (raw.trim()) gathered.current.push(raw)
+      timer.current ??= setTimeout(() => flushRef.current(), 150)
+      return
+    }
     const tag = raw.trim().toUpperCase()
     setEntry('')
     inputRef.current?.focus()
@@ -155,6 +216,7 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
   }
 
   const setStatus = async (status: string, ok: string) => {
+    flush()
     await queue.current
     const res = await run(() => window.api.stockCount.setStatus({ id: s.id, status }), ok)
     if (res) setSheet((cur: any) => ({ ...cur, session: { ...cur.session, ...res } }))
@@ -169,7 +231,9 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
   const rows = itemFilter === 'ALL' ? allRows : allRows.filter((r) => String(r.item_id) === itemFilter)
   const found = rows.filter((r) => r.found)
   const missing = rows.filter((r) => !r.found)
-  const visible = filter === 'found' ? found : filter === 'missing' ? missing : rows
+  // A sweep cannot see these: no chip is linked, so they need their barcode scanned.
+  const noChip = rfidOn ? missing.filter((r) => !r.rfid) : []
+  const visible = filter === 'found' ? found : filter === 'missing' ? missing : filter === 'nochip' ? noChip : rows
   const sum = (list: any[], key: string) => list.reduce((t, r) => t + num(r[key]), 0)
 
   /** Pieces and weight per item: expected, found, missing. */
@@ -187,10 +251,10 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
 
   const exportCsv = async () => {
     const csv = toCsv(
-      ['Tag', 'Item', 'Group', 'Gross Wt', 'Net Wt', 'Fine Wt', 'Location', 'Result'],
+      ['Tag', 'Item', 'Group', 'Gross Wt', 'Net Wt', 'Fine Wt', 'Location', 'Result', ...(rfidOn ? ['RFID'] : [])],
       rows.map((r) => [
         r.tag, r.item_name, r.group_name, r.gross_wt, r.net_wt, r.final_wt, r.location,
-        r.found ? 'FOUND' : r.moved ? `MISSING (now ${r.live_status} ${r.live_location})` : 'MISSING',
+        r.found ? 'FOUND' : r.moved ? `MISSING (now ${r.live_status} ${r.live_location})` : 'MISSING', ...(rfidOn ? [r.rfid || 'NOT LINKED'] : []),
       ]).concat(extras.map((t) => [t.raw_scan, t.item_name || '', '', '', '', '', '', EXTRA_LABEL[t.classification] || t.classification]))
     )
     await window.api.file.saveText({ content: csv, suggestedName: `stock-count-${s.id}.csv` })
@@ -204,7 +268,7 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
         <div className="card-body">
           <div className="row" style={{ gap: 12, alignItems: 'flex-end' }}>
             <div className="grow">
-              <label className="label">Scan or type a tag, then press Enter</label>
+              <label className="label">{rfidOn ? 'Sweep the RFID reader over the tray, or scan a barcode' : 'Scan or type a tag, then press Enter'}</label>
               <input
                 ref={inputRef}
                 autoFocus
@@ -214,6 +278,12 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
                 value={entry}
                 disabled={s.status !== 'OPEN'}
                 onChange={(e) => setEntry(e.target.value)}
+                // A one-line box would run a pasted list together into one code.
+                onPaste={(e) => {
+                  const text = e.clipboardData.getData('text/plain')
+                  if (!rfidOn || !/[\r\n\t,;]/.test(text.trim())) return
+                  e.preventDefault(); flush(); sendText(text)
+                }}
                 // What is in the box, not the last render's state: a fast scanner can
                 // press Enter in the same tick as its final character.
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(e.currentTarget.value) } }}
@@ -222,6 +292,12 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
             <button className="btn btn-primary" style={{ height: 44 }} onClick={() => submit(entry)} disabled={s.status !== 'OPEN'}>
               <Icon.check /> Mark Found
             </button>
+            {rfidOn && s.status === 'OPEN' && <>
+              <input ref={fileRef} type="file" accept=".csv,.txt" hidden aria-label="Handheld file"
+                onChange={(e) => { loadFile(e.target.files?.[0]); e.target.value = '' }} />
+              <button className="btn" style={{ height: 44 }} onClick={() => fileRef.current?.click()}
+                title="Load the list of tags a handheld RFID reader saved (.csv or .txt)">Load handheld file</button>
+            </>}
             {s.status === 'OPEN' && <button className="btn" style={{ height: 44 }} onClick={() => setStatus('PAUSED', 'Count paused')}>Pause</button>}
             {s.status === 'PAUSED' && <button className="btn" style={{ height: 44 }} onClick={() => setStatus('OPEN', 'Count resumed')}>Resume</button>}
             {live && <button className="btn" style={{ height: 44 }} onClick={() => setStatus('SUBMITTED', 'Count submitted')}><Icon.send /> Submit</button>}
@@ -244,6 +320,20 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
             <button className="btn btn-sm" onClick={reload} title="Reload from the saved count">Refresh</button>
             <button className="btn btn-sm" onClick={onHistory}><Icon.list /> Past Counts</button>
           </div>
+
+          {sweep && (
+            <div className="row" style={{ marginTop: 12, gap: 10 }} role="status">
+              <span className={`balance-flag ${sweep.other && !sweep.found ? 'dr' : 'cr'}`}>
+                {sweep.found ? `${sweep.found} new piece${sweep.found === 1 ? '' : 's'} found`
+                  : sweep.other ? 'No new piece found' : sweep.repeats ? 'Nothing new — already counted' : 'No tags in that'}
+              </span>
+              <span className="small muted">
+                {[sweep.other && `${sweep.other} not in this count`,
+                  sweep.skipped && `${sweep.skipped} line${sweep.skipped === 1 ? '' : 's'} could not be read`,
+                ].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+          )}
 
           {lastHit && hit && (
             <div className="row" style={{ marginTop: 12 }}>
@@ -279,6 +369,7 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
           <div className="stat-label">Missing</div>
           <div className="stat-value num" style={{ color: missing.length ? 'var(--danger)' : undefined }}>{missing.length}</div>
           <div className="stat-meta">{wt(sum(missing, 'net_wt'))} g net · {wt(sum(missing, 'final_wt'))} g fine</div>
+          {noChip.length > 0 && <div className="stat-meta">{noChip.length} without RFID — scan the barcode instead</div>}
         </div>
         <div className="stat">
           <div className="stat-label">Not In This Count</div>
@@ -319,7 +410,7 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
                     <th className="r">Missing Pcs</th><th className="r">Missing Net Wt</th></tr>
                 </thead>
                 <tbody>
-                  {byItem.map((g) => (
+                  <Rows of={byItem}>{(g) => (
                     <tr key={g.name}>
                       <td className="strong">{g.name}</td>
                       <td className="r num">{g.pcs}</td>
@@ -329,7 +420,7 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
                       <td className="r num">{g.pcs - g.foundPcs}</td>
                       <td className="r num">{wt(g.net - g.foundNet)}</td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>
@@ -346,6 +437,7 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
                 { value: 'all', label: `All (${rows.length})` },
                 { value: 'missing', label: `Missing (${missing.length})` },
                 { value: 'found', label: `Found (${found.length})` },
+                ...(noChip.length || filter === 'nochip' ? [{ value: 'nochip', label: `No RFID linked (${noChip.length})` }] : []),
               ]} />
             <button className="btn btn-sm" onClick={exportCsv}><Icon.download /> Export</button>
           </div>
@@ -364,7 +456,7 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
                     <th className="r">Fine Wt</th><th>Location</th><th>Result</th></tr>
                 </thead>
                 <tbody>
-                  {visible.map((r, i) => (
+                  <Rows of={visible}>{(r, i) => (
                     <tr key={r.id} className={r.found ? 'row-ok' : 'row-bad'}>
                       <td className="muted">{i + 1}</td>
                       <td className="mono strong">{r.tag}</td>
@@ -377,6 +469,10 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
                       <td>
                         {r.found ? <span className="badge badge-ok">Found</span>
                           : <span className="badge badge-danger">Missing</span>}
+                        {rfidOn && !r.found && !r.rfid && (
+                          <span className="badge badge-warn" style={{ marginLeft: 4 }}
+                            title="A sweep cannot see this piece — scan its barcode">No RFID linked</span>
+                        )}
                         {!r.found && r.moved && (
                           <span className="badge badge-warn" style={{ marginLeft: 4 }}
                             title="Changed since the count started — check before treating it as lost">
@@ -385,7 +481,7 @@ function Count({ sheet, setSheet, reload, onNew, onHistory }: {
                         )}
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr>
@@ -428,7 +524,7 @@ function History({ onClose, onPick }: { onClose: () => void; onPick: (id: number
           <table className="data">
             <thead><tr><th>#</th><th>Started</th><th>Scope</th><th>Status</th><th className="r">Expected</th><th className="r">Found</th><th /></tr></thead>
             <tbody>
-              {data.rows.map((r: any) => (
+              <Rows of={data.rows}>{(r: any) => (
                 <tr key={r.id}>
                   <td className="mono">{r.id}</td>
                   <td>{dmy(r.created_at?.slice(0, 10))}</td>
@@ -438,7 +534,7 @@ function History({ onClose, onPick }: { onClose: () => void; onPick: (id: number
                   <td className="r num">{r.found_pcs}</td>
                   <td className="r"><button className="btn btn-sm" onClick={() => onPick(r.id)}>Open</button></td>
                 </tr>
-              ))}
+              )}</Rows>
               {!data.rows.length && <tr><td colSpan={7} className="muted">No counts yet.</td></tr>}
             </tbody>
           </table>

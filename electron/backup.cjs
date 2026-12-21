@@ -238,7 +238,7 @@ const CLEAR_TABLES = [
   'purchase', 'purchase_item', 'purchase_item_allocation', 'purchase_return', 'purchase_return_item',
   'urd_bill', 'refinery', 'refinery_item', 'stock_settlement',
   'tag_stock', 'loose_stock', 'item_stock', 'stock_transfer', 'stock_transfer_item',
-  'order_booking', 'order_item', 'order_urd', 'karagir_issue', 'karagir_receive',
+  'order_booking', 'order_item', 'order_urd', 'preorder_followup', 'karagir_issue', 'karagir_receive',
   'gss_account', 'gss_receipt',
   'voucher', 'ledger_entry', 'metal_entry',
   'party', 'party_metal_opening',
@@ -248,7 +248,7 @@ const CLEAR_TABLES = [
   'stock_count_session', 'stock_count_expected', 'stock_count_scan', 'stock_count_resolution',
   'closing_session', 'closing_count', 'payment_settlement', 'settlement_match',
   'repair_job', 'repair_event', 'repair_attachment',
-  'reservation', 'memo_doc', 'hallmark_batch', 'hallmark_item', 'hallmark_event',
+  'reservation', 'memo_doc', 'seller_issue_item', 'seller_issue', 'hallmark_batch', 'hallmark_item', 'hallmark_event',
   // Loans point at party and voucher, and payroll at voucher, so they go with them.
   'gold_loan', 'gold_loan_payment', 'staff_attendance', 'staff_payroll',
   'followup_done',

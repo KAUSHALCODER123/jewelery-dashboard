@@ -10,6 +10,7 @@ import { printUrdBill, pdfUrdBill, shareUrdBill } from '../lib/printing'
 import { ShareHint, useBillShare } from '../lib/share'
 import { QuickCustomer } from './SalesInvoice'
 import { ScaleButton, scaleWeightProps } from '../lib/scale'
+import { Rows } from '../lib/rows'
 
 const PAY_MODES = ['Cash', 'UPI', 'Card', 'NEFT', 'Cheque', 'Bank']
 
@@ -132,7 +133,7 @@ export default function OldGold({ billId, go }: { billId?: number; go?: (n: stri
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r: any) => (
+                  <Rows of={rows}>{(r: any) => (
                     <tr key={r.id} className="clickable" onClick={() => setEditing({ id: r.id })}>
                       <td className="mono strong">{r.bill_no}</td>
                       <td>{dmy(r.bill_date)}</td>
@@ -154,7 +155,7 @@ export default function OldGold({ billId, go }: { billId?: number; go?: (n: stri
                           onClick={() => setConfirmDel(r)}><Icon.trash /></button>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr>
@@ -194,7 +195,7 @@ export default function OldGold({ billId, go }: { billId?: number; go?: (n: stri
                   </tr>
                 </thead>
                 <tbody>
-                  {saleRows.map((r: any) => (
+                  <Rows of={saleRows}>{(r: any) => (
                     <tr key={r.sale_id} className="clickable" title="Open the sale bill"
                       onClick={() => go?.('sales.new', { id: r.sale_id })}>
                       <td className="mono strong">{r.bill_no}</td>
@@ -205,7 +206,7 @@ export default function OldGold({ billId, go }: { billId?: number; go?: (n: stri
                       <td className="r num strong">₹{money(r.amount)}</td>
                       <td className="r"><span className="muted">Sale bill</span></td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr>

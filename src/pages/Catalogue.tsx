@@ -5,6 +5,7 @@ import {
   useAction, useAsync, useDebounced, useToast,
 } from '../lib/ui'
 import { wt } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 /**
  * T14 — Catalogue hierarchy, aliases, CSV import and duplicate merge.
@@ -176,7 +177,7 @@ export default function Catalogue() {
               <table className="data">
                 <thead><tr><th>Name</th><th>Parent</th><th className="r">Pieces in stock</th><th>Status</th><th></th></tr></thead>
                 <tbody>
-                  {catRows.map((c: any) => (
+                  <Rows of={catRows}>{(c: any) => (
                     <tr key={c.id}>
                       <td className="strong">{c.name}</td>
                       <td>{c.parent_name || <span className="muted">—</span>}</td>
@@ -187,7 +188,7 @@ export default function Catalogue() {
                           onClick={() => setCatEditing({ id: c.id, name: c.name, parent_id: c.parent_id ? String(c.parent_id) : '', archived: !!c.archived })}><Icon.edit /></button>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>
@@ -242,7 +243,7 @@ export default function Catalogue() {
               <table className="data">
                 <thead><tr><th>Alias</th><th>For</th><th>Name</th><th>Language</th><th></th></tr></thead>
                 <tbody>
-                  {(aliases.data || []).map((a: any) => (
+                  <Rows of={aliases.data || []}>{(a: any) => (
                     <tr key={a.id}>
                       <td className="strong">{a.alias}</td>
                       <td className="muted">{a.entity}</td>
@@ -250,7 +251,7 @@ export default function Catalogue() {
                       <td>{a.locale || <span className="muted">—</span>}</td>
                       <td className="r"><button className="btn btn-ghost btn-icon btn-sm" aria-label={`Remove ${a.alias}`} onClick={() => setRemoveAlias(a)}><Icon.trash /></button></td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>

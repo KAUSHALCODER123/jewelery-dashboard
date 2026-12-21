@@ -554,6 +554,9 @@ function localISODate(d = new Date()) {
   const pad = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
+/** The shop's own clock, 'YYYY-MM-DD HH:MM:SS' — the same form as SQLite's
+    datetime('now','localtime'), which every created_at column uses. */
+const localStamp = (d = new Date()) => `${localISODate(d)} ${d.toTimeString().slice(0, 8)}`
 const GST_STATES = {
   '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh',
   '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan',
@@ -622,7 +625,7 @@ function advanceOffLegs(legs, advance) {
 
 module.exports = {
   CASH_MODES, advanceOffLegs,
-  localISODate, GST_STATES, gstStateCode, isIntraState, gstSplit, invoiceGst,
+  localISODate, localStamp, GST_STATES, gstStateCode, isIntraState, gstSplit, invoiceGst,
   r2, r3, num, nn,
   netWeight, fineWeight, rateBasis, GOLD_RATE_PURITY,
   saleLine, allocateDirectTotal, urdLine, urdTotals, saleTotals, metalSettlement,

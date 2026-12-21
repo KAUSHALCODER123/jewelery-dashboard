@@ -11,6 +11,7 @@ import { num, purchaseTotals } from '../lib/calc'
 import { dmy, money, monthStartISO, todayISO, wt } from '../lib/format'
 import { ScaleButton, scaleWeightProps } from '../lib/scale'
 import { PrintLabels } from './TagStock'
+import { Rows } from '../lib/rows'
 
 const blankLine = () => ({
   // A loose item (mani, fuli) is priced by the gram at a flat rate and carries no
@@ -61,13 +62,13 @@ function ReceivingList({ go }: { go?: (name: string, params?: any) => void }) {
     <div className="card-body">
       {selected && <button className="btn" onClick={() => setSelected(null)}>Back to purchases</button>}
       {selected ? <><h3>{detail.data?.invoice_no}</h3><table className="data"><thead><tr><th>Item</th><th>Direction</th><th>Pieces</th><th>Gross</th><th>Net</th><th>Fine</th></tr></thead><tbody>
-        {(detail.data?.items || []).map((item: any) => <tr key={item.id}><td>{item.item_name}</td><td>{item.direction}</td><td>{item.qty}</td><td>{wt(item.gross_wt)}</td><td>{wt(item.net_wt)}</td><td>{wt(item.fine_plus_wastage)}</td></tr>)}
+        <Rows of={detail.data?.items || []}>{(item: any) => <tr key={item.id}><td>{item.item_name}</td><td>{item.direction}</td><td>{item.qty}</td><td>{wt(item.gross_wt)}</td><td>{wt(item.net_wt)}</td><td>{wt(item.fine_plus_wastage)}</td></tr>}</Rows>
       </tbody></table>
         {go && <button className="btn" onClick={() => go('tags', { purchaseId: selected })}>Make labels</button>}
         {!tally.loading && <PrintPurchaseLabels tags={tally.data?.tags} />}
       </> :
       <table className="data"><thead><tr><th>Invoice</th><th>Date</th><th>Supplier</th><th>Gross</th><th>Net</th><th>Fine</th></tr></thead><tbody>
-        {(list.data || []).map((row: any) => <tr key={row.id} className="clickable" onClick={() => setSelected(row.id)}><td>{row.invoice_no}</td><td>{dmy(row.invoice_date)}</td><td>{row.party_name}</td><td>{wt(row.in_gross_wt)}</td><td>{wt(row.in_net_wt)}</td><td>{wt(row.in_fine_wt)}</td></tr>)}
+        <Rows of={list.data || []}>{(row: any) => <tr key={row.id} className="clickable" onClick={() => setSelected(row.id)}><td>{row.invoice_no}</td><td>{dmy(row.invoice_date)}</td><td>{row.party_name}</td><td>{wt(row.in_gross_wt)}</td><td>{wt(row.in_net_wt)}</td><td>{wt(row.in_fine_wt)}</td></tr>}</Rows>
       </tbody></table>}
     </div></div>
 }
@@ -169,7 +170,7 @@ function PurchaseList({ onNew, onOpen, go }: {
                     <th className="r">Bill Amt</th><th className="r">Balance</th><th></th></tr>
                 </thead>
                 <tbody>
-                  {rows.map((r: any) => (
+                  <Rows of={rows}>{(r: any) => (
                     <tr key={r.id} className="clickable" onClick={() => onOpen(r.id)}>
                       <td className="mono strong">{r.invoice_no}</td>
                       <td>{dmy(r.invoice_date)}</td>
@@ -210,7 +211,7 @@ function PurchaseList({ onNew, onOpen, go }: {
                         )}
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr>
@@ -887,7 +888,7 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                         <th className="r">Net</th><th className="r">Purity</th><th className="r">Fine</th>
                         <th>Status</th><th>Date</th></tr></thead>
                       <tbody>
-                        {tally.data.tags.map((x: any) => (
+                        <Rows of={tally.data.tags}>{(x: any) => (
                           <tr key={x.id}>
                             <td className="mono strong">{x.tag}</td>
                             <td>{x.item_name}</td>
@@ -899,7 +900,7 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                               {x.status === 'IN_STOCK' ? 'In stock' : x.status.toLowerCase()}</span></td>
                             <td>{dmy(x.entry_date)}</td>
                           </tr>
-                        ))}
+                        )}</Rows>
                       </tbody>
                     </table>
                   </div>
@@ -916,7 +917,7 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                       <thead><tr><th>Bill</th><th>Date</th><th>Customer</th><th>Item</th>
                         <th className="r">Gross</th><th className="r">Net</th><th className="r">Purity</th></tr></thead>
                       <tbody>
-                        {tally.data.loose_sales.map((x: any) => (
+                        <Rows of={tally.data.loose_sales}>{(x: any) => (
                           <tr key={x.id}>
                             <td className="mono strong">{x.bill_no}</td>
                             <td>{dmy(x.bill_date)}</td>
@@ -926,7 +927,7 @@ function PurchaseForm({ id, onDone, onSaved, go }: {
                             <td className="r num">{wt(x.net_wt)}</td>
                             <td className="r num">{x.purity}</td>
                           </tr>
-                        ))}
+                        )}</Rows>
                       </tbody>
                     </table>
                   </div>

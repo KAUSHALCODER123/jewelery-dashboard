@@ -5,6 +5,7 @@ import {
 } from '../lib/ui'
 import { dmy, money, monthStartISO, toCsv, todayISO, wt } from '../lib/format'
 import { num } from '../lib/calc'
+import { Rows } from '../lib/rows'
 
 /**
  * Sales and purchase returns.
@@ -98,7 +99,7 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r: any) => (
+                  <Rows of={rows}>{(r: any) => (
                     <tr key={r.id}>
                       <td className="mono strong">
                         {r.return_no}
@@ -129,7 +130,7 @@ export default function Returns({ saleId }: { saleId?: number } = {}) {
                           onClick={() => remove(r.id)}><Icon.trash /></button>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
                 <tfoot>
                   <tr><td colSpan={7}>Total</td><td className="r num">₹{money(total)}</td><td></td></tr>
@@ -648,7 +649,7 @@ function ReconcileModal({ id, onClose, onReconciled }: {
                   <tr><th>Return No</th><th>Date</th><th>Status</th></tr>
                 </thead>
                 <tbody>
-                  {(plan.affected || []).map((a: any) => (
+                  <Rows of={plan.affected || []}>{(a: any) => (
                     <tr key={a.id}>
                       <td className="mono strong">{a.return_no}</td>
                       <td>{dmy(a.return_date)}</td>
@@ -662,7 +663,7 @@ function ReconcileModal({ id, onClose, onReconciled }: {
                               : <span className="muted small">Coupled · Open</span>}
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>

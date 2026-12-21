@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Icon } from '../lib/icons'
 import { Check, Empty, Field, Input, Modal, useAction, useAsync } from '../lib/ui'
 import { dmy } from '../lib/format'
+import { Rows } from '../lib/rows'
 
 const REDIRECT_NOTE = 'http://127.0.0.1 (any port)'
 
@@ -167,13 +168,13 @@ export default function GoogleDrive() {
                   <table className="data">
                     <thead><tr><th>File</th><th>Uploaded</th><th className="r">Size</th></tr></thead>
                     <tbody>
-                      {backups.map((b) => (
+                      <Rows of={backups}>{(b) => (
                         <tr key={b.id}>
                           <td className="mono small">{b.name}</td>
                           <td>{fmtWhen(b.createdTime)}</td>
                           <td className="r num">{fmtSize(b.size)}</td>
                         </tr>
-                      ))}
+                      )}</Rows>
                     </tbody>
                   </table>
                 )}

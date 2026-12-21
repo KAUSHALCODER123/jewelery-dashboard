@@ -7,6 +7,7 @@ import {
 const METALS = ['Gold', 'Silver', 'Platinum']
 import { dmy, money, todayISO, wt } from '../lib/format'
 import { num } from '../lib/calc'
+import { Rows } from '../lib/rows'
 
 /**
  * Karagir job work — docs/VIDEO-SPEC-2.md §10.
@@ -118,7 +119,7 @@ export default function JobWork() {
                         <th className="r">Purity</th><th className="r">Fine Wt</th><th></th></tr>
                     </thead>
                     <tbody>
-                      {d.issues.map((r: any) => (
+                      <Rows of={d.issues}>{(r: any) => (
                         <tr key={r.id}>
                           <td className="mono strong">{r.issue_no}</td>
                           <td>{dmy(r.issue_date)}</td>
@@ -133,7 +134,7 @@ export default function JobWork() {
                               onClick={() => del('ISSUE', r.id)}><Icon.trash /></button>
                           </td>
                         </tr>
-                      ))}
+                      )}</Rows>
                     </tbody>
                   </table>
                 </div>
@@ -154,7 +155,7 @@ export default function JobWork() {
                         <th className="r">Paid</th><th className="r">Pending</th><th></th></tr>
                     </thead>
                     <tbody>
-                      {d.receipts.map((r: any) => (
+                      <Rows of={d.receipts}>{(r: any) => (
                         <tr key={r.id}>
                           <td className="mono strong">{r.receive_no}</td>
                           <td>{dmy(r.receive_date)}</td>
@@ -173,7 +174,7 @@ export default function JobWork() {
                               onClick={() => del('RECEIVE', r.id)}><Icon.trash /></button>
                           </td>
                         </tr>
-                      ))}
+                      )}</Rows>
                     </tbody>
                   </table>
                 </div>
@@ -197,7 +198,7 @@ export default function JobWork() {
                     <th className="r">Outstanding</th></tr>
                 </thead>
                 <tbody>
-                  {track.data.map((o: any) => (
+                  <Rows of={track.data}>{(o: any) => (
                     <tr key={o.id} className={o.overdue ? 'row-bad' : ''}>
                       <td className="mono strong">{o.order_no}</td>
                       <td>{o.customer_name || o.party_name || '—'}</td>
@@ -219,7 +220,7 @@ export default function JobWork() {
                         {wt(o.metal_outstanding)}
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>

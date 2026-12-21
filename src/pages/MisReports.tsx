@@ -4,6 +4,7 @@ import { Empty, Field, Input, Loading, Segmented, Select, useAsync } from '../li
 import { ReportActions } from '../lib/grid'
 import { dmy, money, todayISO, wt } from '../lib/format'
 import { num } from '../lib/calc'
+import { Rows } from '../lib/rows'
 
 /**
  * MIS and Gold Scheme reports — the questions an owner asks that the daily
@@ -47,8 +48,8 @@ function Mis() {
   const [from, setFrom] = useState(fyStart(today))
   const [to, setTo] = useState(today)
   const rep = useAsync(
-    () => window.api.reports.mis({ from, to, days: num(days) || 90 }),
-    [from, to, days]
+    () => window.api.reports.mis({ from, to, days: num(days) || 90, view: view === 'itemProfit' ? view : 'others' }),
+    [from, to, days, view === 'itemProfit']
   )
   const d = rep.data
   const dated = view === 'purityProfit' || view === 'itemProfit'
@@ -73,26 +74,27 @@ function Mis() {
       itemProfit: ['Bill', 'Date', 'Customer', 'Tag', 'Item', 'Purity', 'Fine Wt',
         'Cost/Gm', 'Cost', 'Sold For', 'Profit', 'Margin %', 'Days Held'],
     }
-    const R: Record<string, any[][]> = {
-      nonMoving: (d?.nonMoving || []).map((r: any) => [r.tag, r.item_name, r.group_name, r.entry_date, r.age_days, r.gross_wt, r.final_wt, r.purchase_rate, r.cost_value]),
-      dormant: (d?.dormant || []).map((r: any) => [r.name, r.mobile, r.last_bill, r.quiet_days, r.bills, r.lifetime]),
-      topItems: (d?.topItems || []).map((r: any) => [r.item_name, r.lines, r.net_wt, r.amount]),
-      topAreas: (d?.topAreas || []).map((r: any) => [r.area, r.bills, r.amount]),
-      purityProfit: (d?.purityProfit || []).map((r: any) => [r.purity, r.pieces, r.revenue, r.cost, r.profit, r.margin_pct]),
-      itemProfit: (d?.itemProfit || []).map((r: any) => [r.bill_no, dmy(r.bill_date), r.party_name,
+    const R: Record<string, () => any[][]> = {
+      nonMoving: () => (d?.nonMoving || []).map((r: any) => [r.tag, r.item_name, r.group_name, r.entry_date, r.age_days, r.gross_wt, r.final_wt, r.purchase_rate, r.cost_value]),
+      dormant: () => (d?.dormant || []).map((r: any) => [r.name, r.mobile, r.last_bill, r.quiet_days, r.bills, r.lifetime]),
+      topItems: () => (d?.topItems || []).map((r: any) => [r.item_name, r.lines, r.net_wt, r.amount]),
+      topAreas: () => (d?.topAreas || []).map((r: any) => [r.area, r.bills, r.amount]),
+      purityProfit: () => (d?.purityProfit || []).map((r: any) => [r.purity, r.pieces, r.revenue, r.cost, r.profit, r.margin_pct]),
+      itemProfit: () => (d?.itemProfit || []).map((r: any) => [r.bill_no, dmy(r.bill_date), r.party_name,
         r.tag, r.item_name, r.purity, r.fine_wt, r.cost_rate, r.cost, r.revenue,
         r.profit, r.margin_pct, r.days_held]),
     }
     return {
       baseName: `mis-${view}`, title: VIEWS[view].label,
       meta: dated ? `${from} to ${to}` : `Cutoff ${d?.range?.cutoff ?? ''} · ${days} days`,
-      headers: H[view], rows: R[view],
+      headers: H[view], rows: R[view](),
     }
   }
 
   // Keep the toolbar and prior table mounted while a changed filter reloads.
   if (!d) return <Loading rows={6} />
   const rows: any[] = (d as any)[view] || []
+  const sheet = exportData()
 
   return (
     <div>
@@ -171,19 +173,19 @@ function Mis() {
           ) : (
             <div className="table-wrap">
               <table className="data">
-                <thead><tr>{exportData().headers.map((h) => (
+                <thead><tr>{sheet.headers.map((h) => (
                   <th key={h} className={/Wt|Amount|Value|Cost|Profit|%|days|Days|Sold For|Bills|Lines|Pieces|Age/.test(h) ? 'r' : ''}>{h}</th>
                 ))}</tr></thead>
                 <tbody>
-                  {exportData().rows.map((r, i) => (
+                  <Rows of={sheet.rows}>{(r, i) => (
                     <tr key={i}>
                       {r.map((c, j) => (
                         <td key={j} className={typeof c === 'number' ? 'r num' : ''}>
-                          {formatValue(exportData().headers[j], c)}
+                          {formatValue(sheet.headers[j], c)}
                         </td>
                       ))}
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>
@@ -271,7 +273,7 @@ function SchemeReports() {
                   <th key={h} className={/₹|g$|Amount|Weight|Rate|Total|Used|Grams|Returned|Paid|Due|Members|Paying/.test(h) ? 'r' : ''}>{h}</th>
                 ))}</tr></thead>
                 <tbody>
-                  {rows.map((r, i) => (
+                  <Rows of={rows}>{(r, i) => (
                     <tr key={i}>
                       {spec.row(r).map((c, j) => (
                         <td key={j} className={typeof c === 'number' ? 'r num' : ''}>
@@ -279,7 +281,7 @@ function SchemeReports() {
                         </td>
                       ))}
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>

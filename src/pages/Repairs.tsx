@@ -9,6 +9,7 @@ import { num } from '../lib/calc'
 import { dmy, money, todayISO, wt } from '../lib/format'
 import { Pagination } from '../lib/inventory'
 import { ScaleButton, scaleWeightProps } from '../lib/scale'
+import { Rows } from '../lib/rows'
 
 /**
  * T10 — Customer repair register.
@@ -119,7 +120,7 @@ export default function Repairs(_: { go: (n: string, p?: any) => void }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r) => {
+                  <Rows of={rows}>{(r) => {
                     const late = isOpen(r.status) && r.promised_date && r.promised_date < today
                     return (
                       <tr key={r.id} onDoubleClick={() => open(r)}>
@@ -143,7 +144,7 @@ export default function Repairs(_: { go: (n: string, p?: any) => void }) {
                         </td>
                       </tr>
                     )
-                  })}
+                  }}</Rows>
                 </tbody>
               </table>
             </div>
@@ -230,14 +231,14 @@ export default function Repairs(_: { go: (n: string, p?: any) => void }) {
               <table className="data">
                 <thead><tr><th>When</th><th>Step</th><th>By</th><th>Note</th></tr></thead>
                 <tbody>
-                  {editing.events.map((e: any) => (
+                  <Rows of={editing.events}>{(e: any) => (
                     <tr key={e.id}>
                       <td>{dmy(e.created_at?.slice(0, 10))} {e.created_at?.slice(11, 16)}</td>
                       <td>{e.from_state ? `${LABEL[e.from_state] || e.from_state} → ` : ''}{LABEL[e.to_state] || e.to_state}</td>
                       <td>{e.actor || <span className="muted">—</span>}</td>
                       <td>{e.note}</td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </>

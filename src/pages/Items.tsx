@@ -2,6 +2,7 @@ import { PhotoStrip } from '../lib/photo'
 import React, { useState } from 'react'
 import { Pagination, SavedViews } from '../lib/inventory'
 import { Icon } from '../lib/icons'
+import { Rows } from '../lib/rows'
 import {
   Check, Confirm, Empty, Field, Input, Loading, Modal, Select,
   useAction, useAsync, useDebounced,
@@ -114,7 +115,7 @@ export default function Items() {
                   </tr>
                 </thead>
                 <tbody>
-                  {items.data.rows.map((it: any) => (
+                  <Rows of={items.data.rows}>{(it: any) => (
                     <tr key={it.id}>
                       <td className="strong">{it.name}</td>
                       <td>{it.type_name || '—'}</td>
@@ -161,7 +162,7 @@ export default function Items() {
                         <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setConfirming(it)} aria-label="Delete"><Icon.trash /></button>
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>
@@ -356,7 +357,7 @@ function MasterModal({ kind, onClose }: { kind: 'item_type' | 'item_group' | 'de
             <tr><th>Name</th>{kind === 'item_group' && <><th className="r">Purity</th><th>Type</th></>}<th></th></tr>
           </thead>
           <tbody>
-            {(list.data || []).map((r: any) => (
+            <Rows of={list.data || []}>{(r: any) => (
               <tr key={r.id}>
                 <td>{r.name}</td>
                 {kind === 'item_group' && <><td className="r num">{r.purity}%</td><td>{r.type_name || '—'}</td></>}
@@ -369,7 +370,7 @@ function MasterModal({ kind, onClose }: { kind: 'item_type' | 'item_group' | 'de
                     }} aria-label="Delete"><Icon.trash /></button>
                 </td>
               </tr>
-            ))}
+            )}</Rows>
           </tbody>
         </table>
       </div>
@@ -480,7 +481,7 @@ function LooseStockModal({ item, onClose, onChanged }: {
               </tr>
             </thead>
             <tbody>
-              {rows.data.map((r: any) => (
+              <Rows of={rows.data}>{(r: any) => (
                 <tr key={r.id}>
                   <td>{r.entry_date}</td>
                   <td className="mono">{r.doc_no || r.doc_type}</td>
@@ -503,7 +504,7 @@ function LooseStockModal({ item, onClose, onChanged }: {
                       : <span className="muted" title="Delete the document to remove this movement">—</span>}
                   </td>
                 </tr>
-              ))}
+              )}</Rows>
             </tbody>
           </table>
         )}

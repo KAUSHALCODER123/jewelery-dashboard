@@ -15,6 +15,7 @@ import { ShareHint, useBillShare } from '../lib/share'
 import { GridSettingsButton, Rate10Cell, useGridCols, type GridCol } from '../lib/grid'
 import { Pagination } from '../lib/inventory'
 import { ScaleButton, scaleWeightProps } from '../lib/scale'
+import { Rows } from '../lib/rows'
 
 const OVER_SETTLED = 'Settling more metal than is owed — check the Balance Weight rows.'
 
@@ -87,8 +88,8 @@ const ITEM_COLS: GridCol[] = [
   { key: 'item_total', label: 'Line Total', width: 96 },
 ]
 
-export default function SalesInvoice({ go, saleId, partyId, openParked }: {
-  go: (n: string, p?: any) => void; saleId?: number; partyId?: number; openParked?: boolean
+export default function SalesInvoice({ go, saleId, partyId, tags, openParked }: {
+  go: (n: string, p?: any) => void; saleId?: number; partyId?: number; tags?: string[]; openParked?: boolean
 }) {
   const run = useAction()
   const { share: shareShare, busy: sharing, ask: shareAsk, setAsk: setShareAsk } = useBillShare()
@@ -395,6 +396,21 @@ export default function SalesInvoice({ go, saleId, partyId, openParked }: {
       })
     }
   }
+
+  // Opened from Sellers' Goods: the bill starts with the pieces that seller sold.
+  // The lines go through the current render's applyTag, so they get today's rate
+  // whether the rate board loaded before the pieces or after them.
+  const fillTag = useRef(applyTag)
+  fillTag.current = applyTag
+  useEffect(() => {
+    if (!tags?.length || saleId) return
+    let alive = true
+    run(() => Promise.all(tags.map((tag) => window.api.tagStock.findByTag({ tag })))).then((found) => {
+      if (alive) found?.filter(Boolean).forEach((ts: any, i: number) => fillTag.current(i, ts))
+    })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tags, saleId])
 
   /**
    * Fill a line from a loose weight-wise item. There is no piece to scan — the
@@ -1416,7 +1432,7 @@ function ParkedBills({ onClose, onResume, onChanged, current }: {
       <table className="data">
         <thead><tr><th>#</th><th>Parked</th><th>Customer</th><th>Items</th><th className="r">Gross Wt</th><th>By</th><th /></tr></thead>
         <tbody>
-          {rows.map((r: any) => (
+          <Rows of={rows}>{(r: any) => (
             <tr key={r.id}>
               <td className="mono">{r.id}</td>
               <td className="small">{String(r.updated_at || '').slice(0, 16)}</td>
@@ -1431,7 +1447,7 @@ function ParkedBills({ onClose, onResume, onChanged, current }: {
                 <button className="btn btn-sm btn-ghost" disabled={r.id === current} onClick={() => setDiscard(r)}>Discard</button>
               </td>
             </tr>
-          ))}
+          )}</Rows>
           {!list.loading && !rows.length && <tr><td colSpan={7} className="muted">No parked bills.</td></tr>}
         </tbody>
       </table>

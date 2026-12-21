@@ -3,6 +3,7 @@ import { Icon } from '../lib/icons'
 import { dmy } from '../lib/format'
 import { exportTable } from '../lib/export'
 import { Empty, Field, Input, Loading, Modal, Select, useAction, useAsync, useDebounced } from '../lib/ui'
+import { Rows } from '../lib/rows'
 
 interface AuditRow {
   id: number
@@ -227,7 +228,7 @@ export default function ActivityLog() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r) => (
+                  <Rows of={rows}>{(r) => (
                     <tr key={r.id} className="clickable" onClick={() => setInspectRow(r)}>
                       <td className="mono small" style={{ whiteSpace: 'nowrap' }}>{fmtEventTime(r.event_time)}</td>
                       <td className="strong">{r.actor || <span className="muted">—</span>}</td>
@@ -242,7 +243,7 @@ export default function ActivityLog() {
                         {formatDiff(r.before_json, r.after_json)}
                       </td>
                     </tr>
-                  ))}
+                  )}</Rows>
                 </tbody>
               </table>
             </div>

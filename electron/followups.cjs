@@ -138,16 +138,16 @@ function list({ window = 'today', asOf, role } = {}) {
   const { reports } = require('./api.cjs')
   const { debtors } = reports.outstandingList({ basis: 'money' })
   const dueThreshold = addDays(cutoff, -cfg.dueDays)
-  const partyMetaStmt = db.prepare(`
-    SELECT p.whatsapp, p.mobile,
+  const partyMeta = new Map(db.prepare(`
+    SELECT p.id, p.whatsapp, p.mobile,
       COALESCE(
         (SELECT MAX(l.entry_date) FROM ledger_entry l WHERE l.party_id=p.id AND l.entry_date<=?),
         substr(p.created_at, 1, 10)
       ) AS last_date
-    FROM party p WHERE p.id=?`)
+    FROM party p WHERE p.party_type='CUSTOMER'`).all(cutoff).map((p) => [p.id, p]))
   for (const d of debtors) {
     if (d.party_type !== 'CUSTOMER') continue
-    const meta = partyMetaStmt.get(cutoff, d.id)
+    const meta = partyMeta.get(d.id)
     if (!meta || !meta.last_date) continue
     // Strictly older than N days (`last_date < addDays(cutoff, -dueDays)`)
     if (meta.last_date < dueThreshold) {
