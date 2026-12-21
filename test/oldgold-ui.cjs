@@ -23,8 +23,13 @@ app.whenReady().then(async () => {
   const { auth, bootstrap } = require('../electron/auth.cjs')
   bootstrap()
   auth.login({ username: 'admin', password: 'admin' })  // harness signs in as owner
+  // The app asks for this before it shows any screen.
+  auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
+  ipcMain.handle('app:edition', () => ({ edition: 'pro' }))
 
-  for (const [g, ms] of Object.entries({ ...api, auth }))
+  const { dashboard } = require('../electron/dashboard.cjs')
+  const { followups } = require('../electron/followups.cjs')
+  for (const [g, ms] of Object.entries({ ...api, auth, dashboard, followups }))
     for (const [n, fn] of Object.entries(ms))
       ipcMain.handle(`${g}:${n}`, (_e, p) => {
         try { return { ok: true, data: fn(p ?? {}) } }

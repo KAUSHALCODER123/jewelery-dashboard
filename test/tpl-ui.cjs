@@ -7,8 +7,8 @@
  *
  *   · the section is on the Invoice Design tab, with every bill type listed
  *   · a second template can be made, renamed and pointed at a bill type
- *   · every bill type is shown what title it would print — an estimate still
- *     reading TAX INVOICE is the mistake this makes obvious
+ *   · every bill type is shown what title it would print — an estimate must
+ *     never read TAX INVOICE
  *   · a template in use cannot be deleted by accident, and the last one cannot
  *     be deleted at all
  *   · saving stores the templates, and re-opening the tab reads them back
@@ -44,8 +44,15 @@ app.whenReady().then(async () => {
   const { auth, bootstrap } = require('../electron/auth.cjs')
   bootstrap()
   auth.login({ username: 'admin', password: 'admin' })
+  // The app asks for this before it shows any screen.
+  auth.changePassword({ currentPassword: 'admin', newPassword: 'admin123' })
+  ipcMain.handle('app:edition', () => ({ edition: 'pro' }))
+  ipcMain.handle('app:info', () => ({ version: '1.0.0', dataDir: tmp }))
+  ipcMain.handle('backup:status', () => ({}))
 
-  for (const [g, ms] of Object.entries({ ...api, auth }))
+  const { dashboard } = require('../electron/dashboard.cjs')
+  const { followups } = require('../electron/followups.cjs')
+  for (const [g, ms] of Object.entries({ ...api, auth, dashboard, followups }))
     for (const [n, fn] of Object.entries(ms))
       ipcMain.handle(`${g}:${n}`, (_e, p) => {
         try { return { ok: true, data: fn(p ?? {}) } } catch (err) { return { ok: false, error: err.message } }
@@ -87,7 +94,7 @@ app.whenReady().then(async () => {
 
     const view = await js(`(() => {
       const text = document.querySelector('.content').innerText
-      const rows = [...document.querySelectorAll('.data tbody tr')]
+      const rows = [...document.querySelectorAll('table:has([aria-label^="Template for"]) tbody tr')]
         .map(tr => [...tr.querySelectorAll('td')].map(td => td.innerText.trim().split('\\n')[0]))
       return {
         hasSection: /Bill Templates/i.test(text),
@@ -96,7 +103,7 @@ app.whenReady().then(async () => {
         hasSave: /Save Templates/i.test(text),
         hasNameField: !!document.querySelector('input[maxlength="60"]'),
         rowsHaveSelect: rows.length > 0 && rows.every((_, i) =>
-          !!document.querySelectorAll('.data tbody tr')[i].querySelector('select')),
+          !!document.querySelectorAll('table:has([aria-label^="Template for"]) tbody tr')[i].querySelector('select')),
       }
     })()`)
 
@@ -111,7 +118,7 @@ app.whenReady().then(async () => {
 
     head('1b. Every bill type shows the title it would print')
     const titles = await js(`(() => {
-      const rows = [...document.querySelectorAll('.data tbody tr')]
+      const rows = [...document.querySelectorAll('table:has([aria-label^="Template for"]) tbody tr')]
       return rows.map(tr => {
         const td = tr.querySelectorAll('td')
         return td.length >= 3 ? td[2].innerText.trim() : null
@@ -120,12 +127,10 @@ app.whenReady().then(async () => {
     ok('a title is shown for each of the four', titles.every(Boolean), JSON.stringify(titles))
     ok('the service bill reads TAX INVOICE by default',
       /TAX INVOICE/.test(titles[0] || ''), titles[0])
-    // The warning exists so this is caught while setting up, not at the counter.
-    const warned = await js(`(() => {
-      const rows = [...document.querySelectorAll('.data tbody tr')]
-      return rows.slice(1).some(tr => /tax invoice/i.test(tr.innerText))
-    })()`)
-    ok('an estimate still reading TAX INVOICE is called out', warned === true)
+    // Each bill type prints its own name without the shop setting it, so an
+    // estimate can never go out reading TAX INVOICE.
+    ok('no other bill type reads TAX INVOICE',
+      titles.slice(1).every((t) => !/TAX INVOICE/i.test(t)), titles.slice(1).join(' | '))
 
     head('2. Making a second template')
     await js(`[...document.querySelectorAll('button')].find(b => /New template/i.test(b.textContent)).click()`)
@@ -133,7 +138,7 @@ app.whenReady().then(async () => {
     const two = await js(`(() => ({
       buttons: [...document.querySelectorAll('.card button')].map(b => b.innerText.trim().split('\\n')[0])
         .filter(t => /^Template|Default/.test(t)),
-      selects: [...document.querySelectorAll('.data tbody tr select')].map(s => s.options[s.selectedIndex].text),
+      selects: [...document.querySelectorAll('table:has([aria-label^="Template for"]) tbody tr select')].map(s => s.options[s.selectedIndex].text),
     }))()`)
     check('there are now two templates', two.buttons.length, 2)
     ok('the new one is open for editing', two.buttons.some((b) => /Template 2/.test(b)),
@@ -150,7 +155,7 @@ app.whenReady().then(async () => {
     await new Promise((r) => setTimeout(r, 250))
     await js(`(() => {
       // Row 1 is the Estimate Bill; point it at the second template.
-      const row = [...document.querySelectorAll('.data tbody tr')][1]
+      const row = [...document.querySelectorAll('table:has([aria-label^="Template for"]) tbody tr')][1]
       const sel = row.querySelector('select')
       const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
       setter.call(sel, sel.options[1].value)
@@ -158,7 +163,7 @@ app.whenReady().then(async () => {
     })()`)
     await new Promise((r) => setTimeout(r, 300))
     const assigned = await js(`(() => {
-      const rows = [...document.querySelectorAll('.data tbody tr')]
+      const rows = [...document.querySelectorAll('table:has([aria-label^="Template for"]) tbody tr')]
       return rows.map(tr => {
         const sel = tr.querySelector('select')
         return sel.options[sel.selectedIndex].text
@@ -169,24 +174,24 @@ app.whenReady().then(async () => {
     check('the old gold bill is unchanged', assigned[2], 'Default')
     check('the purchase bill is unchanged', assigned[3], 'Default')
 
-    head('4. The estimate’s own title can be seen, and the warning clears')
+    head('4. A title typed for the estimate shows on its row and in the preview')
     await js(`(() => {
       const input = [...document.querySelectorAll('.card input.input')].find(i => i.value === 'TAX INVOICE')
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
-      setter.call(input, 'ESTIMATE')
+      setter.call(input, 'QUOTATION')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })()`)
     await new Promise((r) => setTimeout(r, 400))
     const afterTitle = await js(`(() => {
-      const rows = [...document.querySelectorAll('.data tbody tr')]
+      const rows = [...document.querySelectorAll('table:has([aria-label^="Template for"]) tbody tr')]
       return {
         title: rows[1].querySelectorAll('td')[2].innerText.trim(),
-        stillWarned: /tax invoice/i.test(rows[1].innerText),
-        previewHasTitle: document.querySelector('iframe').srcdoc.includes('ESTIMATE'),
+        service: rows[0].querySelectorAll('td')[2].innerText.trim(),
+        previewHasTitle: document.querySelector('iframe').srcdoc.includes('QUOTATION'),
       }
     })()`)
-    ok('the estimate row now reads ESTIMATE', /ESTIMATE/.test(afterTitle.title), afterTitle.title)
-    ok('and the warning is gone', afterTitle.stillWarned === false)
+    ok('the estimate row now reads QUOTATION', /QUOTATION/.test(afterTitle.title), afterTitle.title)
+    ok('the service bill still reads TAX INVOICE', /TAX INVOICE/.test(afterTitle.service), afterTitle.service)
     ok('the live preview shows the new title', afterTitle.previewHasTitle === true)
 
     head('5. Deleting')
@@ -215,7 +220,7 @@ app.whenReady().then(async () => {
     })()`)
     await new Promise((r) => setTimeout(r, 400))
     const afterDel = await js(`(() => {
-      const rows = [...document.querySelectorAll('.data tbody tr')]
+      const rows = [...document.querySelectorAll('table:has([aria-label^="Template for"]) tbody tr')]
       const sel = rows[1].querySelector('select')
       return {
         options: rows[0].querySelector('select').options.length,
@@ -228,7 +233,7 @@ app.whenReady().then(async () => {
     // rather than being left printing nothing.
     ok('the estimate fell back to a template that exists',
       afterDel.estimate === 'Default', afterDel.estimate)
-    ok('and shows a real title again', /TAX INVOICE/.test(afterDel.title), afterDel.title)
+    ok('and shows its own title again', /ESTIMATE/.test(afterDel.title), afterDel.title)
 
     const lastDel = await js(`(() => {
       const del = [...document.querySelectorAll('.card button')].find(b => /^Delete/i.test(b.textContent.trim()))
@@ -258,7 +263,7 @@ app.whenReady().then(async () => {
     await js(`[...document.querySelectorAll('.tab')].find(b => /Invoice Design/i.test(b.textContent)).click()`)
     await new Promise((r) => setTimeout(r, 700))
     const reopened = await js(`(() => {
-      const rows = [...document.querySelectorAll('.data tbody tr')]
+      const rows = [...document.querySelectorAll('table:has([aria-label^="Template for"]) tbody tr')]
       return {
         types: rows.length,
         title: rows[1] ? rows[1].querySelectorAll('td')[2].innerText.trim() : null,
@@ -266,7 +271,7 @@ app.whenReady().then(async () => {
       }
     })()`)
     check('all four bill types are back', reopened.types, 4)
-    check('the estimate title survived the round trip', reopened.title, 'TAX INVOICE')
+    ok('the estimate title survived the round trip', /^ESTIMATE/.test(reopened.title), reopened.title)
     check('and its assignment', reopened.select, 'Default')
 
     check('no console errors on the whole screen', errors.length, 0)
