@@ -3,6 +3,7 @@
  * result in the database — clicks and keystrokes, not direct API calls.
  *
  *   npm run test:flows
+ *   npm run test:flows:web    the same clicks in the hosted app, through its server
  */
 const { app, BrowserWindow, ipcMain } = require('electron')
 const path = require('node:path')
@@ -80,6 +81,37 @@ window.__t = {
 true
 `
 
+/**
+ * Hosted: the seeded books become a shop on a real server, and `api` below then
+ * reads that shop's own file, so every check is of what the server saved.
+ */
+async function serve(file) {
+  const db = require('../electron/db.cjs')
+  db.get().pragma('wal_checkpoint(TRUNCATE)')
+  db.close()
+  const { spawn } = require('node:child_process')
+  const child = spawn('node', [path.join(__dirname, '../cloud/test/serve.cjs'), file], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const site = JSON.parse(await new Promise((done, bad) => { child.stdout.once('data', (d) => done(String(d))); child.once('exit', () => bad(new Error('The server did not start'))) }))
+  db.open(site.dir)
+  site.stop = () => new Promise((done) => { db.close(); child.once('exit', done); child.stdin.end() })
+  return site
+}
+async function signIn(w, site) {
+  await w.loadURL(site.url)
+  await w.webContents.executeJavaScript(HELPERS)
+  await w.webContents.executeJavaScript(`(async () => {
+    await __t.wait(500)
+    const [shop, user, password] = document.querySelectorAll('.login-card input')
+    __t.set(shop, '${site.code}'); __t.set(user, 'admin'); __t.set(password, '${site.password}')
+    await __t.wait(50); document.querySelector('.login-card .btn-primary').click()
+    // No print window can open here: note what would have been printed.
+    window.printed = []
+    new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n.tagName === 'IFRAME') n.addEventListener('load', () => {
+      n.contentWindow.print = () => { window.printed.push(n.contentDocument.body.innerText); n.contentWindow.dispatchEvent(new Event('afterprint')) }
+    }) }).observe(document.body, { childList: true })
+  })()`)
+}
+
 // Give each run its own Chromium profile — otherwise two test processes
 // fight over the same cache directory and the slower one flakes.
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'parivar-run-')))
@@ -134,13 +166,16 @@ app.whenReady().then(async () => {
 
   const S = seed(api)
 
+  const site = process.argv.includes('--web') ? await serve(path.join(tmp, 'data', 'parivar.db')) : null
   const w = new BrowserWindow({ show: true, width: 1560, height: 1000,
-    webPreferences: { preload: path.join(__dirname, '..', 'electron', 'preload.cjs'),
+    webPreferences: site ? { backgroundThrottling: false } : {
+      preload: path.join(__dirname, '..', 'electron', 'preload.cjs'),
       contextIsolation: true, sandbox: false } })
   w.webContents.on('console-message', (_e, level, msg) => {
     if (level >= 2 && !/Content-Security-Policy/.test(msg)) consoleErrors.push(msg.slice(0, 200))
   })
-  await w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+  if (site) await signIn(w, site)
+  else await w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
   await new Promise((r) => setTimeout(r, 2000))
 
   const js = (code) => w.webContents.executeJavaScript(`(async () => { ${code} })()`)
@@ -961,6 +996,20 @@ app.whenReady().then(async () => {
 
     // ── 13. Restore from backup — the confirmation dialog ─────────────
     head('13. Restore from backup')
+    if (site) {
+      // Really done here: this file is chosen, looked at, and replaces the books.
+      const backup = path.join(tmp, 'chosen.db')
+      const books = require('../electron/db.cjs')
+      await books.get().backup(backup)
+      api.party.save({ party_type: 'CUSTOMER', name: 'Added After Backup', metals: [] })
+      books.close() // Windows will not replace a file someone else has open
+      await js(`HTMLInputElement.prototype.click = function () {
+        if (this.type !== 'file') return HTMLElement.prototype.click.call(this)
+        const bytes = Uint8Array.from(atob('${fs.readFileSync(backup).toString('base64')}'), (c) => c.charCodeAt(0))
+        const files = new DataTransfer(); files.items.add(new File([bytes], 'parivar-backup-test.db'))
+        this.files = files.files; this.dispatchEvent(new Event('change'))
+      }`)
+    }
     await nav('Settings')
     await js(`
       const t = [...document.querySelectorAll('.tab')].find(x => /Data/.test(x.textContent))
@@ -979,12 +1028,18 @@ app.whenReady().then(async () => {
     ok('the confirmation dialog opens', !!dlg)
     check('titled as a restore', dlg?.title, 'Restore from backup')
     ok('it compares the backup against the live books',
-      (dlg?.rows || []).some(r => r[0] === 'Customers & suppliers' && r[1] === '2' && r[2] === '9'))
+      (dlg?.rows || []).some(r => r[0] === 'Customers & suppliers'
+        && (site ? Number(r[2]) === Number(r[1]) + 1 : r[1] === '2' && r[2] === '9')))
     ok('it warns what will be replaced', /will be replaced/i.test(dlg?.body || ''))
     ok('and says the current books are saved first', /pre-restore/.test(dlg?.body || ''))
 
     await js(`__t.click('Replace my data'); await __t.wait(1200)`)
-    ok('confirming calls restore with the chosen file',
+    if (site) {
+      await new Promise((r) => setTimeout(r, 4000))
+      require('../electron/db.cjs').open(site.dir)
+      const names = api.party.list({}).map((p) => p.name)
+      ok('the books are back to the backup', names.includes('Test Kumar') && !names.includes('Added After Backup'))
+    } else ok('confirming calls restore with the chosen file',
       !!restoreCalledWith && /parivar-backup/.test(restoreCalledWith.filePath || ''))
 
   } catch (e) {
@@ -1002,5 +1057,6 @@ app.whenReady().then(async () => {
     failures.forEach((f) => console.log('   - ' + f))
   }
   console.log('='.repeat(64))
+  if (site) await site.stop()
   process.exit(fail || consoleErrors.length ? 1 : 0)
 })

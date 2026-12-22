@@ -66,6 +66,7 @@ Google Drive backup, the Wi-Fi mobile view, raw label printers and sending strai
 npm ci --prefix cloud
 npm run test:cloud                                 # build, then the server tests
 node cloud/test/browser.cjs shots                  # two tablets and a counter in real windows
+npm run test:flows:web             # 143 checks: buying, selling, returns, orders, reports, restore, clicked through in the hosted app
 APP_SECRET=dev INSECURE_HTTP=1 npm --prefix cloud start   # http://localhost:8080
 
 node cloud/bench/seed.cjs big 12000                # a shop with 12,000 bills
