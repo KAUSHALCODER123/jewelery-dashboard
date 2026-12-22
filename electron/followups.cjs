@@ -172,7 +172,8 @@ function list({ window = 'today', asOf, role } = {}) {
   // 2 & 3. Birthdays and anniversaries (customers with any phone; never include amounts)
   const customers = db.prepare(`
     SELECT id, name, whatsapp, mobile, birth_date, anniversary
-    FROM party WHERE party_type='CUSTOMER' ORDER BY name`).all()
+    FROM party WHERE party_type='CUSTOMER'
+      AND (COALESCE(birth_date,'')<>'' OR COALESCE(anniversary,'')<>'') ORDER BY name`).all()
   for (const c of customers) {
     const phone = phoneOf(c.whatsapp, c.mobile)
     if (!phone) continue

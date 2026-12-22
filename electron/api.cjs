@@ -2,7 +2,7 @@
  * All database operations, exposed to the renderer over IPC as `api.<channel>(payload)`.
  * Every write that touches more than one table runs inside a transaction.
  */
-const { get, nextDocNo, peekDocNo, oldestOpenPurchase } = require('./db.cjs')
+const { get, nextDocNo, peekDocNo, oldestOpenPurchase, TAG_PREFIX, TAG_NUMBER } = require('./db.cjs')
 const calc = require('./calc.cjs')
 const { validPhone } = require('./wa-phone.cjs')
 const inventory = require('./inventory.cjs')
@@ -679,13 +679,18 @@ function makeTag(db, itemId) {
   const it = db.prepare(`SELECT name, tag_prefix FROM item WHERE id = ?`).get(itemId)
   const prefix =
     it?.tag_prefix || (it?.name || 'ITM').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'ITM'
-  // The highest number after this prefix. `LIKE` with the whole pattern bound is
-  // what lets SQLite walk just these tags in idx_stock_tag_nocase; every new label
-  // asks this, and reading all of them into JavaScript made a batch take seconds.
-  const max = db.prepare(
-    `SELECT COALESCE(MAX(CAST(SUBSTR(tag, @from) AS INTEGER)), 0) n FROM tag_stock
-     WHERE tag LIKE @like AND SUBSTR(tag, @from) <> '' AND SUBSTR(tag, @from) NOT GLOB '*[^0-9]*'`
-  ).get({ like: `${prefix}%`, from: prefix.length + 1 }).n
+  // Every new label asks for the highest number after this prefix. The first query
+  // reads one entry of idx_stock_serial however many tags there are. An old prefix
+  // ending in a digit cannot be told from its number there, so it walks its tags.
+  const max = /[0-9]$/.test(prefix)
+    ? db.prepare(
+        `SELECT COALESCE(MAX(CAST(SUBSTR(tag, @from) AS INTEGER)), 0) n FROM tag_stock
+         WHERE tag LIKE @like AND SUBSTR(tag, @from) <> '' AND SUBSTR(tag, @from) NOT GLOB '*[^0-9]*'`
+      ).get({ like: `${prefix}%`, from: prefix.length + 1 }).n
+    : db.prepare(
+        `SELECT ${TAG_NUMBER} n FROM tag_stock WHERE ${TAG_PREFIX} = ? COLLATE NOCASE
+         ORDER BY ${TAG_NUMBER} DESC LIMIT 1`
+      ).get(prefix)?.n ?? 0
   return `${prefix}${String(max + 1).padStart(5, '0')}`
 }
 
@@ -1821,20 +1826,19 @@ function taggedStockAtCost(db, asOn) {
     `SELECT COALESCE(SUM(ts.final_wt * ts.purchase_rate),0) v
      FROM tag_stock ts
      WHERE ts.entry_date <= @asOn
-       AND NOT EXISTS (
-         SELECT 1 FROM sale_item si JOIN sale s ON s.id = si.sale_id
-         WHERE si.tag_stock_id = ts.id AND s.bill_date <= @asOn
+       AND ts.id NOT IN (
+         SELECT si.tag_stock_id FROM sale s JOIN sale_item si ON si.sale_id = s.id
+         WHERE s.bill_date <= @asOn AND si.tag_stock_id IS NOT NULL
            AND NOT EXISTS (
              SELECT 1 FROM sale_return_item sri JOIN sale_return sr ON sr.id = sri.return_id
-             WHERE sri.tag_stock_id = ts.id
+             WHERE sri.tag_stock_id = si.tag_stock_id
                AND sr.return_date >= s.bill_date AND sr.return_date <= @asOn
            )
        )`).get({ asOn }).v)
 }
 
-function computeBooks(db, { from, to, openingStock } = {}) {
-  const p = reportRange(from, to)
-  const asOn = p.to
+/** The books' figures that come from the documents dated within a period. */
+function periodFigures(db, p) {
   const one = (sql) => db.prepare(sql).get(p)
 
   // ── income & direct-cost documents over the period ──
@@ -1901,6 +1905,60 @@ function computeBooks(db, { from, to, openingStock } = {}) {
      FROM order_urd u JOIN order_booking o ON o.id = u.order_id
      JOIN sale s ON s.id = o.sale_id
      WHERE s.bill_date BETWEEN @from AND @to`)
+  // ── trading heads (net of returns) ──
+  const salesRevenue = calc.r2(num(sales.goods) + num(settle.goods) - num(salesRet.goods))
+  const purchases = calc.r2(num(purch.goods) + num(settle.bought) - num(purchRet.goods))
+  const oldGold = calc.r2(
+    num(sales.urd) + num(urdBills.amt) + num(orderUrd.amt) - num(orderUrdBilled.amt))
+  const discountAllowed = calc.r2(num(sales.discount))
+  const otherCharges = calc.r2(num(sales.other))
+
+  // GST: what we collected on sales less what we paid on buys — a net liability.
+  const gstOutput = calc.r2(num(sales.gst) + num(settle.gst) - num(salesRet.gst))
+  const gstInput = calc.r2(num(purch.gst) + num(settle.gst_in) - num(purchRet.gst) + num(refine.gst))
+  const gstPayable = calc.r2(gstOutput - gstInput)
+  const tcsPayable = calc.r2(num(sales.tcs))
+  // TCS a supplier charged us is a credit we claim back, not a cost.
+  const tcsReceivable = calc.r2(num(purch.tcs))
+  const tdsPayable = calc.r2(num(karagir.tds))
+
+  // Indirect/shop expenses: any Expense-type account that took voucher postings
+  // in the period. Purchase & Old Gold never get an account_id row, so they can
+  // never double-count here.
+  const expenseHeads = db.prepare(
+    `SELECT a.name, COALESCE(SUM(l.debit - l.credit),0) amt
+     FROM account a JOIN ledger_entry l ON l.account_id = a.id
+     WHERE a.acc_type = 'Expense' AND l.entry_date BETWEEN @from AND @to
+     GROUP BY a.id HAVING amt <> 0 ORDER BY a.name`).all(p)
+    .map((r) => ({ name: r.name, amount: calc.r2(r.amt) }))
+  const shopExpenses = calc.r2(expenseHeads.reduce((s, r) => s + r.amount, 0))
+
+  // Every other head a voucher can post to. The receipt screen offers Income,
+  // Asset and Liability heads, and Settings lets the owner add more cash and
+  // bank accounts — but only Cash, Bank, the scheme and Expense heads were read
+  // here, so a receipt of commission or a loan taken left the cash book up and
+  // the trial balance out by the same amount.
+  const incomeHeads = db.prepare(
+    `SELECT a.name, COALESCE(SUM(l.credit - l.debit),0) amt
+     FROM account a JOIN ledger_entry l ON l.account_id = a.id
+     WHERE a.acc_type = 'Income' AND l.entry_date BETWEEN @from AND @to
+     GROUP BY a.id HAVING amt <> 0 ORDER BY a.name`).all(p)
+    .map((r) => ({ name: r.name, amount: calc.r2(r.amt) }))
+  const otherIncome = calc.r2(incomeHeads.reduce((s, r) => s + r.amount, 0))
+
+  return {
+    range: p,
+    salesRevenue, purchases, oldGold, discountAllowed, otherCharges,
+    gstOutput, gstInput, gstPayable, tcsPayable, tdsPayable, tcsReceivable,
+    expenseHeads, shopExpenses, incomeHeads, otherIncome,
+    refiningCharges: calc.r2(num(refine.charges)), karagirLabour: calc.r2(num(karagir.labour)),
+    metalBought: num(purch.metal_in) - num(purchRet.goods) + oldGold,
+    orderFine: num(orderUrd.fine) - num(orderUrdBilled.fine),
+  }
+}
+
+/** The books' balances as they stood at the end of a day, whatever period is being read. */
+function standingFigures(db, asOn) {
   // As-on `to`: the old gold of orders not yet billed. The customer has handed
   // it over against a piece not yet sold to them, so the shop owes them its
   // value — the other side of the cost above, until the bill nets it off.
@@ -1940,23 +1998,6 @@ function computeBooks(db, { from, to, openingStock } = {}) {
     else if (pending < -0.005) purRetSettleReceivable = calc.r2(purRetSettleReceivable + (-pending))
   }
 
-  // ── trading heads (net of returns) ──
-  const salesRevenue = calc.r2(num(sales.goods) + num(settle.goods) - num(salesRet.goods))
-  const purchases = calc.r2(num(purch.goods) + num(settle.bought) - num(purchRet.goods))
-  const oldGold = calc.r2(
-    num(sales.urd) + num(urdBills.amt) + num(orderUrd.amt) - num(orderUrdBilled.amt))
-  const discountAllowed = calc.r2(num(sales.discount))
-  const otherCharges = calc.r2(num(sales.other))
-
-  // GST: what we collected on sales less what we paid on buys — a net liability.
-  const gstOutput = calc.r2(num(sales.gst) + num(settle.gst) - num(salesRet.gst))
-  const gstInput = calc.r2(num(purch.gst) + num(settle.gst_in) - num(purchRet.gst) + num(refine.gst))
-  const gstPayable = calc.r2(gstOutput - gstInput)
-  const tcsPayable = calc.r2(num(sales.tcs))
-  // TCS a supplier charged us is a credit we claim back, not a cost.
-  const tcsReceivable = calc.r2(num(purch.tcs))
-  const tdsPayable = calc.r2(num(karagir.tds))
-
   // ── real account balances as-on `to` ──
   // The account's OPENING BALANCE is part of the balance, not decoration. A shop
   // that starts with 5,00,000 in the drawer and 20,00,000 in the bank really has
@@ -1977,29 +2018,6 @@ function computeBooks(db, { from, to, openingStock } = {}) {
   const bank = acctBal('Bank Account')
   const gss = calc.r2(-acctBal('Gold Saving Scheme')) // credits → positive liability
 
-  // Indirect/shop expenses: any Expense-type account that took voucher postings
-  // in the period. Purchase & Old Gold never get an account_id row, so they can
-  // never double-count here.
-  const expenseHeads = db.prepare(
-    `SELECT a.name, COALESCE(SUM(l.debit - l.credit),0) amt
-     FROM account a JOIN ledger_entry l ON l.account_id = a.id
-     WHERE a.acc_type = 'Expense' AND l.entry_date BETWEEN @from AND @to
-     GROUP BY a.id HAVING amt <> 0 ORDER BY a.name`).all(p)
-    .map((r) => ({ name: r.name, amount: calc.r2(r.amt) }))
-  const shopExpenses = calc.r2(expenseHeads.reduce((s, r) => s + r.amount, 0))
-
-  // Every other head a voucher can post to. The receipt screen offers Income,
-  // Asset and Liability heads, and Settings lets the owner add more cash and
-  // bank accounts — but only Cash, Bank, the scheme and Expense heads were read
-  // here, so a receipt of commission or a loan taken left the cash book up and
-  // the trial balance out by the same amount.
-  const incomeHeads = db.prepare(
-    `SELECT a.name, COALESCE(SUM(l.credit - l.debit),0) amt
-     FROM account a JOIN ledger_entry l ON l.account_id = a.id
-     WHERE a.acc_type = 'Income' AND l.entry_date BETWEEN @from AND @to
-     GROUP BY a.id HAVING amt <> 0 ORDER BY a.name`).all(p)
-    .map((r) => ({ name: r.name, amount: calc.r2(r.amt) }))
-  const otherIncome = calc.r2(incomeHeads.reduce((s, r) => s + r.amount, 0))
   const MAIN_HEADS = new Set(['Cash Account', 'Bank Account', 'Gold Saving Scheme'])
   // Balances as-on `to`, positive = debit (an asset), negative = credit (owed).
   const otherHeads = acct
@@ -2021,6 +2039,14 @@ function computeBooks(db, { from, to, openingStock } = {}) {
   const debtorTotal = calc.r2(debtors.reduce((s, r) => s + r.amount, 0))
   const creditorTotal = calc.r2(creditors.reduce((s, r) => s + r.amount, 0))
 
+  return {
+    cash, bank, gss, orderUrdOpen, purRetSettlePayable, purRetSettleReceivable,
+    otherHeads, debtors, creditors, debtorTotal, creditorTotal,
+  }
+}
+
+/** The stock in hand at the end of a day: pieces at cost, and loose fine metal. */
+function stockOnHand(db, asOn) {
   // Closing stock at COST as-on the report date, not today's shelf.
   const taggedStock = taggedStockAtCost(db, asOn)
 
@@ -2039,6 +2065,14 @@ function computeBooks(db, { from, to, openingStock } = {}) {
   const looseFine = calc.r3(db.prepare(
     `SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN fine_wt ELSE -fine_wt END),0) v
      FROM loose_stock WHERE is_tagged = 0 AND entry_date <= @asOn`).get({ asOn }).v)
+  return { taggedStock, looseFine }
+}
+
+/** Stock and profit for a period, from its figures and the stock at the end of it. */
+function profitFigures(db, period, { taggedStock, looseFine }, openingStock) {
+  const p = period.range
+  const { salesRevenue, purchases, oldGold, otherCharges, discountAllowed, shopExpenses,
+          otherIncome, refiningCharges, karagirLabour } = period
   const fineBought = calc.r3(db.prepare(
     `SELECT COALESCE(SUM(pi.fine_plus_wastage),0)
        - COALESCE((SELECT SUM(a.gross_wt*pi.purity/100)
@@ -2053,12 +2087,11 @@ function computeBooks(db, { from, to, openingStock } = {}) {
      LEFT JOIN sale s2 ON s2.id = u.sale_id
      LEFT JOIN urd_bill b2 ON b2.id = u.urd_bill_id
      WHERE COALESCE(s2.bill_date, b2.bill_date) BETWEEN @from AND @to`).get(p).v)
-  const fineAcquired = calc.r3(
-    fineBought + fineUrd + num(orderUrd.fine) - num(orderUrdBilled.fine))
+  const fineAcquired = calc.r3(fineBought + fineUrd + period.orderFine)
   const avgMetalCost = fineAcquired > 0
     // The price of the metal that came IN, over the grams that came in. The
     // purchases head is net of metal handed back, which is not a price.
-    ? calc.r2((num(purch.metal_in) - num(purchRet.goods) + oldGold) / fineAcquired) : 0
+    ? calc.r2(period.metalBought / fineAcquired) : 0
   const looseStockValue = calc.r2(Math.max(0, looseFine) * avgMetalCost)
 
   const closingStock = calc.r2(taggedStock + looseStockValue)
@@ -2067,27 +2100,27 @@ function computeBooks(db, { from, to, openingStock } = {}) {
   const beforeFrom = new Date(`${p.from}T00:00:00Z`)
   beforeFrom.setUTCDate(beforeFrom.getUTCDate() - 1)
   const openingAsOn = beforeFrom.toISOString().slice(0, 10)
-  const derivedOpeningStock = taggedStockAtCost(db, openingAsOn)
-  const openStock = openingStock == null ? derivedOpeningStock : calc.r2(openingStock)
+  const openStock = openingStock == null ? taggedStockAtCost(db, openingAsOn) : calc.r2(openingStock)
 
   // ── Trading & Profit / Loss ──
   const grossProfit = calc.r2(
     (salesRevenue + otherCharges + closingStock) - (openStock + purchases + oldGold))
-  const refiningCharges = calc.r2(num(refine.charges))
-  const karagirLabour = calc.r2(num(karagir.labour))
   const indirectExpenses = calc.r2(shopExpenses + refiningCharges + karagirLabour + discountAllowed)
   const netProfit = calc.r2(grossProfit - indirectExpenses + otherIncome)
 
   return {
-    range: p,
-    salesRevenue, purchases, oldGold, discountAllowed, otherCharges,
-    gstOutput, gstInput, gstPayable, tcsPayable, tdsPayable, tcsReceivable,
-    cash, bank, gss, orderUrdOpen, purRetSettlePayable, purRetSettleReceivable,
-    expenseHeads, shopExpenses, refiningCharges, karagirLabour,
-    incomeHeads, otherIncome, otherHeads,
-    debtors, creditors, debtorTotal, creditorTotal,
     openStock, closingStock, grossProfit, indirectExpenses, netProfit,
     taggedStock, looseStockValue, looseFine, avgMetalCost,
+  }
+}
+
+/** Every figure in the books. A report that shows only some of them asks for those alone. */
+function computeBooks(db, { from, to, openingStock } = {}) {
+  const range = reportRange(from, to)
+  const period = periodFigures(db, range)
+  return {
+    ...period, ...standingFigures(db, range.to),
+    ...profitFigures(db, period, stockOnHand(db, range.to), openingStock),
   }
 }
 
@@ -7513,10 +7546,15 @@ const reports = {
       ? reports.metalOutstanding({ metal }).map((r) => ({
           id: r.id, name: r.name, party_type: r.party_type, mobile: r.mobile, balance: r.balance,
         }))
-      : party.list({}).filter((p) => Math.abs(num(p.balance)) > 0.009).map((p) => ({
-          id: p.id, name: p.name, party_type: p.party_type, mobile: p.mobile,
-          balance: calc.r2(p.balance),
-        }))
+      // The same balance as party.list, without carrying every party's whole card.
+      : get().prepare(
+          `SELECT p.id, p.name, p.party_type, p.mobile,
+             p.opening_balance * (CASE p.opening_dr_cr WHEN 'Dr' THEN 1 ELSE -1 END)
+             + COALESCE((SELECT SUM(l.debit - l.credit) FROM ledger_entry l
+                          WHERE l.party_id = p.id), 0) AS balance
+           FROM party p ORDER BY p.name`
+        ).all().filter((p) => Math.abs(num(p.balance)) > 0.009)
+          .map((p) => ({ ...p, balance: calc.r2(p.balance) }))
     const round = basis === 'metal' ? calc.r3 : calc.r2
     const debtors = rows.filter((r) => r.balance > 0).sort((a, b) => b.balance - a.balance)
     const creditors = rows.filter((r) => r.balance < 0)
@@ -8242,7 +8280,7 @@ const reports = {
    * way the monthly return reads.
    */
   gstSummary: ({ from, to } = {}) => {
-    const b = computeBooks(get(), { from, to })
+    const b = periodFigures(get(), reportRange(from, to))
     const net = calc.r2(b.gstOutput - b.gstInput)
     return {
       range: b.range,
@@ -8373,7 +8411,8 @@ const reports = {
   trialBalance: ({ from, to } = {}) => {
     // A trial balance is an as-on statement. Its balances must not change when
     // a user merely changes the start of the comparison period.
-    const b = computeBooks(get(), { from: '1900-01-01', to })
+    const range = reportRange('1900-01-01', to)
+    const b = { ...periodFigures(get(), range), ...standingFigures(get(), range.to) }
     const dr = []
     const cr = []
     const put = (side, name, amount) => {
@@ -8422,7 +8461,9 @@ const reports = {
 
   /** Trading and Profit & Loss account for a period, docs §5. */
   profitAndLoss: ({ from, to, openingStock } = {}) => {
-    const b = computeBooks(get(), { from, to, openingStock })
+    const range = reportRange(from, to)
+    const figures = periodFigures(get(), range)
+    const b = { ...figures, ...profitFigures(get(), figures, stockOnHand(get(), range.to), openingStock) }
     // Trading account → Gross Profit
     const tradingDr = [
       { name: 'Opening Stock', amount: b.openStock },
@@ -8461,8 +8502,13 @@ const reports = {
   balanceSheet: ({ from, to, openingStock } = {}) => {
     // Assets and liabilities are as-on balances. Keep the requested period only
     // for the explanatory net-profit note shown against capital.
-    const b = computeBooks(get(), { from: '1900-01-01', to, openingStock })
-    const period = computeBooks(get(), { from, to, openingStock })
+    const db = get()
+    const range = reportRange(from, to)
+    const allTime = periodFigures(db, reportRange('1900-01-01', to))
+    const stock = stockOnHand(db, range.to)
+    // Opening stock belongs to the profit note alone; nothing below reads an all-time one.
+    const b = { ...allTime, ...standingFigures(db, range.to), ...profitFigures(db, allTime, stock, 0) }
+    const period = profitFigures(db, periodFigures(db, range), stock, openingStock)
     const assets = [
       { name: 'Cash Account', amount: b.cash },
       { name: 'Bank Account', amount: b.bank },

@@ -71,6 +71,7 @@ APP_SECRET=dev INSECURE_HTTP=1 npm --prefix cloud start   # http://localhost:808
 
 node cloud/bench/seed.cjs big 12000                # a shop with 12,000 bills
 node cloud/bench/reads.cjs big --sql               # how long each screen's questions take
+node cloud/bench/writes.cjs big-copy               # how long each save takes; it writes, so use a copy
 ```
 
 | Setting | |

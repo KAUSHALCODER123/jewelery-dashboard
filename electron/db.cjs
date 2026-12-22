@@ -3,7 +3,35 @@ const fs = require('node:fs')
 const Database = require('better-sqlite3')
 const PHOTO_OWNER_TABLES = Object.freeze({ item: 'item', tag: 'tag_stock', order: 'order_booking', repair: 'repair_job', loan: 'gold_loan' })
 
+/** SQL for the two halves of a tag: RIN00004 is RIN and 4. idx_stock_serial is built on
+ *  exactly this text, so a query must use it word for word to be answered from there. */
+const TAG_PREFIX = `RTRIM(tag, '0123456789')`
+const TAG_NUMBER = `CAST(SUBSTR(tag, LENGTH(${TAG_PREFIX}) + 1) AS INTEGER)`
+
 let db = null
+
+/**
+ * Hand back the statement already prepared for the same SQL. Working out how to
+ * run a statement often costs more than running it, and a save runs dozens.
+ * SQLite itself prepares one again if the tables have changed since.
+ */
+const KEPT_STATEMENTS = 600
+function reuseStatements(live) {
+  const prepare = live.prepare.bind(live), kept = new Map()
+  live.prepare = (sql) => {
+    let statement = kept.get(sql)
+    if (statement) { kept.delete(sql); kept.set(sql, statement); return statement }
+    statement = prepare(sql)
+    // These change the statement for everyone holding it, or keep it busy, so
+    // each caller that wants one gets a statement of its own.
+    for (const own of ['pluck', 'expand', 'raw', 'safeIntegers', 'bind', 'iterate']) {
+      statement[own] = (...args) => prepare(sql)[own](...args)
+    }
+    if (sql.length < 20_000) kept.set(sql, statement)
+    if (kept.size > KEPT_STATEMENTS) kept.delete(kept.keys().next().value)
+    return statement
+  }
+}
 
 function recoverRestore(dir, live) {
   const journal = path.join(dir, 'restore-journal.json')
@@ -83,6 +111,11 @@ function open(userDataDir, { skipRestoreRecovery = false } = {}) {
     -- Scans and exact lookups compare tags case-insensitively; the UNIQUE index
     -- is binary, so without this every scan read the whole of tag_stock.
     CREATE INDEX IF NOT EXISTS idx_stock_tag_nocase ON tag_stock(tag COLLATE NOCASE);
+    -- A tag split into its prefix and its number, so the next number for a prefix
+    -- is the last entry here rather than a walk over every tag that has it.
+    CREATE INDEX IF NOT EXISTS idx_stock_serial ON tag_stock(${TAG_PREFIX} COLLATE NOCASE, ${TAG_NUMBER});
+    -- Editing or deleting a bill puts back the pieces it sold, found by this.
+    CREATE INDEX IF NOT EXISTS idx_stock_sold_doc ON tag_stock(sold_doc);
     CREATE INDEX IF NOT EXISTS idx_count_scan_tag ON stock_count_scan(session_id, resolved_tag_id);
     CREATE INDEX IF NOT EXISTS idx_hold_source ON stock_hold(kind, source_id) WHERE state='ACTIVE';
     CREATE INDEX IF NOT EXISTS idx_voucher_party ON voucher(party_id, voucher_date);
@@ -97,6 +130,7 @@ function open(userDataDir, { skipRestoreRecovery = false } = {}) {
   backfillLooseSales()
   foldLooseItemTags()
   relinkSoldTags()
+  reuseStatements(db)
   return db
 }
 
@@ -885,4 +919,4 @@ function peekDocNo(docType, prefix) {
   return `${prefix}${row ? row.next_no : 1}`
 }
 
-module.exports = { open, get, close, nextDocNo, peekDocNo, defaultFyStart, oldestOpenPurchase, PHOTO_OWNER_TABLES }
+module.exports = { open, get, close, nextDocNo, peekDocNo, defaultFyStart, oldestOpenPurchase, PHOTO_OWNER_TABLES, TAG_PREFIX, TAG_NUMBER }
